@@ -9,7 +9,7 @@ function canvas(): HTMLCanvasElement {
   } as unknown as HTMLCanvasElement;
 }
 
-function handshake(name = "screen"): Uint8Array {
+function handshake(name = "screen", width = 1280, height = 800): Uint8Array {
   const title = new TextEncoder().encode(name);
   const bytes = new Uint8Array(12 + 1 + 1 + 4 + 24 + title.length);
   bytes.set(new TextEncoder().encode("RFB 003.008\n"), 0);
@@ -17,8 +17,8 @@ function handshake(name = "screen"): Uint8Array {
   bytes[13] = 1;
   let offset = 18;
   const view = new DataView(bytes.buffer);
-  view.setUint16(offset, 1280);
-  view.setUint16(offset + 2, 800);
+  view.setUint16(offset, width);
+  view.setUint16(offset + 2, height);
   view.setUint32(offset + 20, title.length);
   offset += 24;
   bytes.set(title, offset);
@@ -97,6 +97,35 @@ describe("raw VNC handshake", () => {
     expect(sent.slice(mark).some((message) => message[0] === 3 && message[1] === 1)).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(sent.slice(mark).some((message) => message[0] === 3 && message[1] === 1)).toBe(true);
+    session.dispose();
+  });
+
+  test("maps a click on the fitted canvas box into framebuffer pixels", () => {
+    const surface = {
+      width: 0,
+      height: 0,
+      getContext: () => null,
+      getBoundingClientRect: () => ({
+        left: 100,
+        top: 50,
+        width: 960,
+        height: 540,
+        right: 1060,
+        bottom: 590,
+        x: 100,
+        y: 50,
+        toJSON() {
+          return this;
+        },
+      }),
+    } as unknown as HTMLCanvasElement;
+    const session = new RawVncSession(surface, () => {});
+    session.push(handshake("desk", 1920, 1080));
+    const mapped = session.mapClientPoint(100 + 960 - 0.5, 50 + 540 - 0.5);
+    expect(mapped).not.toBeNull();
+    expect(Math.round(mapped!.x)).toBe(1919);
+    expect(Math.round(mapped!.y)).toBe(1079);
+    expect(session.mapClientPoint(10, 10)).toBeNull();
     session.dispose();
   });
 

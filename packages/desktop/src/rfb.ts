@@ -63,23 +63,26 @@ export class RawVncSession {
     this.stage = "failed";
   }
 
-  /** Map a browser client point through object-fit:contain letterboxing into framebuffer pixels. */
+  /**
+   * Map a browser client point into framebuffer pixels.
+   * The canvas CSS box must match the contain-fitted frame (see screen-fit.ts);
+   * letterboxing lives around the canvas, not inside it.
+   */
   mapClientPoint(clientX: number, clientY: number): { x: number; y: number } | null {
     if (this.width < 1 || this.height < 1 || this.stage === "failed") return null;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return null;
-    const scale = Math.min(rect.width / this.width, rect.height / this.height);
-    const drawW = this.width * scale;
-    const drawH = this.height * scale;
-    const offsetX = (rect.width - drawW) / 2;
-    const offsetY = (rect.height - drawH) / 2;
-    const localX = clientX - rect.left - offsetX;
-    const localY = clientY - rect.top - offsetY;
-    if (localX < 0 || localY < 0 || localX > drawW || localY > drawH) return null;
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    if (localX < 0 || localY < 0 || localX > rect.width || localY > rect.height) return null;
     return {
-      x: (localX / drawW) * this.width,
-      y: (localY / drawH) * this.height,
+      x: Math.min(this.width - 1, Math.max(0, (localX / rect.width) * this.width)),
+      y: Math.min(this.height - 1, Math.max(0, (localY / rect.height) * this.height)),
     };
+  }
+
+  get frameSize(): { width: number; height: number } {
+    return { width: this.width, height: this.height };
   }
 
   pointer(x: number, y: number, buttons: number): void {

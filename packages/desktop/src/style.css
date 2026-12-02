@@ -3072,8 +3072,19 @@ fieldset input[type="checkbox"] {
 }
 
 .agent-screen--fullscreen {
+  position: fixed;
+  z-index: 20;
+  top: var(--size-titlebar, var(--toolbar-h, 36px));
+  right: 0;
+  bottom: 0;
   left: 0;
   width: auto;
+  padding: 0;
+  border: 0;
+  background: #0a0a0a;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: none;
 }
 
 .agent-screen--docked.is-controlling,
@@ -3081,6 +3092,103 @@ fieldset input[type="checkbox"] {
   left: 0;
   width: auto;
   border-left: 0;
+}
+
+.agent-screen-minimize {
+  position: absolute;
+  z-index: 9;
+  top: var(--space-3, 12px);
+  right: var(--space-3, 12px);
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated, #1a1a1a) 88%, transparent);
+  color: var(--text-primary, #f5f5f5);
+  cursor: pointer;
+}
+
+.agent-screen-minimize:hover {
+  background: var(--bg-elevated, #222);
+}
+
+.agent-desktop--overlay {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #0a0a0a;
+  contain: none;
+  overflow: hidden;
+}
+
+.agent-desktop--overlay .stage-wrap {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+
+.agent-desktop--overlay .agent-desktop-stage {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: #0a0a0a;
+  overflow: hidden;
+}
+
+.agent-desktop--overlay .agent-screen-canvas {
+  z-index: 1;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  background: #000;
+}
+
+.agent-desktop--overlay .agent-desktop-backdrop {
+  z-index: 0;
+  background: #0a0a0a;
+}
+
+.agent-desktop--overlay .agent-desktop-backdrop img {
+  opacity: 0.18;
+  object-fit: cover;
+}
+
+.agent-takeover-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  white-space: nowrap;
+}
+
+.agent-screen-hover-tools {
+  position: absolute;
+  z-index: 8;
+  top: var(--space-3, 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  gap: var(--space-2, 8px);
+  padding: var(--space-1, 4px);
+  border-radius: var(--r-pill, 999px);
+  background: color-mix(in srgb, var(--bg-elevated, #1a1a1a) 92%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--d-fast, 120ms) var(--ease-out, ease);
+}
+
+.agent-screen--fullscreen:hover .agent-screen-hover-tools,
+.agent-screen--fullscreen:focus-within .agent-screen-hover-tools {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 @keyframes panel-in {
@@ -3291,19 +3399,20 @@ fieldset input[type="checkbox"] {
   position: absolute;
   z-index: 8;
   left: 50%;
-  bottom: calc(var(--space-6, 24px) + 40px);
+  bottom: var(--space-6, 24px);
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: var(--space-3, 12px);
   padding: var(--space-2, 8px) var(--space-2, 8px) var(--space-2, 8px) var(--space-4, 16px);
   border-radius: var(--r-pill);
-  background: var(--bg-elevated, var(--bg-raised));
+  background: color-mix(in srgb, var(--bg-elevated, #1a1a1a) 94%, transparent);
   box-shadow: var(--shadow-2, var(--shadow-float));
   color: var(--text-primary, var(--text));
   font-size: var(--type-footnote, 12px);
   font-weight: 500;
   max-width: calc(100% - 32px);
+  pointer-events: auto;
 }
 
 .agent-strip {

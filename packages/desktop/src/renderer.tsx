@@ -1231,13 +1231,22 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     const pointerCancel = (event: PointerEvent) => {
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     };
+    const wheel = (event: WheelEvent) => {
+      const active = screenSessionRef.current;
+      if (!active) return;
+      event.preventDefault();
+      const mapped = active.mapClientPoint(event.clientX, event.clientY);
+      if (!mapped) return;
+      const button = event.deltaY < 0 ? 8 : 16;
+      active.pointer(mapped.x, mapped.y, button);
+      active.pointer(mapped.x, mapped.y, 0);
+    };
     const downKey = (event: KeyboardEvent) => {
       const active = screenSessionRef.current;
       if (!active) return;
       if (event.key === "Escape") {
+        event.preventDefault();
         if (screenMode === "control") {
-          event.preventDefault();
-          setScreenMode("view");
           setPausedRun(false);
           if (activeRun && screenBotId) {
             void window.agentOS.send({
@@ -1246,6 +1255,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               runId: activeRun,
             });
           }
+        }
+        if (screenMode !== "handoff") {
+          setScreenMode("view");
+          setScreenPresentation("docked");
         }
         return;
       }
@@ -1266,6 +1279,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     canvas.addEventListener("pointermove", pointerMove);
     canvas.addEventListener("pointerup", pointerUp);
     canvas.addEventListener("pointercancel", pointerCancel);
+    canvas.addEventListener("wheel", wheel, { passive: false });
     canvas.addEventListener("keydown", downKey);
     canvas.addEventListener("keyup", upKey);
     canvas.addEventListener("contextmenu", blockContext);
@@ -1275,6 +1289,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       canvas.removeEventListener("pointermove", pointerMove);
       canvas.removeEventListener("pointerup", pointerUp);
       canvas.removeEventListener("pointercancel", pointerCancel);
+      canvas.removeEventListener("wheel", wheel);
       canvas.removeEventListener("keydown", downKey);
       canvas.removeEventListener("keyup", upKey);
       canvas.removeEventListener("contextmenu", blockContext);
@@ -3634,7 +3649,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           {screenMode && screenBotId && (
             <AgentScreen
               presentation={
-                screenMode === "handoff" || screenMode === "control"
+                screenMode === "handoff" ||
+                screenMode === "control" ||
+                screenPresentation === "fullscreen" ||
+                screenPresentation === "expanded"
                   ? "fullscreen"
                   : screenPresentation
               }
@@ -3680,6 +3698,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               }}
               onSetMode={(mode) => {
                 setScreenMode(mode);
+                if (mode === "control") setScreenPresentation("fullscreen");
                 if (!activeRun || !screenBotId) return;
                 const pause = mode === "control";
                 setPausedRun(pause);

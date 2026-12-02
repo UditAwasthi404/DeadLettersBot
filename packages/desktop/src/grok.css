@@ -749,9 +749,12 @@ button.primary.rt-Button,
   padding: 0;
 }
 
-.agent-screen--expanded,
-.agent-screen--fullscreen {
+.agent-screen--expanded {
   background: var(--bg-app);
+}
+
+.agent-screen--fullscreen {
+  background: #0a0a0a;
 }
 
 .rt-DialogContent,

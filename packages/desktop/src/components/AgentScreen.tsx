@@ -2,9 +2,8 @@ import {
   Check,
   ChevronRight,
   Clock,
-  Expand,
+  Eye,
   Globe,
-  Maximize2,
   Minimize2,
   MonitorX,
   MousePointer2,
@@ -24,6 +23,12 @@ import {
 } from "react";
 import deskImage from "../assets/agent-desk.jpg";
 import { t } from "../i18n/index.ts";
+import {
+  containRect,
+  DEFAULT_FRAME_HEIGHT,
+  DEFAULT_FRAME_WIDTH,
+  type FitRect,
+} from "../screen-fit.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AppButton } from "./AppButton.tsx";
 import { LivePill } from "./LivePill.tsx";
@@ -35,9 +40,6 @@ export type ScreenMode = "view" | "control" | "handoff";
 export type ScreenPhase = "connecting" | "live" | "error";
 export type DesktopApp = "browser" | "terminal";
 export type ScreenPresentation = "docked" | "expanded" | "fullscreen";
-
-const FRAME_W = 1280;
-const FRAME_H = 800;
 
 const MODE_LABEL: Record<ScreenMode, string> = {
   view: "Agent is working",
@@ -77,15 +79,11 @@ type AgentScreenProps = {
   onToggleStrip?: () => void;
 };
 
-function mapFrameToStage(pointer: AgentPointer, stage: DOMRect): { x: number; y: number } {
-  const scale = Math.min(stage.width / FRAME_W, stage.height / FRAME_H);
-  const drawW = FRAME_W * scale;
-  const drawH = FRAME_H * scale;
-  const offsetX = (stage.width - drawW) / 2;
-  const offsetY = (stage.height - drawH) / 2;
+function mapFrameToFit(pointer: AgentPointer, fit: FitRect, frameW: number, frameH: number) {
+  if (fit.width < 1 || fit.height < 1 || frameW < 1 || frameH < 1) return { x: 0, y: 0 };
   return {
-    x: offsetX + pointer.x * scale,
-    y: offsetY + pointer.y * scale,
+    x: fit.x + (pointer.x / frameW) * fit.width,
+    y: fit.y + (pointer.y / frameH) * fit.height,
   };
 }
 
@@ -120,15 +118,39 @@ export function AgentScreen({
 }: AgentScreenProps) {
   const controlling = interactive && phase === "live";
   const watching = !interactive && phase === "live";
+  const overlay = presentation !== "docked" || controlling || mode === "handoff";
   const subtitle =
     mode === "handoff" && reason ? reason : mode === "view" && status ? status : MODE_LABEL[mode];
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
+  const [fit, setFit] = useState<FitRect>({
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    scale: 0,
+  });
+  const [frameSize, setFrameSize] = useState({
+    width: DEFAULT_FRAME_WIDTH,
+    height: DEFAULT_FRAME_HEIGHT,
+  });
   const [localCursor, setLocalCursor] = useState<{ x: number; y: number } | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; click?: boolean } | null>(null);
   const [connectingLong, setConnectingLong] = useState(false);
   const [infoTab, setInfoTab] = useState<"activity" | "library">("activity");
   const [suggestionsHidden, setSuggestionsHidden] = useState(false);
   const clock = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  const setCanvasNode = (node: HTMLCanvasElement | null) => {
+    canvasNodeRef.current = node;
+    canvasRef(node);
+    if (!node || node.width < 1 || node.height < 1) return;
+    setFrameSize((prev) =>
+      prev.width === node.width && prev.height === node.height
+        ? prev
+        : { width: node.width, height: node.height },
+    );
+  };
 
   useEffect(() => {
     if (phase !== "connecting") {
@@ -140,13 +162,61 @@ export function AgentScreen({
   }, [phase]);
 
   useEffect(() => {
-    if (!watching || !agentPointer || !stageRef.current) {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const recompute = () => {
+      const node = canvasNodeRef.current;
+      const frameW = node && node.width > 0 ? node.width : frameSize.width;
+      const frameH = node && node.height > 0 ? node.height : frameSize.height;
+      if (node && (node.width !== frameSize.width || node.height !== frameSize.height)) {
+        setFrameSize((prev) =>
+          prev.width === frameW && prev.height === frameH
+            ? prev
+            : { width: frameW, height: frameH },
+        );
+      }
+      if (!overlay) {
+        setFit((prev) => (prev.width === 0 && prev.height === 0 ? prev : { x: 0, y: 0, width: 0, height: 0, scale: 0 }));
+        return;
+      }
+      const bounds = stage.getBoundingClientRect();
+      const next = containRect(bounds.width, bounds.height, frameW, frameH);
+      setFit((prev) =>
+        prev.x === next.x &&
+        prev.y === next.y &&
+        prev.width === next.width &&
+        prev.height === next.height
+          ? prev
+          : next,
+      );
+    };
+
+    recompute();
+    const resizeObserver = new ResizeObserver(recompute);
+    resizeObserver.observe(stage);
+    const canvas = canvasNodeRef.current;
+    let mutationObserver: MutationObserver | null = null;
+    if (canvas) {
+      mutationObserver = new MutationObserver(recompute);
+      mutationObserver.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
+    }
+    window.addEventListener("resize", recompute);
+    return () => {
+      resizeObserver.disconnect();
+      mutationObserver?.disconnect();
+      window.removeEventListener("resize", recompute);
+    };
+  }, [frameSize.width, frameSize.height, overlay, presentation, phase]);
+
+  useEffect(() => {
+    if (!watching || !overlay || !agentPointer || fit.width < 1) {
       setGhost(null);
       return;
     }
-    const mapped = mapFrameToStage(agentPointer, stageRef.current.getBoundingClientRect());
+    const mapped = mapFrameToFit(agentPointer, fit, frameSize.width, frameSize.height);
     setGhost({ ...mapped, click: agentPointer.click });
-  }, [watching, agentPointer]);
+  }, [watching, overlay, agentPointer, fit, frameSize.width, frameSize.height]);
 
   const trackCursor = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!controlling) return;
@@ -157,133 +227,132 @@ export function AgentScreen({
     });
   };
 
-  const dockedInfo = presentation === "docked" && !controlling;
+  const dockedInfo = !overlay;
   const awake =
     phase === "live" ? (paused ? "Paused" : "Awake") : phase === "error" ? "Offline" : "Starting";
-  const currentStep = planSteps.find((step) => step.state === "running") ?? planSteps[0];
-  const nextPresentation = (): ScreenPresentation => {
-    if (presentation === "docked") return "expanded";
-    if (presentation === "expanded") return "fullscreen";
-    return "docked";
+
+  const minimize = () => {
+    onPresentationChange?.("docked");
+    if (controlling) onSetMode("view");
   };
+
+  const canvasStyle: CSSProperties | undefined = overlay
+    ? {
+        position: "absolute",
+        left: fit.x,
+        top: fit.y,
+        width: Math.max(0, fit.width),
+        height: Math.max(0, fit.height),
+      }
+    : undefined;
 
   return (
     <section
-      className={`agent-screen no-drag agent-screen--${presentation}${controlling ? " is-controlling" : ""}`}
-      role={presentation === "docked" && !controlling ? "region" : "dialog"}
+      className={`agent-screen no-drag agent-screen--${overlay ? "fullscreen" : presentation}${controlling ? " is-controlling" : ""}${watching && overlay ? " is-watching" : ""}`}
+      role={dockedInfo ? "region" : "dialog"}
       aria-label={`${botName}'s computer`}
+      data-frame-width={frameSize.width}
+      data-frame-height={frameSize.height}
+      data-fit-width={Math.round(fit.width)}
+      data-fit-height={Math.round(fit.height)}
     >
-      <header className="agent-screen-bar">
-        <div className="agent-screen-identity">
-          <AgentAvatar kind="agent" name={botName} />
-          <div>
-            <strong>{botName}</strong>
-            <span>{modelLabel}</span>
+      {overlay && (
+        <button
+          type="button"
+          className="agent-screen-minimize"
+          aria-label={t("minimizeComputer")}
+          onClick={minimize}
+        >
+          <Minimize2 size={16} aria-hidden="true" />
+        </button>
+      )}
+
+      {!overlay && (
+        <header className="agent-screen-bar">
+          <div className="agent-screen-identity">
+            <AgentAvatar kind="agent" name={botName} />
+            <div>
+              <strong>{botName}</strong>
+              <span>{modelLabel}</span>
+            </div>
           </div>
-        </div>
-        <p className="agent-screen-activity">{subtitle}</p>
-        {stepProgress && (
-          <div
-            className="agent-progress"
-            tabIndex={0}
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={stepProgress.stepBudget}
-            aria-valuenow={stepProgress.step}
-            aria-label={t("stepOf", {
-              step: String(stepProgress.step),
-              total: String(stepProgress.stepBudget),
-            })}
-          >
-            <span
-              style={{
-                width: `${Math.min(100, (stepProgress.step / Math.max(1, stepProgress.stepBudget)) * 100)}%`,
-              }}
-            />
-          </div>
-        )}
-        <LivePill
-          live={phase === "live"}
-          label={
-            phase === "connecting" ? t("connecting") : phase === "error" ? t("offline") : t("live")
-          }
-          className={phase === "connecting" ? "is-connecting" : ""}
-        />
-        <div className="agent-screen-actions">
-          {mode === "handoff" ? (
-            <AppButton type="button" className="primary" onClick={onReturnControl}>
-              {t("doneReturn")}
-            </AppButton>
-          ) : controlling ? (
-            <AppButton type="button" className="primary" onClick={() => onSetMode("view")}>
-              {t("releaseEsc")}
-            </AppButton>
-          ) : (
-            <>
-              {onTogglePause && (
-                <AppButton
-                  type="button"
-                  onClick={onTogglePause}
-                  aria-label={paused ? t("resume") : t("pause")}
-                >
-                  {paused ? (
-                    <Play size={14} aria-hidden="true" />
-                  ) : (
-                    <Pause size={14} aria-hidden="true" />
-                  )}
-                  {paused ? t("resume") : t("pause")}
-                </AppButton>
-              )}
-              {canStop && onStop && (
-                <AppButton type="button" className="stop-button" onClick={onStop} aria-label="Stop">
-                  <Square size={12} fill="currentColor" aria-hidden="true" />
-                  Stop
-                </AppButton>
-              )}
+          <p className="agent-screen-activity">{subtitle}</p>
+          {stepProgress && (
+            <div
+              className="agent-progress"
+              tabIndex={0}
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={stepProgress.stepBudget}
+              aria-valuenow={stepProgress.step}
+              aria-label={t("stepOf", {
+                step: String(stepProgress.step),
+                total: String(stepProgress.stepBudget),
+              })}
+            >
+              <span
+                style={{
+                  width: `${Math.min(100, (stepProgress.step / Math.max(1, stepProgress.stepBudget)) * 100)}%`,
+                }}
+              />
+            </div>
+          )}
+          <LivePill
+            live={phase === "live"}
+            label={
+              phase === "connecting" ? t("connecting") : phase === "error" ? t("offline") : t("live")
+            }
+            className={phase === "connecting" ? "is-connecting" : ""}
+          />
+          <div className="agent-screen-actions">
+            {onTogglePause && (
               <AppButton
                 type="button"
-                className="primary"
-                disabled={phase !== "live"}
-                onClick={() => onSetMode("control")}
+                onClick={onTogglePause}
+                aria-label={paused ? t("resume") : t("pause")}
               >
-                <MousePointer2 size={14} aria-hidden="true" />
-                {t("takeOver")}
+                {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+                {paused ? t("resume") : t("pause")}
               </AppButton>
-            </>
-          )}
-          {phase !== "connecting" && (
-            <AppButton type="button" onClick={onRetry} aria-label={t("reconnect")}>
-              <RefreshCw size={14} aria-hidden="true" />
-            </AppButton>
-          )}
-          {onPresentationChange && (
+            )}
+            {canStop && onStop && (
+              <AppButton type="button" className="stop-button" onClick={onStop} aria-label="Stop">
+                <Square size={12} fill="currentColor" aria-hidden="true" />
+                Stop
+              </AppButton>
+            )}
             <AppButton
               type="button"
-              className="agent-screen-expand"
-              aria-label={t("expandScreen")}
-              onClick={() => onPresentationChange(nextPresentation())}
+              className="primary"
+              disabled={phase !== "live"}
+              onClick={() => {
+                onPresentationChange?.("fullscreen");
+                onSetMode("control");
+              }}
             >
-              {presentation === "fullscreen" ? (
-                <Minimize2 size={14} aria-hidden="true" />
-              ) : presentation === "expanded" ? (
-                <Maximize2 size={14} aria-hidden="true" />
-              ) : (
-                <Expand size={14} aria-hidden="true" />
-              )}
+              <MousePointer2 size={14} aria-hidden="true" />
+              {t("takeOver")}
             </AppButton>
-          )}
-          <AppButton
-            type="button"
-            className="agent-screen-close"
-            aria-label={t("closeComputer")}
-            onClick={onClose}
-          >
-            <X size={15} aria-hidden="true" />
-          </AppButton>
-        </div>
-      </header>
+            {phase !== "connecting" && (
+              <AppButton type="button" onClick={onRetry} aria-label={t("reconnect")}>
+                <RefreshCw size={14} aria-hidden="true" />
+              </AppButton>
+            )}
+            <AppButton
+              type="button"
+              className="agent-screen-close"
+              aria-label={t("closeComputer")}
+              onClick={onClose}
+            >
+              <X size={15} aria-hidden="true" />
+            </AppButton>
+          </div>
+        </header>
+      )}
 
-      <div className={`agent-desktop${interactive ? " is-interactive" : ""}`}>
+      <div
+        className={`agent-desktop${interactive ? " is-interactive" : ""}${overlay ? " agent-desktop--overlay" : ""}`}
+      >
         {dockedInfo && (
           <div className="info-profile">
             <AgentAvatar kind="agent" name={botName} />
@@ -313,13 +382,7 @@ export function AgentScreen({
             <div className="info-stack">
               {(planSteps.length > 0
                 ? planSteps
-                : [
-                    {
-                      id: "current",
-                      title: currentStep?.title ?? subtitle,
-                      state: "running" as const,
-                    },
-                  ]
+                : [{ id: "current", title: subtitle, state: "running" as const }]
               ).map((step) => {
                 const meta =
                   step.state === "completed"
@@ -377,12 +440,13 @@ export function AgentScreen({
           </section>
         )}
         {dockedInfo && infoTab === "activity" && <h4 className="info-heading">Computer</h4>}
+
         <div className={dockedInfo ? "computer-card" : "stage-wrap"}>
           {dockedInfo && (
             <button
               type="button"
               className="computer-card-copy"
-              onClick={() => onPresentationChange?.("expanded")}
+              onClick={() => onPresentationChange?.("fullscreen")}
             >
               <strong>{botName}&apos;s computer</strong>
               <span>{awake}</span>
@@ -391,16 +455,19 @@ export function AgentScreen({
           <div
             ref={stageRef}
             className="agent-desktop-stage"
+            data-testid="agent-desktop-stage"
             onPointerMove={trackCursor}
             onPointerLeave={() => setLocalCursor(null)}
           >
             <canvas
-              ref={canvasRef}
-              width={FRAME_W}
-              height={FRAME_H}
+              ref={setCanvasNode}
+              width={DEFAULT_FRAME_WIDTH}
+              height={DEFAULT_FRAME_HEIGHT}
               className="agent-screen-canvas"
+              style={canvasStyle}
               aria-label="Remote agent VM screen"
               tabIndex={interactive ? 0 : -1}
+              data-testid="agent-screen-canvas"
             />
             {controlling && localCursor && (
               <div
@@ -409,14 +476,10 @@ export function AgentScreen({
                 aria-hidden="true"
               />
             )}
-            {watching && ghost && (
+            {watching && overlay && ghost && (
               <div
                 className={`agent-ghost-cursor${ghost.click ? " is-click" : ""}`}
-                style={
-                  {
-                    transform: `translate(${ghost.x}px, ${ghost.y}px)`,
-                  } as CSSProperties
-                }
+                style={{ transform: `translate(${ghost.x}px, ${ghost.y}px)` }}
                 aria-hidden="true"
               />
             )}
@@ -426,13 +489,17 @@ export function AgentScreen({
             {phase === "connecting" && (
               <div className="agent-screen-overlay">
                 <Spinner label={connectingLong ? t("stillConnecting") : t("connecting")} />
-                <strong>{connectingLong ? t("stillConnecting") : t("startingDesktop")}</strong>
-                <span>{status || t("bootingDesktop")}</span>
-                {connectingLong && (
-                  <AppButton type="button" className="primary" onClick={onRetry}>
-                    <RefreshCw size={14} aria-hidden="true" />
-                    {t("reconnect")}
-                  </AppButton>
+                {overlay && (
+                  <>
+                    <strong>{connectingLong ? t("stillConnecting") : t("startingDesktop")}</strong>
+                    <span>{status || t("bootingDesktop")}</span>
+                    {connectingLong && (
+                      <AppButton type="button" className="primary" onClick={onRetry}>
+                        <RefreshCw size={14} aria-hidden="true" />
+                        {t("reconnect")}
+                      </AppButton>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -441,21 +508,97 @@ export function AgentScreen({
                 <span className="agent-screen-error-icon" aria-hidden="true">
                   <MonitorX size={22} />
                 </span>
-                <strong>{t("computerUnavailable")}</strong>
-                <span>{error || t("displayUnavailable")}</span>
-                <div className="agent-screen-error-actions">
-                  <AppButton type="button" className="primary" onClick={onRetry}>
-                    <RefreshCw size={14} aria-hidden="true" />
-                    {t("reconnect")}
-                  </AppButton>
-                  <AppButton type="button" onClick={onClose}>
-                    {t("close")}
-                  </AppButton>
-                </div>
+                {overlay && (
+                  <>
+                    <strong>{t("computerUnavailable")}</strong>
+                    <span>{error || t("displayUnavailable")}</span>
+                    <div className="agent-screen-error-actions">
+                      <AppButton type="button" className="primary" onClick={onRetry}>
+                        <RefreshCw size={14} aria-hidden="true" />
+                        {t("reconnect")}
+                      </AppButton>
+                      <AppButton type="button" onClick={onClose}>
+                        {t("close")}
+                      </AppButton>
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </div>
         </div>
+
+        {overlay && (
+          <>
+            <div className="agent-screen-hover-tools" aria-label="Computer controls">
+              {onTogglePause && mode !== "handoff" && (
+                <AppButton
+                  type="button"
+                  onClick={onTogglePause}
+                  aria-label={paused ? t("resume") : t("pause")}
+                >
+                  {paused ? (
+                    <Play size={14} aria-hidden="true" />
+                  ) : (
+                    <Pause size={14} aria-hidden="true" />
+                  )}
+                  {paused ? t("resume") : t("pause")}
+                </AppButton>
+              )}
+              {canStop && onStop && (
+                <AppButton type="button" className="stop-button" onClick={onStop} aria-label="Stop">
+                  <Square size={12} fill="currentColor" aria-hidden="true" />
+                  Stop
+                </AppButton>
+              )}
+              {phase !== "connecting" && (
+                <AppButton type="button" onClick={onRetry} aria-label={t("reconnect")}>
+                  <RefreshCw size={14} aria-hidden="true" />
+                </AppButton>
+              )}
+            </div>
+
+            <div className="agent-takeover-pill" role="status">
+              {mode === "handoff" ? (
+                <>
+                  <span className="agent-takeover-label">
+                    <MousePointer2 size={14} aria-hidden="true" />
+                    {subtitle}
+                  </span>
+                  <AppButton type="button" className="primary" onClick={onReturnControl}>
+                    {t("doneReturn")}
+                  </AppButton>
+                </>
+              ) : controlling ? (
+                <>
+                  <span className="agent-takeover-label">
+                    <MousePointer2 size={14} aria-hidden="true" />
+                    {t("inControl")}
+                  </span>
+                  <AppButton type="button" className="primary" onClick={() => onSetMode("view")}>
+                    {t("handBack")}
+                  </AppButton>
+                </>
+              ) : (
+                <>
+                  <span className="agent-takeover-label">
+                    <Eye size={14} aria-hidden="true" />
+                    {t("watching")}
+                  </span>
+                  <AppButton
+                    type="button"
+                    className="primary"
+                    disabled={phase !== "live"}
+                    onClick={() => onSetMode("control")}
+                  >
+                    {t("takeControl")}
+                  </AppButton>
+                </>
+              )}
+            </div>
+          </>
+        )}
+
         {dockedInfo && infoTab === "activity" && (
           <section className="info-block">
             <h4>Voice chat</h4>
@@ -476,7 +619,7 @@ export function AgentScreen({
           </section>
         )}
 
-        {(planSteps.length > 0 || stepProgress || timeline.length > 0) && (
+        {dockedInfo && (planSteps.length > 0 || stepProgress || timeline.length > 0) && (
           <div className={`agent-strip${stripCollapsed ? " is-collapsed" : ""}`}>
             <div className="agent-strip-head">
               <button type="button" className="agent-strip-toggle" onClick={onToggleStrip}>
@@ -512,37 +655,39 @@ export function AgentScreen({
           </div>
         )}
 
-        <nav className="agent-taskbar" aria-label="Desktop apps">
-          <div className="agent-taskbar-apps">
-            <button
-              type="button"
-              className={`agent-taskbar-app${activeApp === "browser" ? " is-active" : ""}`}
-              disabled={phase !== "live" || !onFocusApp}
-              onClick={() => onFocusApp?.("browser")}
-            >
-              <span className="agent-taskbar-icon agent-taskbar-icon--browser" aria-hidden="true">
-                <Globe size={18} />
+        {dockedInfo && (
+          <nav className="agent-taskbar" aria-label="Desktop apps">
+            <div className="agent-taskbar-apps">
+              <button
+                type="button"
+                className={`agent-taskbar-app${activeApp === "browser" ? " is-active" : ""}`}
+                disabled={phase !== "live" || !onFocusApp}
+                onClick={() => onFocusApp?.("browser")}
+              >
+                <span className="agent-taskbar-icon agent-taskbar-icon--browser" aria-hidden="true">
+                  <Globe size={18} />
+                </span>
+                <span>Chrome</span>
+              </button>
+              <button
+                type="button"
+                className={`agent-taskbar-app${activeApp === "terminal" ? " is-active" : ""}`}
+                disabled={phase !== "live" || !onFocusApp}
+                onClick={() => onFocusApp?.("terminal")}
+              >
+                <span className="agent-taskbar-icon agent-taskbar-icon--terminal" aria-hidden="true">
+                  <SquareTerminal size={18} />
+                </span>
+                <span>Terminal</span>
+              </button>
+            </div>
+            <div className="agent-taskbar-tray">
+              <span className="agent-taskbar-clock" style={{ fontVariantNumeric: "tabular-nums" }}>
+                {clock}
               </span>
-              <span>Chrome</span>
-            </button>
-            <button
-              type="button"
-              className={`agent-taskbar-app${activeApp === "terminal" ? " is-active" : ""}`}
-              disabled={phase !== "live" || !onFocusApp}
-              onClick={() => onFocusApp?.("terminal")}
-            >
-              <span className="agent-taskbar-icon agent-taskbar-icon--terminal" aria-hidden="true">
-                <SquareTerminal size={18} />
-              </span>
-              <span>Terminal</span>
-            </button>
-          </div>
-          <div className="agent-taskbar-tray">
-            <span className="agent-taskbar-clock" style={{ fontVariantNumeric: "tabular-nums" }}>
-              {clock}
-            </span>
-          </div>
-        </nav>
+            </div>
+          </nav>
+        )}
       </div>
     </section>
   );
