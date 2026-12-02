@@ -1,5 +1,13 @@
 import { Button } from "@radix-ui/themes";
-import { Check, Copy, ShieldAlert, Wrench } from "lucide-react";
+import {
+  Check,
+  Copy,
+  CornerUpLeft,
+  MoreHorizontal,
+  ShieldAlert,
+  Smile,
+  Wrench,
+} from "lucide-react";
 import * as React from "react";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
@@ -21,7 +29,7 @@ type ChatMessageProps = {
   onError: (error: unknown) => void;
 };
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, compact = false }: { text: string; compact?: boolean }) {
   const [copied, setCopied] = React.useState(false);
   return (
     <Button
@@ -38,7 +46,13 @@ function CopyButton({ text }: { text: string }) {
       }}
     >
       {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-      {copied ? "Copied" : "Copy"}
+      {compact ? (
+        <span className="sr-only">{copied ? "Copied" : "Copy"}</span>
+      ) : copied ? (
+        "Copied"
+      ) : (
+        "Copy"
+      )}
     </Button>
   );
 }
@@ -107,6 +121,30 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
             item.content
           )}
         </div>
+        {assistant && (
+          <div className="message-actions">
+            <button type="button" aria-label="React" title="React">
+              <Smile size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Reply"
+              title="Reply"
+              onClick={() => {
+                const field = document.querySelector<HTMLTextAreaElement>(
+                  ".composer textarea, .composer .rt-TextAreaInput",
+                );
+                field?.focus();
+              }}
+            >
+              <CornerUpLeft size={14} aria-hidden="true" />
+            </button>
+            <CopyButton text={item.content} compact />
+            <button type="button" aria-label="More" title="More">
+              <MoreHorizontal size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
     </article>
   );

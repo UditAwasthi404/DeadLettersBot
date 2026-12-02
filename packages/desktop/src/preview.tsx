@@ -1,6 +1,8 @@
 import { Theme } from "@radix-ui/themes";
-import { useRef } from "react";
+import { ArrowUp, LayoutGrid, Mic, PanelLeft, Plus } from "lucide-react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import { AgentScreen } from "./components/AgentScreen.tsx";
 import { BotRow } from "./components/BotRow.tsx";
 import type { ChatMessageData } from "./components/ChatMessage.tsx";
@@ -10,6 +12,7 @@ import "./style.css";
 import "./design/tokens.css";
 import "./shell.css";
 import "./components.css";
+import "./grok.css";
 
 const tools: ChatMessageData[] = [
   {
@@ -60,40 +63,48 @@ const items: ChatMessageData[] = [
   {
     id: "a1",
     role: "assistant",
-    content: "Sent. The page now says thanks, and the cookie banner is gone.",
+    content:
+      "Sent. The page now says thanks, and the cookie banner is gone.\n\n- Chat stays in one quiet column\n- The computer opens from the card on the right",
   },
 ];
 
 function Preview() {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [presentation, setPresentation] = useState<"docked" | "expanded" | "fullscreen">("docked");
   return (
-    <Theme appearance="dark" accentColor="teal" radius="large">
-      <div className="app-shell" style={{ height: "100vh" }}>
+    <Theme appearance="dark" accentColor="gray" radius="large">
+      <div className="app-shell is-sidebar-collapsed" style={{ height: "100vh" }}>
         <aside className="sidebar">
-          <div className="sidebar-label">Agents</div>
-          {[
-            ["Ada", "Assistant", true],
-            ["Research", "Browser", false],
-            ["Inbox", "Mail", false],
-          ].map(([name, job, selected]) => (
-            <BotRow
-              key={name}
-              name={name}
-              {...{ role: job }}
-              selected={selected}
-              onClick={() => {}}
-            />
-          ))}
+          <button type="button" className="rail-btn" aria-label="Sidebar">
+            <PanelLeft size={18} aria-hidden="true" />
+          </button>
+          <div className="roster">
+            <BotRow name="Ada" {...{ role: "Assistant" }} selected onClick={() => {}} />
+          </div>
+          <div className="roster-head">
+            <button type="button" className="rail-btn" aria-label="New bot">
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="sidebar-footer">
+            <button type="button" className="rail-btn" aria-label="Apps">
+              <LayoutGrid size={16} aria-hidden="true" />
+            </button>
+            <b className="rail-initials">UA</b>
+          </div>
         </aside>
         <main className="chat-panel has-computer-dock">
           <header className="chat-header">
-            <div className="header-leading">
-              <div className="title-block">
+            <div className="chat-identity">
+              <div className="chat-pill">
+                <AgentAvatar name="Ada" size="sm" />
                 <strong>Ada</strong>
-                <span>Assistant</span>
               </div>
+              <p className="chat-caption">Assistant · working through the contact page</p>
             </div>
-            <span className="chat-status">Working · 3/12</span>
+            <button type="button" className="share-pill">
+              Share
+            </button>
           </header>
           <div className="messages" ref={scrollRef}>
             <TranscriptView
@@ -106,36 +117,46 @@ function Preview() {
             />
           </div>
           <form className="composer">
+            <button type="button" className="composer-icon" aria-label="Attach">
+              <Plus size={18} aria-hidden="true" />
+            </button>
             <textarea rows={1} readOnly value="" placeholder="Message Ada" />
             <div className="composer-footer">
-              <span>Enter to send</span>
+              <button type="button" className="composer-icon" aria-label="Voice">
+                <Mic size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className="primary" aria-label="Send">
+                <ArrowUp size={16} aria-hidden="true" />
+              </button>
             </div>
           </form>
+          <AgentScreen
+            mode="view"
+            presentation={presentation}
+            onPresentationChange={setPresentation}
+            phase="live"
+            botName="Ada"
+            modelLabel="xai · grok-4"
+            status="Clicking Accept cookies"
+            canStop
+            onStop={() => {}}
+            error=""
+            interactive={false}
+            planSteps={[
+              { id: "1", title: "Open the contact page", state: "completed" },
+              { id: "2", title: "Dismiss the cookie banner", state: "running" },
+              { id: "3", title: "Send the note", state: "pending" },
+            ]}
+            stepProgress={{ step: 3, stepBudget: 12 }}
+            timeline={[{ id: "e1", title: "Looking at the screen", time: "10:41", tone: "accent" }]}
+            canvasRef={() => {}}
+            onRetry={() => {}}
+            onClose={() => {}}
+            onSetMode={() => {}}
+            onReturnControl={() => {}}
+            onTogglePause={() => {}}
+          />
         </main>
-        <AgentScreen
-          mode="view"
-          phase="live"
-          botName="Ada"
-          modelLabel="xai · grok-4"
-          status="Clicking Accept cookies"
-          canStop
-          onStop={() => {}}
-          error=""
-          interactive={false}
-          planSteps={[
-            { id: "1", title: "Open the contact page", state: "completed" },
-            { id: "2", title: "Dismiss the cookie banner", state: "running" },
-            { id: "3", title: "Send the note", state: "pending" },
-          ]}
-          stepProgress={{ step: 3, stepBudget: 12 }}
-          timeline={[{ id: "e1", title: "Looking at the screen", time: "10:41", tone: "accent" }]}
-          canvasRef={() => {}}
-          onRetry={() => {}}
-          onClose={() => {}}
-          onSetMode={() => {}}
-          onReturnControl={() => {}}
-          onTogglePause={() => {}}
-        />
       </div>
     </Theme>
   );

@@ -2,25 +2,30 @@
 @import "@fontsource-variable/jetbrains-mono/index.css";
 
 :root {
-  --bg-app: #0e0e10;
-  --bg-sidebar: #141416;
-  --bg-surface: #18181b;
-  --bg-elevated: #1f1f23;
-  --bg-hover: rgba(255, 255, 255, .06);
-  --bg-selected: rgba(255, 255, 255, .10);
-  --border-subtle: rgba(255, 255, 255, .08);
-  --border-strong: rgba(255, 255, 255, .16);
-  --text-primary: #ededef;
-  --text-secondary: #a0a0ab;
-  --text-tertiary: #6e6e78;
-  --accent: #2bc59a;
-  --accent-contrast: #04140f;
-  --danger: #ff6b6b;
-  --warning: #f5b83d;
-  --success: #3dd68c;
-  --bubble-user: #26262b;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, .12), 0 4px 12px rgba(0, 0, 0, .16), 0 0 0 1px var(--border-subtle);
-  --shadow-2: 0 8px 30px rgba(0, 0, 0, .24), 0 0 0 1px var(--border-strong);
+  --bg-app: #0f0f0f;
+  --bg-sidebar: #0c0c0c;
+  --bg-surface: #1c1c1c;
+  --bg-elevated: #222222;
+  --bg-chip: #1a1a1a;
+  --bg-chip-hover: #333333;
+  --bg-hover: rgba(255, 255, 255, .05);
+  --bg-selected: rgba(255, 255, 255, .08);
+  --border-subtle: rgba(255, 255, 255, .06);
+  --border-strong: rgba(255, 255, 255, .1);
+  --text-primary: #ececec;
+  --text-secondary: #a3a3a3;
+  --text-tertiary: #737373;
+  --accent: #ffffff;
+  --accent-contrast: #111111;
+  --ink: #111111;
+  --danger: #d6d6d6;
+  --warning: #a3a3a3;
+  --success: #d6d6d6;
+  --bubble-user: #2a2a2a;
+  --bubble-assistant: #222222;
+  --status-dot: #e07a2f;
+  --shadow-1: none;
+  --shadow-2: none;
   --screen-letterbox: #000;
   --space-1: 4px;
   --space-2: 8px;
@@ -35,17 +40,17 @@
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
+  --r-lg: 16px;
+  --r-xl: 20px;
   --r-pill: 999px;
-  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", system-ui, sans-serif;
+  --font-body: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --type-caption: 11px;
   --line-caption: 14px;
   --type-footnote: 12px;
   --line-footnote: 16px;
   --type-body: 14px;
-  --line-body: 21px;
+  --line-body: 20px;
   --type-callout: 15px;
   --line-callout: 22px;
   --type-title3: 17px;
@@ -78,13 +83,13 @@
   --size-avatar: 32px;
   --size-avatar-lg: 64px;
   --size-dot: 6px;
-  --size-sidebar: 240px;
-  --size-sidebar-collapsed: 64px;
+  --size-sidebar: 72px;
+  --size-sidebar-collapsed: 72px;
   --size-titlebar: 40px;
   --size-header: 56px;
-  --size-dock-min: 420px;
+  --size-dock-min: 320px;
   --size-dock-max: 720px;
-  --size-chat-max: 760px;
+  --size-chat-max: 680px;
   --size-dialog: 480px;
   --size-palette: 560px;
   --size-gallery: 1120px;
@@ -133,12 +138,21 @@
   --text-tertiary: #8e8e99;
   --accent: #0f9d7a;
   --accent-contrast: #fff;
+  --ink: #111113;
   --danger: #d93a3a;
   --warning: #c98a00;
   --success: #1e9e57;
   --bubble-user: #ececef;
+  --bubble-assistant: #f3f3f5;
+  --bg-chip: #ececef;
+  --bg-chip-hover: #e2e2e6;
+  --status-dot: #e07a2f;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .06), 0 4px 12px rgba(0, 0, 0, .08);
   --shadow-2: 0 8px 30px rgba(0, 0, 0, .18);
+}
+
+:root[data-theme="dark"] {
+  --on-accent: var(--accent-contrast);
 }
 
 :root, :root[data-theme="light"], :root[data-theme="dark"] {

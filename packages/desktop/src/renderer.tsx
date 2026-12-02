@@ -18,13 +18,15 @@ import {
   BrainCircuit,
   Computer,
   GitFork,
+  LayoutGrid,
   Link2,
   ListChecks,
   LoaderCircle,
   MessageSquare,
+  Mic,
   Monitor,
   MoreHorizontal,
-  Paperclip,
+  PanelLeft,
   Plug,
   Plus,
   Settings2,
@@ -72,6 +74,7 @@ import "./style.css";
 import "./design/tokens.css";
 import "./shell.css";
 import "./components.css";
+import "./grok.css";
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
@@ -542,9 +545,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
-      return localStorage.getItem("agentos:sidebar-collapsed") === "1";
+      return localStorage.getItem("agentos:sidebar-collapsed") !== "0";
     } catch {
-      return false;
+      return true;
     }
   });
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
@@ -710,7 +713,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     resolve?.(confirmed);
   }
   const [allowLocalSession, setAllowLocalSession] = useState(false);
-  const [screenMode, setScreenMode] = useState<null | "view" | "control" | "handoff">(null);
+  const [screenMode, setScreenMode] = useState<null | "view" | "control" | "handoff">("view");
   const [screenPresentation, setScreenPresentation] = useState<ScreenPresentation>("docked");
   const [stripCollapsed, setStripCollapsed] = useState(false);
   const [livePlan, setLivePlan] = useState<PlanStep[]>([]);
@@ -2695,6 +2698,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setModelOpen(next === "model");
     setConnectOpen(false);
     if (next === "chat") {
+      setScreenMode((mode) => mode ?? "view");
       shouldAutoScrollRef.current = true;
       setShowJumpToLatest(false);
       requestAnimationFrame(() => {
@@ -3101,6 +3105,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         </AuthShell>
       )}
       <aside className="sidebar">
+        <button
+          type="button"
+          className="rail-btn"
+          aria-label={sidebarCollapsed ? "Show sidebar labels" : "Hide sidebar labels"}
+          onClick={() => setSidebarCollapsed((value) => !value)}
+        >
+          <PanelLeft size={18} aria-hidden="true" />
+        </button>
         <div className="brand">
           <span className="brand-mark">A</span>
           <span>
@@ -3181,6 +3193,27 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           )}
         </div>
         <div className="sidebar-footer">
+          <Popover.Root>
+            <Popover.Trigger>
+              <button type="button" className="rail-btn" aria-label="Apps">
+                <LayoutGrid size={16} aria-hidden="true" />
+              </button>
+            </Popover.Trigger>
+            <Popover.Content className="apps-menu" side="right" align="end" sideOffset={8}>
+              {navItems.map((item) => (
+                <NavItem
+                  key={`apps-${item.id}`}
+                  icon={item.icon}
+                  label={item.label}
+                  tooltip={item.tooltip}
+                  active={workspace === item.id}
+                  disabled={item.disabled}
+                  onClick={item.onClick}
+                />
+              ))}
+              <ThemeToggle withLabel />
+            </Popover.Content>
+          </Popover.Root>
           <ThemeToggle withLabel />
           <Popover.Root open={connectOpen} onOpenChange={setConnectOpen}>
             <Popover.Trigger>
@@ -3192,6 +3225,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 title={`Connection settings · ${status === "connected" ? "Connected" : "Not connected"} · ${gatewayHost(baseUrl)}`}
               >
                 <i className={status === "connected" ? "online" : ""} />
+                <b className="rail-initials" aria-hidden="true">
+                  {(accountName || "You").slice(0, 2).toUpperCase()}
+                </b>
                 <span>
                   <strong>{status === "connected" ? "Connected" : "Not connected"}</strong>
                   <small>{gatewayHost(baseUrl)}</small>
@@ -3276,22 +3312,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             onRestart={() => void window.agentOS.restartToUpdate()}
           />
           <header className="chat-header">
-            <div className="header-leading">
-              {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
-              <div className="title-block">
+            <div className="chat-identity">
+              <div className="chat-pill">
+                {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
                 <strong>{headerTitle}</strong>
-                <span>{headerSubtitle}</span>
               </div>
+              <p className="chat-caption">{headerSubtitle}</p>
             </div>
             <div className="header-actions">
               {workspace === "chat" && (
-                <span className="chat-status" role="status" aria-live="polite">
-                  {handoff
-                    ? t("waiting")
-                    : activeRun
-                      ? `${t("working")}${stepProgress ? ` · ${stepProgress.step}/${stepProgress.stepBudget}` : ""}`
-                      : t("idle")}
-                </span>
+                <button
+                  type="button"
+                  className="share-pill"
+                  onClick={() => {
+                    const text = items
+                      .filter((item) => item.role !== "tool")
+                      .map((item) => item.content)
+                      .join("\n\n")
+                      .slice(0, 8000);
+                    void navigator.clipboard.writeText(text).then(
+                      () => setNotice("Conversation copied"),
+                      () => setError("Couldn't copy the conversation"),
+                    );
+                  }}
+                >
+                  Share
+                </button>
               )}
               {showJumpToLatest && workspace === "chat" && (
                 <AppButton
@@ -3323,7 +3369,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               )}
               <AppButton
                 type="button"
-                className={`no-drag${screenMode === "view" || screenMode === "control" ? " primary" : ""}`}
+                className="screen-toggle no-drag"
+                aria-label={
+                  screenMode === "view" || screenMode === "control" ? "Hide screen" : "Show screen"
+                }
                 title={!botId ? "Select a bot first" : "Open the agent VM screen"}
                 onClick={() => {
                   if (!botId) {
@@ -3336,7 +3385,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 disabled={screenMode === "handoff"}
               >
                 <Monitor className="glyph" aria-hidden="true" />
-                {t(screenMode === "view" || screenMode === "control" ? "hideScreen" : "showScreen")}
               </AppButton>
             </div>
           </header>
@@ -5196,6 +5244,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     ))}
                   </div>
                 )}
+                <button
+                  type="button"
+                  className="composer-icon"
+                  title="Attach files"
+                  aria-label="Attach files"
+                  disabled={!botId}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Plus size={18} aria-hidden="true" />
+                </button>
                 <TextArea
                   ref={composerRef}
                   value={draft}
@@ -5235,22 +5293,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   }}
                 />
                 <div className="composer-footer">
-                  <div className="composer-tools">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="icon-button"
-                      title="Attach files"
-                      disabled={!botId}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <Paperclip className="glyph" aria-hidden="true" />
-                    </Button>
-                    <span>
-                      <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-                      {dragOver ? " · Drop to attach" : ""}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    className="composer-icon"
+                    aria-label="Voice"
+                    title="Voice input isn't available on this desktop yet"
+                    onClick={() => setNotice("Voice input isn't available on this desktop yet")}
+                  >
+                    <Mic size={16} aria-hidden="true" />
+                  </button>
                   <Button
                     type="submit"
                     variant="solid"

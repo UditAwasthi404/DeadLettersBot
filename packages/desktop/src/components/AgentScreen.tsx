@@ -1,4 +1,6 @@
 import {
+  ChevronRight,
+  Clock,
   Expand,
   Globe,
   Maximize2,
@@ -123,6 +125,8 @@ export function AgentScreen({
   const [localCursor, setLocalCursor] = useState<{ x: number; y: number } | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; click?: boolean } | null>(null);
   const [connectingLong, setConnectingLong] = useState(false);
+  const [infoTab, setInfoTab] = useState<"activity" | "library">("activity");
+  const [suggestionsHidden, setSuggestionsHidden] = useState(false);
   const clock = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   useEffect(() => {
@@ -152,6 +156,10 @@ export function AgentScreen({
     });
   };
 
+  const dockedInfo = presentation === "docked" && !controlling;
+  const awake =
+    phase === "live" ? (paused ? "Paused" : "Awake") : phase === "error" ? "Offline" : "Starting";
+  const currentStep = planSteps.find((step) => step.state === "running") ?? planSteps[0];
   const nextPresentation = (): ScreenPresentation => {
     if (presentation === "docked") return "expanded";
     if (presentation === "expanded") return "fullscreen";
@@ -250,6 +258,7 @@ export function AgentScreen({
           {onPresentationChange && (
             <AppButton
               type="button"
+              className="agent-screen-expand"
               aria-label={t("expandScreen")}
               onClick={() => onPresentationChange(nextPresentation())}
             >
@@ -274,75 +283,157 @@ export function AgentScreen({
       </header>
 
       <div className={`agent-desktop${interactive ? " is-interactive" : ""}`}>
-        <div
-          ref={stageRef}
-          className="agent-desktop-stage"
-          onPointerMove={trackCursor}
-          onPointerLeave={() => setLocalCursor(null)}
-        >
-          <canvas
-            ref={canvasRef}
-            width={FRAME_W}
-            height={FRAME_H}
-            className="agent-screen-canvas"
-            aria-label="Remote agent VM screen"
-            tabIndex={interactive ? 0 : -1}
-          />
-          {controlling && localCursor && (
-            <div
-              className="agent-local-cursor"
-              style={{ transform: `translate(${localCursor.x}px, ${localCursor.y}px)` }}
-              aria-hidden="true"
-            />
+        {dockedInfo && (
+          <div className="info-tabs" role="tablist" aria-label="Agent details">
+            {(["activity", "library"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={infoTab === tab}
+                className={infoTab === tab ? "is-selected" : ""}
+                onClick={() => setInfoTab(tab)}
+              >
+                {tab === "activity" ? "Activity" : "Library"}
+              </button>
+            ))}
+          </div>
+        )}
+        {dockedInfo && infoTab === "activity" && (
+          <section className="info-block">
+            <h4>Coding</h4>
+            <div className="info-card">
+              <span>
+                <strong>{currentStep?.title ?? subtitle}</strong>
+                <span>{currentStep?.state === "completed" ? "Finished" : awake}</span>
+              </span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </div>
+          </section>
+        )}
+        {dockedInfo && infoTab === "activity" && !suggestionsHidden && (
+          <section className="info-block info-suggested">
+            <h4>
+              Suggested
+              <button type="button" onClick={() => setSuggestionsHidden(true)}>
+                Hide
+              </button>
+            </h4>
+            <div className="info-card">
+              <Clock size={16} aria-hidden="true" />
+              <span>
+                <strong>Open the computer when a step needs the screen</strong>
+              </span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </div>
+          </section>
+        )}
+        {dockedInfo && infoTab === "library" && (
+          <section className="info-block">
+            <h4>Library</h4>
+            <div className="info-card">
+              <span>
+                <strong>Nothing saved from this chat yet</strong>
+                <span>Files the agent keeps will show up here</span>
+              </span>
+            </div>
+          </section>
+        )}
+        {dockedInfo && infoTab === "activity" && <h4 className="info-heading">Computer</h4>}
+        <div className={dockedInfo ? "computer-card" : "stage-wrap"}>
+          {dockedInfo && (
+            <button
+              type="button"
+              className="computer-card-copy"
+              onClick={() => onPresentationChange?.("expanded")}
+            >
+              <strong>{botName}&apos;s computer</strong>
+              <span>{awake}</span>
+            </button>
           )}
-          {watching && ghost && (
-            <div
-              className={`agent-ghost-cursor${ghost.click ? " is-click" : ""}`}
-              style={
-                {
-                  transform: `translate(${ghost.x}px, ${ghost.y}px)`,
-                } as CSSProperties
-              }
-              aria-hidden="true"
+          <div
+            ref={stageRef}
+            className="agent-desktop-stage"
+            onPointerMove={trackCursor}
+            onPointerLeave={() => setLocalCursor(null)}
+          >
+            <canvas
+              ref={canvasRef}
+              width={FRAME_W}
+              height={FRAME_H}
+              className="agent-screen-canvas"
+              aria-label="Remote agent VM screen"
+              tabIndex={interactive ? 0 : -1}
             />
-          )}
-          {phase !== "live" && (
+            {controlling && localCursor && (
+              <div
+                className="agent-local-cursor"
+                style={{ transform: `translate(${localCursor.x}px, ${localCursor.y}px)` }}
+                aria-hidden="true"
+              />
+            )}
+            {watching && ghost && (
+              <div
+                className={`agent-ghost-cursor${ghost.click ? " is-click" : ""}`}
+                style={
+                  {
+                    transform: `translate(${ghost.x}px, ${ghost.y}px)`,
+                  } as CSSProperties
+                }
+                aria-hidden="true"
+              />
+            )}
             <div className="agent-desktop-backdrop" aria-hidden="true">
               <img src={deskImage} alt="" />
             </div>
-          )}
-          {phase === "connecting" && (
-            <div className="agent-screen-overlay">
-              <Spinner label={connectingLong ? t("stillConnecting") : t("connecting")} />
-              <strong>{connectingLong ? t("stillConnecting") : t("startingDesktop")}</strong>
-              <span>{status || t("bootingDesktop")}</span>
-              {connectingLong && (
-                <AppButton type="button" className="primary" onClick={onRetry}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  {t("reconnect")}
-                </AppButton>
-              )}
-            </div>
-          )}
-          {phase === "error" && (
-            <div className="agent-screen-overlay agent-screen-overlay--error" role="alert">
-              <span className="agent-screen-error-icon" aria-hidden="true">
-                <MonitorX size={22} />
-              </span>
-              <strong>{t("computerUnavailable")}</strong>
-              <span>{error || t("displayUnavailable")}</span>
-              <div className="agent-screen-error-actions">
-                <AppButton type="button" className="primary" onClick={onRetry}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  {t("reconnect")}
-                </AppButton>
-                <AppButton type="button" onClick={onClose}>
-                  {t("close")}
-                </AppButton>
+            {phase === "connecting" && (
+              <div className="agent-screen-overlay">
+                <Spinner label={connectingLong ? t("stillConnecting") : t("connecting")} />
+                <strong>{connectingLong ? t("stillConnecting") : t("startingDesktop")}</strong>
+                <span>{status || t("bootingDesktop")}</span>
+                {connectingLong && (
+                  <AppButton type="button" className="primary" onClick={onRetry}>
+                    <RefreshCw size={14} aria-hidden="true" />
+                    {t("reconnect")}
+                  </AppButton>
+                )}
+              </div>
+            )}
+            {phase === "error" && (
+              <div className="agent-screen-overlay agent-screen-overlay--error" role="alert">
+                <span className="agent-screen-error-icon" aria-hidden="true">
+                  <MonitorX size={22} />
+                </span>
+                <strong>{t("computerUnavailable")}</strong>
+                <span>{error || t("displayUnavailable")}</span>
+                <div className="agent-screen-error-actions">
+                  <AppButton type="button" className="primary" onClick={onRetry}>
+                    <RefreshCw size={14} aria-hidden="true" />
+                    {t("reconnect")}
+                  </AppButton>
+                  <AppButton type="button" onClick={onClose}>
+                    {t("close")}
+                  </AppButton>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        {dockedInfo && infoTab === "activity" && (
+          <section className="info-block">
+            <h4>Voice chat</h4>
+            <div className="info-rows">
+              <div className="info-row">
+                <span>Voice</span>
+                <span>Not connected</span>
+              </div>
+              <div className="info-row">
+                <span>Model</span>
+                <span>{modelLabel}</span>
               </div>
             </div>
-          )}
-        </div>
+          </section>
+        )}
 
         {(planSteps.length > 0 || stepProgress || timeline.length > 0) && (
           <div className={`agent-strip${stripCollapsed ? " is-collapsed" : ""}`}>

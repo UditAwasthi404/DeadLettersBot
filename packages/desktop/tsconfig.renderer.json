@@ -18,5 +18,6 @@
     "src/design/**/*.ts",
     "src/components/**/*.tsx",
     "src/components/**/*.ts"
-  ]
+  ],
+  "exclude": ["src/**/*.ui.test.ts", "src/**/*.ui.test.tsx"]
 }
