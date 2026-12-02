@@ -28,6 +28,13 @@ export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
             {steps.map((step) => (
               <li key={step.id}>
                 <span>{summarizeToolContent(step.toolName, step.content)}</span>
+                {step.thumbnail && /^[A-Za-z0-9+/=]+$/.test(step.thumbnail) ? (
+                  <img
+                    className="activity-shot"
+                    alt=""
+                    src={`data:image/jpeg;base64,${step.thumbnail}`}
+                  />
+                ) : null}
                 {raw && <pre>{step.content}</pre>}
               </li>
             ))}

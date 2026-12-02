@@ -834,9 +834,7 @@ button.primary,
 .agent-screen--docked .info-card,
 .agent-screen--docked .computer-card,
 .agent-screen--docked .agent-screen-actions button {
-  transition:
-    background-color var(--d-fast) var(--ease-out),
-    color var(--d-fast) var(--ease-out),
+  transition: background-color var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out),
     box-shadow var(--d-fast) var(--ease-out);
 }
 
@@ -1027,6 +1025,15 @@ button.primary,
 
 .activity-body {
   padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.activity-shot {
+  display: block;
+  width: 168px;
+  max-width: 100%;
+  margin-top: var(--space-2);
+  border: var(--hairline-width) solid var(--border-subtle);
+  border-radius: var(--r-md);
 }
 
 .composer {

@@ -19,6 +19,8 @@ export type ChatMessageData = {
   content: string;
   toolName?: string;
   approval?: { actionId: string; permissionLevel: number };
+  /** Base64 JPEG from the computer action, already size-capped by the runner. */
+  thumbnail?: string;
 };
 
 type ChatMessageProps = {

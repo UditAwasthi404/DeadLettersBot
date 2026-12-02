@@ -22,4 +22,26 @@ describe("ActivityGroup", () => {
     await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByText(/secret/)).toBeInTheDocument();
   });
+
+  it("shows the action screenshot and keeps the raw payload behind details", async () => {
+    const view = render(
+      <ActivityGroup
+        steps={[
+          {
+            id: "1",
+            role: "tool",
+            toolName: "Computer",
+            content: JSON.stringify({ action: "navigate", url: "https://example.com" }),
+            thumbnail: "/9j/4AAQSkZJRgABAQAAAQABAAD/2w==",
+          },
+        ]}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Opening https://example.com" }));
+    expect(view.container.querySelector(".activity-shot")).toHaveAttribute(
+      "src",
+      "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2w==",
+    );
+    expect(screen.queryByText(/"action"/)).toBeNull();
+  });
 });

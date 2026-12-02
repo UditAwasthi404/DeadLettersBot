@@ -500,6 +500,8 @@ interface ChatItem {
   agentId?: string;
   toolName?: string;
   approval?: { actionId: string; permissionLevel: number };
+  /** Base64 JPEG from the computer action, already size-capped by the runner. */
+  thumbnail?: string;
 }
 interface ConfirmationDialogState {
   title: string;
@@ -787,6 +789,24 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       } else if (frame.type === "activity") {
         if (typeof frame.step === "number" && typeof frame.stepBudget === "number")
           setStepProgress({ step: frame.step, stepBudget: frame.stepBudget });
+        if (frame.thumbnail && /^[A-Za-z0-9+/=]+$/.test(frame.thumbnail)) {
+          const shot = frame.thumbnail;
+          setItems((old) => {
+            let index = -1;
+            for (let cursor = old.length - 1; cursor >= 0; cursor -= 1) {
+              if (old[cursor]?.role === "tool") {
+                index = cursor;
+                break;
+              }
+            }
+            if (index < 0) return old;
+            const next = old.slice();
+            const row = next[index];
+            if (!row) return old;
+            next[index] = { ...row, thumbnail: shot };
+            return next;
+          });
+        }
         if (frame.label) setAgentActivity(frame.label);
         if (typeof frame.plan === "string" && frame.plan.trim()) {
           setLivePlan(planStringToSteps(frame.plan, frame.step));
