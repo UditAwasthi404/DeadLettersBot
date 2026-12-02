@@ -18,7 +18,6 @@ import {
   BrainCircuit,
   Computer,
   GitFork,
-  LayoutGrid,
   Link2,
   ListChecks,
   LoaderCircle,
@@ -26,7 +25,6 @@ import {
   Mic,
   Monitor,
   MoreHorizontal,
-  PanelLeft,
   Plug,
   Plus,
   Settings2,
@@ -55,12 +53,10 @@ import {
 } from "./components/AgentScreen.tsx";
 import { AppButton } from "./components/AppButton.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
-import { BotRow } from "./components/BotRow.tsx";
+import { DuoSidebar } from "./components/DuoSidebar.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
-import { NavItem } from "./components/NavItem.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
-import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
 import { TranscriptView } from "./components/TranscriptView.tsx";
@@ -75,6 +71,8 @@ import "./design/tokens.css";
 import "./shell.css";
 import "./components.css";
 import "./grok.css";
+import "./duo.css";
+import "./sidebar.css";
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
@@ -545,15 +543,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
-      return localStorage.getItem("agentos:sidebar-collapsed") !== "0";
+      return localStorage.getItem("agentos:sidebar-duo") === "1";
     } catch {
-      return true;
+      return false;
     }
   });
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
   useEffect(() => {
     try {
-      localStorage.setItem("agentos:sidebar-collapsed", sidebarCollapsed ? "1" : "0");
+      localStorage.setItem("agentos:sidebar-duo", sidebarCollapsed ? "1" : "0");
     } catch {}
   }, [sidebarCollapsed]);
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:8787");
@@ -1398,6 +1396,37 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setBotDraftOpen(false);
       setBotDraftName("");
       showWorkspace("chat");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function deleteBot(targetId: string) {
+    const target = bots.find((bot) => bot.id === targetId);
+    if (!target || !token) return;
+    const confirmed = window.confirm(
+      `Delete “${target.name}”? This removes its chats, memory, and routines for this account.`,
+    );
+    if (!confirmed) return;
+    try {
+      await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/bots/${encodeURIComponent(targetId)}`,
+        method: "DELETE",
+      });
+      const roster = (await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: "/v1/bots",
+      })) as Bot[];
+      setBots(roster);
+      if (botId === targetId) {
+        const nextId = roster[0]?.id ?? "";
+        setBotId(nextId);
+        setItems([]);
+        if (!nextId) showWorkspace("chat");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -2741,9 +2770,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }
 
   const selectedBot = bots.find((bot) => bot.id === botId);
-  const visibleBots = bots.filter((bot) =>
-    bot.name.toLowerCase().includes(botQuery.trim().toLowerCase()),
-  );
   const workspace = webhookOpen
     ? "webhooks"
     : subagentOpen
@@ -3119,189 +3145,86 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </form>
         </AuthShell>
       )}
-      <aside className="sidebar">
-        <button
-          type="button"
-          className="rail-btn"
-          aria-label={sidebarCollapsed ? "Show sidebar labels" : "Hide sidebar labels"}
-          onClick={() => setSidebarCollapsed((value) => !value)}
-        >
-          <PanelLeft size={18} aria-hidden="true" />
-        </button>
-        <div className="brand">
-          <span className="brand-mark">A</span>
-          <span>
-            AgentOS
-            <small className="brand-sub">Workspace</small>
-          </span>
-        </div>
-        <div className="sidebar-label">Workspace</div>
-        <nav className="sidebar-nav" aria-label="Workspace">
-          {navItems.map((item) => (
-            <NavItem
-              key={item.id}
-              icon={item.icon}
-              label={item.label}
-              tooltip={`${item.tooltip} · ${window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}${navItems.indexOf(item) + 1}`}
-              active={workspace === item.id}
-              disabled={item.disabled}
-              onClick={item.onClick}
-            />
-          ))}
-        </nav>
-        <div className="roster-head">
-          <span>
-            Bots
-            {bots.length > 0 && <span className="roster-count">{bots.length}</span>}
-          </span>
-          <AppButton
-            type="button"
-            className="icon-button"
-            title="New bot (Ctrl+N)"
-            aria-label="Create a new bot"
-            onClick={() => {
-              setBotDraftName("");
-              setBotDraftOpen(true);
+      <DuoSidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+        navItems={navItems}
+        activeNavId={workspace}
+        shortcutMod={window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}
+        bots={bots}
+        selectedBotId={botId}
+        botQuery={botQuery}
+        onBotQueryChange={setBotQuery}
+        onSelectBot={(id) => {
+          setBotId(id);
+          setItems([]);
+          showWorkspace("chat");
+        }}
+        onNewBot={() => {
+          setBotDraftName("");
+          setBotDraftOpen(true);
+        }}
+        onDeleteBot={(id) => {
+          void deleteBot(id);
+        }}
+        canCreateBot={Boolean(token)}
+        canDeleteBot={Boolean(token)}
+        accountName={accountName}
+        connected={status === "connected"}
+        gatewayLabel={gatewayHost(baseUrl)}
+        connectOpen={connectOpen}
+        onConnectOpenChange={setConnectOpen}
+        connectPanel={
+          <form
+            className="connect-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void connect();
             }}
-            disabled={!token}
           >
-            <Plus aria-hidden="true" size={16} />
-          </AppButton>
-        </div>
-        <TextField.Root
-          className="app-field sidebar-search"
-          value={botQuery}
-          onChange={(event) => setBotQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              setBotQuery("");
-              event.currentTarget.blur();
-            }
-          }}
-          placeholder="Search bots"
-          aria-label="Search bots"
-        />
-        <div className="roster">
-          {visibleBots.map((bot) => (
-            <BotRow
-              key={bot.id}
-              name={bot.name}
-              role={bot.role}
-              selected={bot.id === botId}
-              onClick={() => {
-                setBotId(bot.id);
-                setItems([]);
-                showWorkspace("chat");
-              }}
-            />
-          ))}
-          {!bots.length && (
-            <EmptyState
-              compact
-              icon={BotIcon}
-              title="No bots yet"
-              description="Connect to load your workspace bots."
-            />
-          )}
-          {!!bots.length && !visibleBots.length && (
-            <p className="empty-note">No bots match that search.</p>
-          )}
-        </div>
-        <div className="sidebar-footer">
-          <Popover.Root>
-            <Popover.Trigger>
-              <button type="button" className="rail-btn" aria-label="Apps">
-                <LayoutGrid size={16} aria-hidden="true" />
-              </button>
-            </Popover.Trigger>
-            <Popover.Content className="apps-menu" side="right" align="end" sideOffset={8}>
-              {navItems.map((item) => (
-                <NavItem
-                  key={`apps-${item.id}`}
-                  icon={item.icon}
-                  label={item.label}
-                  tooltip={item.tooltip}
-                  active={workspace === item.id}
-                  disabled={item.disabled}
-                  onClick={item.onClick}
-                />
-              ))}
-              <ThemeToggle withLabel />
-            </Popover.Content>
-          </Popover.Root>
-          <ThemeToggle withLabel />
-          <Popover.Root open={connectOpen} onOpenChange={setConnectOpen}>
-            <Popover.Trigger>
+            <label htmlFor="agentos-control-06">
+              Gateway URL
+              <TextField.Root
+                id="agentos-control-06"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                spellCheck={false}
+                className="app-field"
+              />
+            </label>
+            <label htmlFor="agentos-control-07">
+              Bearer token
+              <TextField.Root
+                id="agentos-control-07"
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                type="password"
+                placeholder="Account token"
+                autoComplete="current-password"
+                className="app-field"
+              />
+            </label>
+            <div className="popover-actions">
+              <AppButton type="submit" className="primary">
+                Connect
+              </AppButton>
               <AppButton
                 type="button"
-                className="account-row"
-                variant="ghost"
-                aria-label={`Connection settings: ${status === "connected" ? "connected" : "not connected"} to ${gatewayHost(baseUrl)}`}
-                title={`Connection settings · ${status === "connected" ? "Connected" : "Not connected"} · ${gatewayHost(baseUrl)}`}
-              >
-                <i className={status === "connected" ? "online" : ""} />
-                <b className="rail-initials" aria-hidden="true">
-                  {(accountName || "You").slice(0, 2).toUpperCase()}
-                </b>
-                <span>
-                  <strong>{status === "connected" ? "Connected" : "Not connected"}</strong>
-                  <small>{gatewayHost(baseUrl)}</small>
-                </span>
-              </AppButton>
-            </Popover.Trigger>
-            <Popover.Content className="connect-popover" side="top" align="start" sideOffset={8}>
-              <form
-                className="connect-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void connect();
+                onClick={() => {
+                  void window.agentOS.disconnect();
+                  if (clerk?.enabled) void clerk.signOut();
+                  setSignedIn(false);
+                  setAuthMode(token ? "token" : "create");
+                  setAuthError("");
                 }}
+                disabled={status !== "connected"}
               >
-                <label htmlFor="agentos-control-06">
-                  Gateway URL
-                  <TextField.Root
-                    id="agentos-control-06"
-                    value={baseUrl}
-                    onChange={(event) => setBaseUrl(event.target.value)}
-                    spellCheck={false}
-                    className="app-field"
-                  />
-                </label>
-                <label htmlFor="agentos-control-07">
-                  Bearer token
-                  <TextField.Root
-                    id="agentos-control-07"
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                    type="password"
-                    placeholder="Account token"
-                    autoComplete="current-password"
-                    className="app-field"
-                  />
-                </label>
-                <div className="popover-actions">
-                  <AppButton type="submit" className="primary">
-                    Connect
-                  </AppButton>
-                  <AppButton
-                    type="button"
-                    onClick={() => {
-                      void window.agentOS.disconnect();
-                      if (clerk?.enabled) void clerk.signOut();
-                      setSignedIn(false);
-                      setAuthMode(token ? "token" : "create");
-                      setAuthError("");
-                    }}
-                    disabled={status !== "connected"}
-                  >
-                    Disconnect
-                  </AppButton>
-                </div>
-              </form>
-            </Popover.Content>
-          </Popover.Root>
-        </div>
-      </aside>
+                Disconnect
+              </AppButton>
+            </div>
+          </form>
+        }
+      />
       <main
         className={[
           "chat-panel",

@@ -42,22 +42,47 @@
 }
 
 .aos-button {
-  border: var(--hairline-width) solid var(--border-subtle);
+  border: 2px solid var(--border-subtle);
   border-radius: var(--r-md);
-  padding-inline: var(--space-3);
-  font-weight: var(--weight-medium);
+  padding-inline: var(--space-4);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .aos-control--sm { min-height: var(--size-control-sm); }
 .aos-control--md { min-height: var(--size-control-md); }
-.aos-button--primary { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
-.aos-button--secondary { background: var(--bg-elevated); color: var(--text-primary); }
+.aos-button--primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+  border-bottom: 0;
+  box-shadow: 0 var(--lip, 4px) 0 var(--accent-lip, #58a700);
+}
+.aos-button--secondary {
+  background: var(--bg-elevated);
+  color: var(--info, #1cb0f6);
+  border-bottom-width: 4px;
+}
 .aos-button--ghost { background: none; color: var(--text-secondary); border-color: transparent; }
-.aos-button--danger { background: var(--bg-surface); color: var(--danger); border-color: var(--danger); }
-.aos-button:not(:disabled):hover { box-shadow: var(--shadow-1); border-color: var(--border-strong); }
+.aos-button--danger {
+  background: var(--bg-surface);
+  color: var(--danger);
+  border-color: var(--danger);
+  border-bottom-width: 4px;
+}
+.aos-button:not(:disabled):hover { border-color: var(--border-strong); }
+.aos-button--primary:not(:disabled):hover { filter: brightness(1.03); border-color: transparent; }
 .aos-button--ghost:not(:disabled):hover,
 .aos-button--secondary:not(:disabled):hover { background: var(--bg-hover); color: var(--text-primary); }
-.aos-button:not(:disabled):active { box-shadow: none; opacity: var(--opacity-hover); }
+.aos-button--primary:not(:disabled):active {
+  transform: translateY(var(--lip, 4px));
+  box-shadow: 0 0 0 var(--accent-lip, #58a700);
+}
+.aos-button--secondary:not(:disabled):active,
+.aos-button--danger:not(:disabled):active {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
 .aos-button:disabled,
 .aos-input:disabled,
 .aos-segment:disabled,

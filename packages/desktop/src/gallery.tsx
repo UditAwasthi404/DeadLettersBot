@@ -31,7 +31,9 @@ import { Timeline } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
 import { ToolCard } from "./components/ToolCard.tsx";
 import { Tooltip } from "./components/Tooltip.tsx";
+import "./design/tokens.css";
 import "./components.css";
+import "./duo.css";
 
 const INITIAL_PLAN: PlanStep[] = [
   { id: "inspect", title: "Inspect the request", state: "completed" },

@@ -27,12 +27,12 @@ export function Welcome({
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />
-        {botName ? `${botName} is ready` : "AgentOS workspace"}
+        {botName ? `${botName} is ready` : "Let's go"}
       </span>
-      <h1>{botName ? `Message ${botName}` : "What can I help with?"}</h1>
+      <h1>{botName ? `Hey! Message ${botName}` : "What do you want to get done?"}</h1>
       <p>
-        Ask for anything. Tools, files, and approvals stay together in this conversation —
-        quiet, clear, and on your computer.
+        Pick a prompt or type your own. Your bot can browse, click, and handle the busywork —
+        then check in when it needs you.
       </p>
       <div className="suggestion-row">
         {SUGGESTIONS.map(({ label, Icon }) => (

@@ -28,9 +28,12 @@ import {
   connectorAccounts,
   incrementCounter,
   mcpServers,
+  automationShadows,
   memories,
   memoryEvidence,
+  memoryExtractionJobs,
   memoryReviewSuggestions,
+  memorySynthesisJobs,
   observeHistogram,
   observeMillis,
   renderPrometheusMetrics,
@@ -2135,22 +2138,89 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId)))
       .limit(1);
     if (!bot) return c.json({ error: "not found" }, 404);
-    const [history] = await deps.db
+
+    const turnRows = await deps.db
       .select({ id: turns.id })
       .from(turns)
-      .where(eq(turns.botId, botId))
-      .limit(1);
-    const [automation] = await deps.db
+      .where(eq(turns.botId, botId));
+    const turnIds = turnRows.map((row) => row.id);
+    const routineRows = await deps.db
       .select({ id: routines.id })
       .from(routines)
-      .where(eq(routines.botId, botId))
-      .limit(1);
-    if (history || automation)
-      return c.json({ error: "bot has turn history or routines; archive it instead" }, 409);
-    await deps.db
-      .delete(memories)
-      .where(and(eq(memories.accountId, auth.accountId), eq(memories.botId, botId)));
-    await deps.db.delete(bots).where(eq(bots.id, botId));
+      .where(and(eq(routines.botId, botId), eq(routines.accountId, auth.accountId)));
+    const routineIds = routineRows.map((row) => row.id);
+    const ownedSkills = await deps.db
+      .select({ id: skills.id })
+      .from(skills)
+      .where(and(eq(skills.accountId, auth.accountId), eq(skills.ownerBotId, botId)));
+    const skillIds = ownedSkills.map((row) => row.id);
+
+    await deps.db.transaction(async (tx) => {
+      if (routineIds.length) {
+        await tx.delete(automationShadows).where(inArray(automationShadows.routineId, routineIds));
+        await tx.delete(routineRuns).where(inArray(routineRuns.routineId, routineIds));
+        await tx.delete(routines).where(inArray(routines.id, routineIds));
+      }
+      if (skillIds.length) {
+        // Remove account routines that still point at skills owned by this bot.
+        const linked = await tx
+          .select({ id: routines.id })
+          .from(routines)
+          .where(and(eq(routines.accountId, auth.accountId), inArray(routines.skillId, skillIds)));
+        if (linked.length) {
+          const linkedIds = linked.map((row) => row.id);
+          await tx.delete(automationShadows).where(inArray(automationShadows.routineId, linkedIds));
+          await tx.delete(routineRuns).where(inArray(routineRuns.routineId, linkedIds));
+          await tx.delete(routines).where(inArray(routines.id, linkedIds));
+        }
+        await tx.delete(skillVersions).where(inArray(skillVersions.skillId, skillIds));
+        await tx.delete(skills).where(inArray(skills.id, skillIds));
+      }
+
+      await tx
+        .delete(memoryReviewSuggestions)
+        .where(
+          and(
+            eq(memoryReviewSuggestions.accountId, auth.accountId),
+            eq(memoryReviewSuggestions.botId, botId),
+          ),
+        );
+      await tx
+        .delete(memoryExtractionJobs)
+        .where(
+          and(eq(memoryExtractionJobs.accountId, auth.accountId), eq(memoryExtractionJobs.botId, botId)),
+        );
+      await tx
+        .delete(memorySynthesisJobs)
+        .where(
+          and(eq(memorySynthesisJobs.accountId, auth.accountId), eq(memorySynthesisJobs.botId, botId)),
+        );
+      if (turnIds.length) {
+        await tx.delete(memoryEvidence).where(inArray(memoryEvidence.turnId, turnIds));
+      }
+      await tx
+        .delete(memories)
+        .where(and(eq(memories.accountId, auth.accountId), eq(memories.botId, botId)));
+      await tx
+        .delete(subagents)
+        .where(
+          and(
+            eq(subagents.accountId, auth.accountId),
+            or(eq(subagents.parentBotId, botId), eq(subagents.childBotId, botId)),
+          ),
+        );
+      if (turnIds.length) {
+        await tx.delete(steps).where(inArray(steps.turnId, turnIds));
+        await tx.delete(turns).where(inArray(turns.id, turnIds));
+      }
+      await tx
+        .update(auditLog)
+        .set({ botId: null })
+        .where(and(eq(auditLog.accountId, auth.accountId), eq(auditLog.botId, botId)));
+      await tx.delete(automationShadows).where(eq(automationShadows.botId, botId));
+      await tx.delete(bots).where(eq(bots.id, botId));
+    });
+
     return c.json({ deleted: true });
   });
 

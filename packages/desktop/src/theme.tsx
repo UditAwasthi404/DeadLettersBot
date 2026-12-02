@@ -4,7 +4,7 @@ import * as React from "react";
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
-const STORAGE_KEY = "agentos:theme";
+const STORAGE_KEY = "agentos:theme-duo";
 const QUERY = "(prefers-color-scheme: dark)";
 
 function readStoredMode(): ThemeMode {
@@ -14,11 +14,11 @@ function readStoredMode(): ThemeMode {
   } catch {
     // Storage can be blocked; fall through to the default.
   }
-  return "dark";
+  return "light";
 }
 
 function prefersDark(): boolean {
-  return typeof window.matchMedia === "function" ? window.matchMedia(QUERY).matches : true;
+  return typeof window.matchMedia === "function" ? window.matchMedia(QUERY).matches : false;
 }
 
 function resolve(mode: ThemeMode, systemDark: boolean): ResolvedTheme {
@@ -86,7 +86,7 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeModeContext.Provider value={value}>
-      <Theme appearance={resolved} accentColor="gray" grayColor="sand" radius="medium">
+      <Theme appearance={resolved} accentColor="grass" grayColor="slate" radius="large">
         {children}
       </Theme>
     </ThemeModeContext.Provider>

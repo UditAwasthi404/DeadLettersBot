@@ -1,0 +1,674 @@
+/* Duolingo-inspired "juicy" shell overrides for AgentOS. */
+
+html,
+body,
+#root,
+.app-shell {
+  font-family: var(--font-body);
+  font-weight: var(--weight-normal);
+  letter-spacing: 0;
+  background: var(--bg-app);
+  color: var(--text-primary);
+}
+
+h1,
+h2,
+h3,
+.chat-pill strong,
+.brand,
+.welcome h1,
+.info-profile strong,
+.bot-name {
+  font-family: var(--font-display);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.01em;
+}
+
+/* —— Pressable lip controls (Duolingo signature) —— */
+
+.duo-lip,
+.aos-button--primary,
+button.primary,
+.rt-Button.solid.primary,
+.composer button.primary,
+.agent-takeover-pill .rt-Button.primary {
+  position: relative;
+  border: 2px solid transparent !important;
+  border-bottom-width: 0 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 var(--lip) 0 var(--accent-lip) !important;
+  background: var(--accent) !important;
+  color: var(--accent-contrast) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0;
+  text-transform: none;
+  transition:
+    transform var(--d-fast) var(--ease-press),
+    box-shadow var(--d-fast) var(--ease-press),
+    filter var(--d-fast) var(--ease-out) !important;
+}
+
+.duo-lip:hover:not(:disabled),
+.aos-button--primary:hover:not(:disabled),
+button.primary:hover:not(:disabled),
+.rt-Button.solid.primary:hover:not(:disabled),
+.composer button.primary:hover:not(:disabled),
+.agent-takeover-pill .rt-Button.primary:hover:not(:disabled) {
+  filter: brightness(1.03);
+  background: var(--accent) !important;
+  color: var(--accent-contrast) !important;
+}
+
+.duo-lip:active:not(:disabled),
+.aos-button--primary:active:not(:disabled),
+button.primary:active:not(:disabled),
+.rt-Button.solid.primary:active:not(:disabled),
+.composer button.primary:active:not(:disabled),
+.agent-takeover-pill .rt-Button.primary:active:not(:disabled) {
+  transform: translateY(var(--lip));
+  box-shadow: 0 0 0 var(--accent-lip) !important;
+  filter: none;
+}
+
+.aos-button--secondary,
+.rt-Button.outline,
+.share-pill,
+.screen-toggle,
+.composer-icon {
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 4px !important;
+  border-radius: 16px !important;
+  background: var(--bg-surface) !important;
+  color: var(--info, var(--duo-macaw)) !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+
+.aos-button--secondary:active:not(:disabled),
+.share-pill:active:not(:disabled),
+.screen-toggle:active:not(:disabled),
+.composer-icon:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px !important;
+}
+
+/* —— App chrome —— */
+
+.app-shell::before,
+.app-shell::after,
+.sidebar::before {
+  display: none;
+}
+
+.window-titlebar {
+  background: var(--bg-app);
+  border-bottom: 2px solid var(--border-subtle);
+}
+
+.chat-panel {
+  background: var(--bg-app);
+}
+
+.chat-header {
+  position: relative !important;
+  z-index: 2;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  height: auto !important;
+  min-height: 64px !important;
+  padding: 12px 20px !important;
+  border-bottom: 2px solid var(--border-subtle) !important;
+  background: var(--bg-app) !important;
+}
+
+.chat-identity {
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+  transform: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 4px !important;
+  min-width: 0;
+  pointer-events: auto !important;
+}
+
+.chat-panel.has-computer-dock .chat-identity {
+  left: auto !important;
+}
+
+.chat-pill {
+  height: 40px;
+  padding: 0 14px 0 6px;
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  box-shadow: none;
+}
+
+.chat-pill .agent-avatar {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 800;
+}
+
+.chat-caption {
+  margin: 0 !important;
+  max-width: min(520px, 70vw) !important;
+  color: var(--text-tertiary);
+  font-size: 13px !important;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-align: left !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.share-pill {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 16px;
+  color: var(--info, var(--duo-macaw)) !important;
+}
+
+.chat-header .share-pill,
+.header-actions .share-pill {
+  align-self: center;
+}
+
+/* —— Messages —— */
+
+.messages {
+  width: min(680px, calc(100% - 48px));
+}
+
+.message.assistant .message-bubble,
+.message.user .message-bubble {
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.message.user .message-bubble {
+  background: var(--bubble-user);
+  border-color: color-mix(in srgb, var(--info, var(--duo-macaw)) 40%, var(--border-subtle));
+  border-radius: 20px 20px 8px 20px;
+  color: var(--text-primary);
+}
+
+.message.assistant .message-bubble {
+  background: var(--bg-surface);
+  border-radius: 20px 20px 20px 8px;
+  color: var(--text-primary);
+}
+
+.message.assistant .message-label,
+.message.user .message-label {
+  color: var(--text-tertiary);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+.message-content,
+.message.user .message-content {
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.message-actions button:hover {
+  background: var(--bg-chip) !important;
+  color: var(--text-primary) !important;
+}
+
+.activity-summary,
+.aos-tool-card,
+.aos-approval-card {
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 4px !important;
+  border-radius: 18px !important;
+  background: var(--bg-surface) !important;
+  box-shadow: none !important;
+}
+
+/* —— Composer —— */
+
+.composer {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 6px !important;
+  border-radius: 24px !important;
+  background: var(--bg-surface) !important;
+  box-shadow: none !important;
+  padding: 8px 12px !important;
+}
+
+.composer:focus-within {
+  border-color: var(--accent) !important;
+  border-bottom-color: var(--accent-lip) !important;
+}
+
+.composer textarea,
+.composer .app-textarea,
+.composer .rt-TextAreaRoot {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer textarea {
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  min-height: 40px !important;
+  max-height: 160px !important;
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+  line-height: 20px !important;
+  resize: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--text-tertiary);
+  font-weight: 700;
+}
+
+.composer-footer {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding-top: 0 !important;
+  margin: 0 !important;
+}
+
+.composer-icon,
+.composer .icon-button {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  line-height: 0 !important;
+  border-radius: 12px !important;
+}
+
+.composer-icon svg,
+.composer .icon-button svg,
+.composer button.primary svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.composer button.primary {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  line-height: 0 !important;
+  border-radius: 14px !important;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.suggestion-row .rt-Button {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  color: var(--text-primary) !important;
+  background: var(--bg-surface) !important;
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 4px !important;
+  box-shadow: none !important;
+  border-radius: 18px !important;
+  font-weight: 800 !important;
+}
+
+/* —— Welcome —— */
+
+.welcome {
+  color: var(--text-secondary);
+}
+
+.welcome-hero {
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 6px;
+  border-radius: 28px;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.welcome-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--duo-sea, #d7ffb8);
+  color: var(--accent-lip);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.welcome-eyebrow-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.welcome h1 {
+  color: var(--text-primary);
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.15;
+  font-weight: 800;
+}
+
+.welcome p {
+  max-width: 34rem;
+  color: var(--text-secondary);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.suggestion-row .rt-Button:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px !important;
+}
+
+/* —— Agent / computer dock —— */
+
+.agent-screen--docked {
+  background: var(--bg-sidebar) !important;
+  border-left: 2px solid var(--border-subtle) !important;
+}
+
+.agent-screen--docked .info-profile .agent-avatar {
+  border: 3px solid var(--accent);
+  box-shadow: 0 4px 0 var(--accent-lip);
+}
+
+.agent-screen--docked .info-tabs {
+  border: 2px solid var(--border-subtle);
+  background: var(--bg-chip);
+}
+
+.agent-screen--docked .info-tabs button.is-selected {
+  background: var(--bg-surface);
+  color: var(--accent-lip);
+  font-weight: 800;
+  box-shadow: 0 2px 0 var(--border-subtle);
+}
+
+.agent-screen--docked .info-card,
+.agent-screen--docked .computer-card,
+.agent-screen--docked .info-row {
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 4px !important;
+  border-radius: 18px !important;
+  background: var(--bg-surface) !important;
+}
+
+.agent-screen--docked .computer-card:hover,
+.agent-screen--docked .info-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-subtle)) !important;
+}
+
+.agent-screen--docked .info-status--completed {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.agent-screen--docked .info-status--running {
+  background: var(--duo-bee, #ffc800);
+  color: #3c3c3c;
+}
+
+.agent-screen--docked {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+.agent-screen--docked .agent-desktop {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  padding-bottom: 12px !important;
+}
+
+.agent-screen--docked .agent-screen-bar {
+  display: contents !important;
+}
+
+.agent-screen--docked .agent-screen-actions {
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 2;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  min-height: 56px !important;
+  margin: 0 !important;
+  padding: 10px 12px 12px !important;
+  border-top: 2px solid var(--border-subtle) !important;
+  background: var(--bg-sidebar) !important;
+  box-sizing: border-box !important;
+}
+
+.agent-screen--docked .agent-screen-actions button,
+.agent-screen--docked .agent-screen-actions .rt-Button {
+  position: static !important;
+  top: auto !important;
+  right: auto !important;
+  box-sizing: border-box !important;
+  flex: 0 0 auto !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  min-width: 0 !important;
+  padding: 0 10px !important;
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 3px !important;
+  border-radius: 14px !important;
+  background: var(--bg-surface) !important;
+  color: var(--text-secondary) !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
+.agent-screen--docked .agent-screen-actions button.agent-screen-action-icon,
+.agent-screen--docked .agent-screen-actions .rt-Button.agent-screen-action-icon,
+.agent-screen--docked .agent-screen-actions button.agent-screen-close,
+.agent-screen--docked .agent-screen-actions .rt-Button.agent-screen-close {
+  width: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.agent-screen--docked .agent-screen-actions .agent-screen-action-label {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.agent-screen--docked .agent-screen-actions button.primary,
+.agent-screen--docked .agent-screen-actions .rt-Button.primary {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  min-width: 118px !important;
+  max-width: none !important;
+  padding: 0 14px !important;
+  gap: 6px !important;
+  background: var(--accent) !important;
+  color: var(--accent-contrast) !important;
+  border-color: transparent !important;
+  border-bottom-width: 0 !important;
+  box-shadow: 0 3px 0 var(--accent-lip) !important;
+}
+
+.agent-screen--docked .agent-screen-actions button.primary span,
+.agent-screen--docked .agent-screen-actions .rt-Button.primary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-screen--docked .agent-screen-actions button.primary:active:not(:disabled),
+.agent-screen--docked .agent-screen-actions .rt-Button.primary:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--accent-lip) !important;
+}
+
+.agent-screen--docked .info-block--voice,
+.agent-screen--docked .info-suggested {
+  display: none;
+}
+
+.agent-takeover-pill {
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  font-weight: 800;
+}
+
+.agent-takeover-label {
+  color: var(--text-secondary);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.aos-live-pill {
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 3px;
+  background: var(--duo-sea, #d7ffb8);
+  color: var(--accent-lip);
+  font-weight: 800;
+}
+
+.aos-live-pill.is-live .aos-live-dot {
+  background: var(--accent);
+}
+
+/* —— Progress / gamified cues —— */
+
+.agent-progress {
+  height: 12px !important;
+  border-radius: 999px !important;
+  background: var(--bg-chip) !important;
+  border: 2px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.agent-progress > span {
+  background: linear-gradient(90deg, var(--accent), var(--duo-mask, #89e219)) !important;
+  border-radius: inherit;
+}
+
+.empty-state {
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  border-radius: 20px;
+  background: var(--bg-surface);
+  padding: 20px;
+}
+
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--duo-sea, #d7ffb8);
+  color: var(--accent-lip);
+}
+
+.empty-state-copy strong {
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+/* —— Auth / dialogs —— */
+
+.rt-DialogContent,
+.rt-AlertDialogContent,
+.rt-PopoverContent,
+.auth-card {
+  border: 2px solid var(--border-subtle) !important;
+  border-bottom-width: 6px !important;
+  border-radius: 24px !important;
+  background: var(--bg-surface) !important;
+  box-shadow: var(--shadow-2) !important;
+}
+
+/* —— Fullscreen computer stays dark for the remote desktop —— */
+
+.agent-screen--fullscreen {
+  background: #0a0a0a;
+}
+
+.agent-screen-minimize {
+  border: 2px solid #333;
+  border-bottom-width: 4px;
+  background: #1a1a1a;
+}
+
+:root[data-theme="light"] .message.user,
+:root[data-theme="light"] .composer,
+:root[data-theme="light"] .chat-pill {
+  color: var(--text-primary);
+}
+
+@media (max-width: 1023px) {
+  .sidebar,
+  .app-shell.is-sidebar-collapsed .sidebar,
+  .app-shell:not(.is-sidebar-collapsed) .sidebar {
+    width: 88px !important;
+    min-width: 88px;
+    max-width: 88px;
+  }
+}

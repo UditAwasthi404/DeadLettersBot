@@ -1,0 +1,598 @@
+/* Fresh Duolingo-inspired sidebar. Scoped to .duo-sb so old rail CSS cannot fight it. */
+
+.duo-sb {
+  --sb-w: 264px;
+  --sb-w-collapsed: 84px;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+  width: var(--sb-w);
+  min-width: var(--sb-w);
+  max-width: var(--sb-w);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px 12px;
+  background: var(--bg-sidebar);
+  border-right: 2px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  overflow: hidden;
+}
+
+.duo-sb *,
+.duo-sb *::before,
+.duo-sb *::after {
+  box-sizing: border-box;
+}
+
+.duo-sb.is-collapsed {
+  width: var(--sb-w-collapsed);
+  min-width: var(--sb-w-collapsed);
+  max-width: var(--sb-w-collapsed);
+  padding-inline: 10px;
+  align-items: center;
+}
+
+.duo-sb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+}
+
+.duo-sb.is-collapsed .duo-sb-top {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.duo-sb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.duo-sb-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: 0 3px 0 var(--accent-lip);
+  font-size: 18px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.duo-sb-brand-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.duo-sb-brand-copy strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.duo-sb-brand-copy span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+}
+
+.duo-sb-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 3px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.duo-sb-icon-btn:hover:not(:disabled) {
+  background: var(--bg-chip);
+  color: var(--text-primary);
+}
+
+.duo-sb-icon-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  border-bottom-width: 2px;
+}
+
+.duo-sb-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.duo-sb-icon-btn--accent {
+  color: var(--info, #1cb0f6);
+}
+
+.duo-sb-nav {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+
+.duo-sb-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.duo-sb.is-collapsed .duo-sb-nav-btn {
+  width: 48px;
+  justify-content: center;
+  padding: 0;
+}
+
+.duo-sb-nav-btn:hover:not(:disabled):not(.is-active) {
+  background: var(--bg-chip);
+  color: var(--text-primary);
+}
+
+.duo-sb-nav-btn.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent-lip);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.duo-sb-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.duo-sb-nav-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.duo-sb-nav-icon svg,
+.duo-sb-nav-btn .glyph {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.4;
+}
+
+.duo-sb-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duo-sb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+}
+
+.duo-sb-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.duo-sb.is-collapsed .duo-sb-section-head {
+  justify-content: center;
+}
+
+.duo-sb-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 8px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.duo-sb-section-title em {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--duo-sea, #d7ffb8);
+  color: var(--accent-lip);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.duo-sb-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--text-tertiary);
+}
+
+.duo-sb-search:focus-within {
+  border-color: var(--accent);
+}
+
+.duo-sb-search input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.duo-sb-search input::placeholder {
+  color: var(--text-tertiary);
+  font-weight: 700;
+}
+
+.duo-sb-bots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 2px;
+  scrollbar-width: thin;
+}
+
+.duo-sb-bot-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.duo-sb-bot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.duo-sb.is-collapsed .duo-sb-bot {
+  width: 48px;
+  min-height: 48px;
+  justify-content: center;
+  padding: 0;
+}
+
+.duo-sb-bot:hover,
+.duo-sb-bot-row:hover .duo-sb-bot {
+  background: var(--bg-chip);
+}
+
+.duo-sb-bot.is-selected,
+.duo-sb-bot-row.is-selected .duo-sb-bot {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border-subtle));
+}
+
+.duo-sb-bot-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 40px;
+  width: 40px;
+  min-height: 56px;
+  padding: 0;
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--text-tertiary);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+}
+
+.duo-sb-bot-row:hover .duo-sb-bot-delete,
+.duo-sb-bot-row:focus-within .duo-sb-bot-delete,
+.duo-sb-bot-delete:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.duo-sb-bot-delete:hover {
+  color: #ea2b2b;
+  border-color: color-mix(in srgb, #ea2b2b 35%, var(--border-subtle));
+  background: color-mix(in srgb, #ea2b2b 8%, var(--bg-surface));
+}
+
+.duo-sb-bot-delete:active {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.duo-sb-bot .agent-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  flex-shrink: 0;
+}
+
+.duo-sb-bot.is-selected .agent-avatar {
+  box-shadow: 0 2px 0 var(--accent-lip);
+}
+
+.duo-sb-bot-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.duo-sb-bot-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.duo-sb-bot-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.duo-sb-empty {
+  margin: 8px 4px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.duo-sb-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 2px solid var(--border-subtle);
+}
+
+.duo-sb.is-collapsed .duo-sb-footer {
+  align-items: center;
+}
+
+.duo-sb .theme-toggle,
+.duo-sb .theme-toggle--labelled {
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  padding: 0;
+}
+
+.duo-sb .theme-toggle-label {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.duo-sb .theme-toggle-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+  border: 2px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-surface);
+}
+
+.duo-sb.is-collapsed .theme-toggle-track {
+  grid-template-columns: 1fr;
+}
+
+.duo-sb .theme-toggle-option {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.duo-sb .theme-toggle-option span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duo-sb .theme-toggle-option.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-lip);
+  box-shadow: none;
+}
+
+.duo-sb-account {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 2px solid var(--border-subtle);
+  border-bottom-width: 4px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.duo-sb.is-collapsed .duo-sb-account {
+  width: 48px;
+  min-height: 48px;
+  justify-content: center;
+  padding: 0;
+}
+
+.duo-sb-account:hover {
+  background: var(--bg-chip);
+}
+
+.duo-sb-account-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--duo-iguana, #ddf4ff);
+  color: var(--info, #1cb0f6);
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.duo-sb-account-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.duo-sb-account-copy strong {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.duo-sb-account-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.duo-sb-account-dot {
+  width: 10px;
+  height: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--duo-hare, #afafaf);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.duo-sb-account.is-online .duo-sb-account-dot {
+  background: var(--accent);
+}
+
+.duo-sb.is-collapsed .duo-sb-account-dot {
+  top: 6px;
+  right: 6px;
+}
+
+@media (max-width: 1023px) {
+  .duo-sb,
+  .duo-sb.is-collapsed {
+    width: var(--sb-w-collapsed);
+    min-width: var(--sb-w-collapsed);
+    max-width: var(--sb-w-collapsed);
+    padding-inline: 10px;
+    align-items: center;
+  }
+
+  .duo-sb-brand-copy,
+  .duo-sb-nav-label,
+  .duo-sb-section-title,
+  .duo-sb-search,
+  .duo-sb-bot-copy,
+  .duo-sb-empty,
+  .duo-sb-account-copy,
+  .duo-sb .theme-toggle-label,
+  .duo-sb .theme-toggle-option > span {
+    display: none !important;
+  }
+
+  .duo-sb-nav-btn,
+  .duo-sb-bot,
+  .duo-sb-account {
+    width: 48px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .duo-sb-bot-delete {
+    display: none !important;
+  }
+}
+
+.duo-sb.is-collapsed .duo-sb-bot-delete {
+  display: none !important;
+}

@@ -308,17 +308,25 @@ export function AgentScreen({
             {onTogglePause && (
               <AppButton
                 type="button"
+                className="agent-screen-action-icon"
                 onClick={onTogglePause}
                 aria-label={paused ? t("resume") : t("pause")}
+                title={paused ? t("resume") : t("pause")}
               >
                 {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-                {paused ? t("resume") : t("pause")}
+                <span className="agent-screen-action-label">{paused ? t("resume") : t("pause")}</span>
               </AppButton>
             )}
             {canStop && onStop && (
-              <AppButton type="button" className="stop-button" onClick={onStop} aria-label="Stop">
+              <AppButton
+                type="button"
+                className="stop-button agent-screen-action-icon"
+                onClick={onStop}
+                aria-label="Stop"
+                title="Stop"
+              >
                 <Square size={12} fill="currentColor" aria-hidden="true" />
-                Stop
+                <span className="agent-screen-action-label">Stop</span>
               </AppButton>
             )}
             <AppButton
@@ -331,10 +339,16 @@ export function AgentScreen({
               }}
             >
               <MousePointer2 size={14} aria-hidden="true" />
-              {t("takeOver")}
+              <span>{t("takeOver")}</span>
             </AppButton>
             {phase !== "connecting" && (
-              <AppButton type="button" onClick={onRetry} aria-label={t("reconnect")}>
+              <AppButton
+                type="button"
+                className="agent-screen-action-icon"
+                onClick={onRetry}
+                aria-label={t("reconnect")}
+                title={t("reconnect")}
+              >
                 <RefreshCw size={14} aria-hidden="true" />
               </AppButton>
             )}
@@ -597,26 +611,6 @@ export function AgentScreen({
               )}
             </div>
           </>
-        )}
-
-        {dockedInfo && infoTab === "activity" && (
-          <section className="info-block">
-            <h4>Voice chat</h4>
-            <div className="info-rows">
-              <div className="info-row">
-                <span>Voice</span>
-                <span>Not connected</span>
-              </div>
-              <div className="info-row">
-                <span>Language</span>
-                <span>Auto-detect</span>
-              </div>
-              <div className="info-row">
-                <span>Model</span>
-                <span title={modelLabel}>{modelLabel}</span>
-              </div>
-            </div>
-          </section>
         )}
 
         {dockedInfo && (planSteps.length > 0 || stepProgress || timeline.length > 0) && (
