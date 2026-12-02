@@ -159,6 +159,31 @@ const agents: Array<[string, boolean]> = long
 function Preview() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [presentation, setPresentation] = useState<"docked" | "expanded" | "fullscreen">("docked");
+  const [paneOpen, setPaneOpen] = useState(true);
+  const stress = new URLSearchParams(window.location.search).has("stress");
+  const modelLabel = stress ? "xai · grok-4-fast-reasoning-very-long-name" : "xai · grok-4";
+  const planSteps = stress
+    ? [
+        {
+          id: "1",
+          title: "Open the contact page and dismiss every cookie banner before typing",
+          state: "completed" as const,
+        },
+        {
+          id: "2",
+          title: "Find the real invoice control instead of the banner button",
+          state: "running" as const,
+        },
+        { id: "3", title: "Send the note", state: "pending" as const },
+        { id: "4", title: "Check the confirmation quotes the address", state: "pending" as const },
+        { id: "5", title: "Save a screenshot of the thanks state", state: "pending" as const },
+        { id: "6", title: "Return to the inbox", state: "pending" as const },
+      ]
+    : [
+        { id: "1", title: "Open the contact page", state: "completed" as const },
+        { id: "2", title: "Dismiss the cookie banner", state: "running" as const },
+        { id: "3", title: "Send the note", state: "pending" as const },
+      ];
   return (
     <Theme appearance="dark" accentColor="gray" radius="large">
       <div className="app-shell is-sidebar-collapsed" style={{ height: "100vh" }}>
@@ -189,7 +214,7 @@ function Preview() {
             <b className="rail-initials">UA</b>
           </div>
         </aside>
-        <main className="chat-panel has-computer-dock">
+        <main className={paneOpen ? "chat-panel has-computer-dock" : "chat-panel"}>
           <header className="chat-header">
             <div className="chat-identity">
               <div className="chat-pill">
@@ -226,32 +251,32 @@ function Preview() {
               </button>
             </div>
           </form>
-          <AgentScreen
-            mode="view"
-            presentation={presentation}
-            onPresentationChange={setPresentation}
-            phase="live"
-            botName="Ada"
-            modelLabel="xai · grok-4"
-            status="Clicking Accept cookies"
-            canStop
-            onStop={() => {}}
-            error=""
-            interactive={false}
-            planSteps={[
-              { id: "1", title: "Open the contact page", state: "completed" },
-              { id: "2", title: "Dismiss the cookie banner", state: "running" },
-              { id: "3", title: "Send the note", state: "pending" },
-            ]}
-            stepProgress={{ step: 3, stepBudget: 12 }}
-            timeline={[{ id: "e1", title: "Looking at the screen", time: "10:41", tone: "accent" }]}
-            canvasRef={() => {}}
-            onRetry={() => {}}
-            onClose={() => {}}
-            onSetMode={() => {}}
-            onReturnControl={() => {}}
-            onTogglePause={() => {}}
-          />
+          {paneOpen && (
+            <AgentScreen
+              mode="view"
+              presentation={presentation}
+              onPresentationChange={setPresentation}
+              phase="live"
+              botName="Ada"
+              modelLabel={modelLabel}
+              status="Clicking Accept cookies"
+              canStop
+              onStop={() => {}}
+              error=""
+              interactive={false}
+              planSteps={planSteps}
+              stepProgress={{ step: 3, stepBudget: 12 }}
+              timeline={[
+                { id: "e1", title: "Looking at the screen", time: "10:41", tone: "accent" },
+              ]}
+              canvasRef={() => {}}
+              onRetry={() => {}}
+              onClose={() => setPaneOpen(false)}
+              onSetMode={() => {}}
+              onReturnControl={() => {}}
+              onTogglePause={() => {}}
+            />
+          )}
         </main>
       </div>
     </Theme>

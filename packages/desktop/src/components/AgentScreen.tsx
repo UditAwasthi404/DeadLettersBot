@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronRight,
   Clock,
   Expand,
@@ -284,6 +285,13 @@ export function AgentScreen({
 
       <div className={`agent-desktop${interactive ? " is-interactive" : ""}`}>
         {dockedInfo && (
+          <div className="info-profile">
+            <AgentAvatar kind="agent" name={botName} />
+            <strong>{botName}</strong>
+            <span title={modelLabel}>{modelLabel}</span>
+          </div>
+        )}
+        {dockedInfo && (
           <div className="info-tabs" role="tablist" aria-label="Agent details">
             {(["activity", "library"] as const).map((tab) => (
               <button
@@ -302,12 +310,38 @@ export function AgentScreen({
         {dockedInfo && infoTab === "activity" && (
           <section className="info-block">
             <h4>Coding</h4>
-            <div className="info-card">
-              <span>
-                <strong>{currentStep?.title ?? subtitle}</strong>
-                <span>{currentStep?.state === "completed" ? "Finished" : awake}</span>
-              </span>
-              <ChevronRight size={16} aria-hidden="true" />
+            <div className="info-stack">
+              {(planSteps.length > 0
+                ? planSteps
+                : [
+                    {
+                      id: "current",
+                      title: currentStep?.title ?? subtitle,
+                      state: "running" as const,
+                    },
+                  ]
+              ).map((step) => {
+                const meta =
+                  step.state === "completed"
+                    ? "Finished"
+                    : step.state === "running"
+                      ? "Working"
+                      : step.state === "failed"
+                        ? "Stopped"
+                        : "";
+                return (
+                  <div className="info-card" key={step.id}>
+                    <span className={`info-status info-status--${step.state}`} aria-hidden="true">
+                      {step.state === "completed" ? <Check size={12} /> : null}
+                    </span>
+                    <span className="info-card-title" title={step.title}>
+                      {step.title}
+                    </span>
+                    {meta ? <span className="info-card-meta">{meta}</span> : null}
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
@@ -321,8 +355,11 @@ export function AgentScreen({
             </h4>
             <div className="info-card">
               <Clock size={16} aria-hidden="true" />
-              <span>
-                <strong>Open the computer when a step needs the screen</strong>
+              <span
+                className="info-card-title"
+                title="Open the computer when a step needs the screen"
+              >
+                Open the computer when a step needs the screen
               </span>
               <ChevronRight size={16} aria-hidden="true" />
             </div>
@@ -428,8 +465,12 @@ export function AgentScreen({
                 <span>Not connected</span>
               </div>
               <div className="info-row">
+                <span>Language</span>
+                <span>Auto-detect</span>
+              </div>
+              <div className="info-row">
                 <span>Model</span>
-                <span>{modelLabel}</span>
+                <span title={modelLabel}>{modelLabel}</span>
               </div>
             </div>
           </section>

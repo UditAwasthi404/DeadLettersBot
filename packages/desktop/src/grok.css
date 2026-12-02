@@ -1274,3 +1274,269 @@ button.primary,
     width: min(680px, calc(100% - var(--space-6)));
   }
 }
+
+/* Info pane: one scrolling column, control bar pinned. */
+
+.chat-panel.has-computer-dock,
+.chat-panel.has-computer-dock.is-computer-expanded {
+  --computer-dock-w: 340px;
+}
+
+.agent-screen--docked {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 340px;
+  min-width: 340px;
+  max-width: 340px;
+  padding: 16px 20px 12px;
+  gap: 0;
+  overflow: hidden;
+}
+
+.agent-screen--docked .agent-screen-bar {
+  display: contents;
+}
+
+.agent-screen--docked .agent-screen-identity,
+.agent-screen--docked .agent-screen-activity,
+.agent-screen--docked .agent-progress,
+.agent-screen--docked .aos-live-pill {
+  display: none;
+}
+
+.agent-screen--docked .agent-screen-close {
+  z-index: 3;
+  top: 16px;
+  right: 16px;
+}
+
+.agent-screen--docked .agent-desktop {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 8px 0 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bubble-user) transparent;
+}
+
+.agent-screen--docked .info-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 16px;
+  text-align: center;
+}
+
+.agent-screen--docked .info-profile .agent-avatar {
+  width: 80px;
+  height: 80px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.agent-screen--docked .info-profile strong,
+.agent-screen--docked .info-profile span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-screen--docked .info-profile strong {
+  margin-top: 12px;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.agent-screen--docked .info-profile span {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.agent-screen--docked .info-tabs {
+  align-self: center;
+  margin: 0 0 16px;
+}
+
+.agent-screen--docked .info-block {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  margin: 24px 0 0;
+}
+
+.agent-screen--docked .info-block h4,
+.agent-screen--docked .info-heading {
+  margin: 0 0 8px;
+}
+
+.agent-screen--docked .info-heading {
+  margin-top: 24px;
+}
+
+.agent-screen--docked .info-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.agent-screen--docked .info-card,
+.agent-screen--docked .computer-card {
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 12px 12px 16px;
+}
+
+.agent-screen--docked .info-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-screen--docked .info-status {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: var(--hairline-width) solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-secondary);
+}
+
+.agent-screen--docked .info-status--completed {
+  border-color: transparent;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.agent-screen--docked .info-card > .info-status,
+.agent-screen--docked .info-card > .info-card-meta,
+.agent-screen--docked .info-card > svg {
+  flex: none;
+}
+
+.agent-screen--docked .info-card > .info-card-title,
+.agent-screen--docked .computer-card-copy strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.agent-screen--docked .info-card-meta,
+.agent-screen--docked .computer-card-copy span {
+  flex: none;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.agent-screen--docked .computer-card-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.agent-screen--docked .computer-card-copy strong,
+.agent-screen--docked .computer-card-copy span {
+  display: block;
+  width: 100%;
+}
+
+.agent-screen--docked .agent-desktop-stage {
+  width: 96px;
+  height: 64px;
+  flex: none;
+}
+
+.agent-screen--docked .info-rows {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.agent-screen--docked .info-row {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-screen--docked .info-row {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  padding: 0 16px;
+  gap: 12px;
+}
+
+.agent-screen--docked .info-row span:first-child {
+  flex: none;
+}
+
+.agent-screen--docked .info-row span:last-child {
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+}
+
+.agent-screen--docked .agent-screen-actions {
+  flex: none;
+  width: 100%;
+  margin-top: 0;
+  padding-top: 12px;
+}
+
+@media (max-width: 1199px) {
+  .chat-panel.has-computer-dock {
+    --computer-dock-w: 340px;
+  }
+
+  .agent-screen--docked {
+    left: auto;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 340px;
+    height: auto;
+  }
+}
+
+@media (max-height: 640px) {
+  .agent-screen--docked .info-suggested {
+    display: none;
+  }
+
+  .agent-screen--docked .info-profile .agent-avatar {
+    width: 72px;
+    height: 72px;
+  }
+}
