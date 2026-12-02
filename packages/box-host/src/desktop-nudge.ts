@@ -1,7 +1,7 @@
 /** Detect when the model is chatting instead of operating the VM desktop. */
 
 const DESKTOP_TASK =
-  /\b(canva|youtube|playlist|browser|website|web page|open\b|navigate|click|type\b|login|sign[\s-]?in|google docs?|gmail|fill(?:\s+out)?|download|upload|create\s+a|make\s+a|edit\s+a|send\s+(?:an?\s+)?(?:email|message)|chrome|terminal)\b/i;
+  /\b(canva|youtube|playlist|browser|website|web\s*page|computer|desktop|tab|tabs?|editor|terminal|scroll|open\b|navigate|click|type\b|login|sign[\s-]?in|google docs?|gmail|fill(?:\s+out)?|download|upload|create\s+a|make\s+a|edit\s+a|briefing|send\s+(?:an?\s+)?(?:email|message)|chrome|firefox)\b/i;
 
 const CHATBOT_REFUSAL =
   /i don'?t have access|add them yourself|create .{0,40}yourself|you can create|in your youtube|listed are good ones|do it yourself|open .{0,40}yourself|add them in your|from your account|i cannot create|i can'?t create|good ones to add/i;

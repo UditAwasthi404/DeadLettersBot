@@ -66,6 +66,16 @@ import {
   describeConnectedConnectors,
   describeSubagentReadOnlyConnectors,
 } from "./connector-availability.ts";
+import {
+  browserFailureMessage,
+  countBrowserActions,
+  detectFallbacks,
+  enforceHonestSummary,
+  filterCatalogForComputerMode,
+  isBrowserDisconnectError,
+  isComputerModeTask,
+  type ToolLogEntry,
+} from "./computer-mode.ts";
 import { DESKTOP_NUDGE_MESSAGE, shouldNudgeDesktopUse } from "./desktop-nudge.ts";
 import { TranscriptAppendAfterCheckpointError } from "./errors.ts";
 import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
@@ -278,13 +288,30 @@ async function waitIfPaused(ctx: RunContext): Promise<"run" | "cancelled"> {
 
 function activityLabelFor(name: string, args: Record<string, unknown>): string {
   const action = typeof args.action === "string" ? args.action : name;
-  const query = typeof args.query === "string" ? args.query.slice(0, 40) : "";
+  const query = typeof args.query === "string" ? args.query.slice(0, 48) : "";
   const mark = typeof args.mark === "number" ? ` #${args.mark}` : "";
-  if (action === "plan") return "Updating the plan";
-  if (action === "click" || action === "double_click")
-    return `Clicking${mark || (query ? ` ${query}` : "")}`;
-  if (action === "type") return "Typing";
-  if (action === "screenshot" || action === "zoom") return "Looking at the screen";
+  const url = typeof args.url === "string" ? args.url.slice(0, 48) : "";
+  const note = typeof args.note === "string" ? args.note.slice(0, 72) : "";
+  if (note) return note;
+  if (name === "Computer" || action !== name) {
+    if (action === "plan") return "Updating the plan";
+    if (action === "click" || action === "double_click")
+      return query ? `Clicking “${query}”` : `Clicking${mark}`;
+    if (action === "type") return query ? `Typing in “${query}”` : "Typing";
+    if (action === "screenshot" || action === "zoom" || action === "find")
+      return query ? `Looking for “${query}”` : "Looking at the screen";
+    if (action === "scroll") return "Scrolling";
+    if (action === "navigate" || action === "new_tab")
+      return url ? `Opening ${url}` : "Opening a page";
+    if (action === "switch_tab") return "Switching tab";
+    if (action === "key")
+      return `Pressing ${typeof args.key === "string" ? args.key : "a key"}`;
+  }
+  if (name === "BrowserNavigate") return url ? `Opening ${url}` : "Opening a page";
+  if (name === "BrowserClick") return query ? `Clicking “${query}”` : "Clicking";
+  if (name === "BrowserType") return "Typing";
+  if (name === "BrowserScreenshot") return "Looking at the screen";
+  if (name === "BrowserScroll") return "Scrolling";
   return action;
 }
 
@@ -485,21 +512,30 @@ async function compactHistory(
   return { messages: compacted, archiveId };
 }
 
-async function ensureBrowser(ctx: RunContext): Promise<void> {
-  if (ctx.browser) return;
+async function ensureBrowser(
+  ctx: RunContext,
+  opts: { force?: boolean } = {},
+): Promise<void> {
+  if (!opts.force && ctx.browser?.isConnected()) return;
+
+  if (ctx.browser) {
+    await ctx.browser.disconnect().catch(() => {});
+    ctx.browser = null;
+  }
+
   const vmId = ctx.vmId;
-  if (!vmId) return;
+  if (!vmId) throw new Error("no VM is assigned for browser control");
   const info = await ctx.vm.getVMStatus(vmId);
   if (info.status !== "running") await ctx.vm.wakeVM(vmId);
   const vmInfo = await ctx.vm.getVMStatus(vmId);
   const { BrowserSession: Session } = await import("@agentos/tools/browser");
-  ctx.browser = new Session({
+  const session = new Session({
     osPointer: async (point) => {
-      const vmId = ctx.vmId;
-      if (!vmId) return;
+      const activeVmId = ctx.vmId;
+      if (!activeVmId) return;
       const x = String(Math.round(point.x));
       const y = String(Math.round(point.y));
-      const installed = await ctx.vm.execInContainer(vmId, [
+      const installed = await ctx.vm.execInContainer(activeVmId, [
         "bash",
         "/usr/local/bin/agentos-pointer",
         ctx.botId,
@@ -508,7 +544,7 @@ async function ensureBrowser(ctx: RunContext): Promise<void> {
         y,
       ]);
       if (installed.exitCode === 0) return;
-      const builtin = await ctx.vm.execInContainer(vmId, [
+      const builtin = await ctx.vm.execInContainer(activeVmId, [
         "node",
         "-e",
         X11_POINTER_SCRIPT,
@@ -520,18 +556,29 @@ async function ensureBrowser(ctx: RunContext): Promise<void> {
         throw new Error(builtin.stderr || installed.stderr || "pointer helper failed");
     },
   });
-  const endpoint = ctx.vm.getBotBrowserEndpoint?.(vmId, ctx.botId);
-  if (endpoint) {
-    await ctx.browser.connectTo(endpoint.url, endpoint.headers);
-    return;
-  }
-  // Without a routed endpoint or VM IP, leave browser null → dispatcher error.
-  if (!vmInfo?.ipAddress) {
+
+  try {
+    const endpoint = ctx.vm.getBotBrowserEndpoint?.(vmId, ctx.botId);
+    if (endpoint) {
+      await session.connectTo(endpoint.url, endpoint.headers);
+    } else if (!vmInfo?.ipAddress) {
+      throw new Error("VM has no browser endpoint or IP address");
+    } else {
+      const port = await ctx.vm.ensureBotBrowser(vmId, ctx.botId);
+      await session.connect(vmInfo.ipAddress, port);
+    }
+    if (!session.isConnected()) throw new Error("browser page not connected after launch");
+    ctx.browser = session;
+  } catch (err) {
+    await session.disconnect().catch(() => {});
     ctx.browser = null;
-    return;
+    throw err;
   }
-  const port = await ctx.vm.ensureBotBrowser(vmId, ctx.botId);
-  await ctx.browser.connect(vmInfo.ipAddress, port);
+}
+
+function toolErrorMessage(result: unknown): string {
+  if (!result || typeof result !== "object") return "";
+  return String((result as { error?: unknown }).error ?? "");
 }
 
 async function attachmentsForModel(
@@ -829,11 +876,12 @@ ${server.cachedTools
     sections.memory = recalled.join("\n");
   }
   let systemPrompt = renderSystemPrompt(sections);
+  const computerMode = isComputerModeTask(String(turnRow?.input?.prompt ?? ""));
   const catalogForRole =
     ctx.bot.role === "subagent"
       ? STATIC_CATALOG.filter((tool) => ctx.bot.tools.includes(tool.name))
       : STATIC_CATALOG;
-  const toolCatalog =
+  const toolCatalogBase =
     ctx.bot.role === "subagent"
       ? catalogForRole
       : dynamicToolOffloading
@@ -845,9 +893,13 @@ ${server.cachedTools
         : catalogForRole.filter(
             (tool) => tool.name !== "GetDynamicTools" && tool.name !== "CallDynamicTool",
           );
+  const toolCatalog = filterCatalogForComputerMode(toolCatalogBase, computerMode);
   const activeToolCatalog = activeSkill
     ? toolCatalog
     : toolCatalog.filter((tool) => tool.name !== "CompleteSkillStep");
+  if (computerMode) {
+    systemPrompt = `${systemPrompt}\n\n[Computer mode]\nThe user asked you to operate the agent computer/browser/desktop. You must complete browsing and on-screen editing through Computer (navigate, new_tab, scroll, type, screenshot). FetchURL, SearchWeb, WriteFile, and AppendFile are unavailable for this turn. If the browser cannot connect after one reconnect, stop and tell the user you could not connect — never finish via a text-fetch or direct disk-write substitute.`;
+  }
   const inferenceTools = activeToolCatalog.map((tool) => {
     const inferenceTool = toInferenceTool(tool);
     if (tool.name !== "ConnectorCall") return inferenceTool;
@@ -880,6 +932,8 @@ ${server.cachedTools
   let computerUseNudgeSent = false;
   let desktopUsedThisTurn = false;
   const userPromptText = String(turnRow?.input?.prompt ?? "");
+  const toolLog: ToolLogEntry[] = [];
+  let browserConnectFailed: string | null = null;
   let livePlan = "";
   let skillFailureNotice: string | null = null;
   let skillFailureNoticePersisted = false;
@@ -1207,10 +1261,14 @@ ${server.cachedTools
           params: tc.args,
         });
 
+        let browserEnsureError: string | null = null;
         if (BROWSER_TOOLS.has(tc.name)) {
           try {
             await ensureBrowser(ctx);
+            browserConnectFailed = null;
           } catch (err) {
+            browserEnsureError = err instanceof Error ? err.message : String(err);
+            browserConnectFailed = browserEnsureError;
             logger.error(loggedError(err), "browser connect failed");
           }
         }
@@ -1282,7 +1340,7 @@ ${server.cachedTools
           }
         }
         const toolStartedAt = performance.now();
-        const tr = unadvertisedTool
+        let tr = unadvertisedTool
           ? {
               toolCallId: tc.id,
               name: tc.name,
@@ -1554,19 +1612,68 @@ ${server.cachedTools
                                   };
                                 }
                               })()
-                            : await withSpan(
-                                "agent.tool.execution",
-                                { "agent.tool.name": tc.name },
-                                () =>
-                                  dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
-                                    vm: ctx.vm,
-                                    vmId: ctx.vmId,
-                                    browser: ctx.browser,
-                                    signal: executionAbortController.signal,
-                                    localExec: (command, cwd) =>
-                                      sendLocalExecRequest(ctx, command, cwd),
-                                  }),
-                              );
+                            : browserEnsureError && BROWSER_TOOLS.has(tc.name)
+                              ? {
+                                  toolCallId: tc.id,
+                                  name: tc.name,
+                                  result: { error: browserFailureMessage(browserEnsureError) },
+                                  isError: true,
+                                }
+                              : await withSpan(
+                                  "agent.tool.execution",
+                                  { "agent.tool.name": tc.name },
+                                  () =>
+                                    dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
+                                      vm: ctx.vm,
+                                      vmId: ctx.vmId,
+                                      browser: ctx.browser,
+                                      computerMode,
+                                      signal: executionAbortController.signal,
+                                      localExec: (command, cwd) =>
+                                        sendLocalExecRequest(ctx, command, cwd),
+                                    }),
+                                );
+        if (
+          BROWSER_TOOLS.has(tc.name) &&
+          !unadvertisedTool &&
+          !approvalDenied &&
+          tc.name !== "SecureHandoff" &&
+          isBrowserDisconnectError(tr.result)
+        ) {
+          try {
+            await ensureBrowser(ctx, { force: true });
+            browserConnectFailed = null;
+            tr = await withSpan("agent.tool.execution.retry", { "agent.tool.name": tc.name }, () =>
+              dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
+                vm: ctx.vm,
+                vmId: ctx.vmId,
+                browser: ctx.browser,
+                computerMode,
+                signal: executionAbortController.signal,
+                localExec: (command, cwd) => sendLocalExecRequest(ctx, command, cwd),
+              }),
+            );
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            browserConnectFailed = reason;
+            tr = {
+              toolCallId: tc.id,
+              name: tc.name,
+              result: { error: browserFailureMessage(reason) },
+              isError: true,
+            };
+          }
+          if (isBrowserDisconnectError(tr.result)) {
+            const reason = toolErrorMessage(tr.result) || "browser page not connected";
+            browserConnectFailed = reason;
+            tr = {
+              toolCallId: tc.id,
+              name: tc.name,
+              result: { error: browserFailureMessage(reason) },
+              isError: true,
+            };
+          }
+        }
         observeHistogram(
           "agentos_tool_execution_duration_seconds",
           (performance.now() - toolStartedAt) / 1000,
@@ -1578,11 +1685,7 @@ ${server.cachedTools
         if (typeof tc.args.plan === "string" && tc.args.plan.trim())
           livePlan = tc.args.plan.trim().slice(0, 400);
         const shots = toolImages(tr);
-        if (
-          tc.name === "Computer" ||
-          tc.name === "BrowserClick" ||
-          tc.name === "BrowserScreenshot"
-        ) {
+        if (BROWSER_TOOLS.has(tc.name)) {
           const thumb = shots?.[0]?.data;
           ctx.send({
             type: "activity",
@@ -1672,10 +1775,48 @@ ${server.cachedTools
 
         if (!tr.isError && BROWSER_TOOLS.has(tc.name)) desktopUsedThisTurn = true;
 
+        toolLog.push({
+          name: tc.name,
+          args: tc.args,
+          ok: !tr.isError,
+          ...(tr.isError ? { error: toolErrorMessage(tr.result) || "tool error" } : {}),
+        });
+        for (const line of detectFallbacks(toolLog.slice(-1))) {
+          ctx.send({
+            type: "activity",
+            agentId: ctx.agentId,
+            runId: ctx.runId,
+            step: stepIndex + 1,
+            stepBudget,
+            label: line,
+          });
+        }
+
         if (tc.name === "SendToUser" && !tr.isError) {
-          const content = String(tc.args.content ?? "");
-          sendToUserContents.push(content);
+          const rawContent = String(tc.args.content ?? "");
           const endTurn = Boolean(tc.args.endTurn);
+          const honesty = enforceHonestSummary(rawContent, toolLog, {
+            computerMode,
+            browserConnectFailed: endTurn ? browserConnectFailed : null,
+          });
+          const content = honesty.content;
+          if (honesty.notes.length) {
+            for (const note of honesty.notes) {
+              ctx.send({
+                type: "activity",
+                agentId: ctx.agentId,
+                runId: ctx.runId,
+                step: stepIndex + 1,
+                stepBudget,
+                label: note.slice(0, 120),
+              });
+            }
+          }
+          if (honesty.blocked && computerMode && countBrowserActions(toolLog) === 0) {
+            endTurnFlag = true;
+            stoppedOnTools = true;
+          }
+          sendToUserContents.push(content);
           if (ctx.bot.role === "subagent") {
             ctx.subagentResult = content;
             await ctx.reportSubagentResult?.(content);
@@ -1685,10 +1826,10 @@ ${server.cachedTools
               agentId: ctx.agentId,
               runId: ctx.runId,
               content,
-              endTurn,
+              endTurn: honesty.blocked ? true : endTurn,
             });
           }
-          if (endTurn) endTurnFlag = true;
+          if (endTurn || honesty.blocked) endTurnFlag = true;
         }
 
         exchangeMessages.push({

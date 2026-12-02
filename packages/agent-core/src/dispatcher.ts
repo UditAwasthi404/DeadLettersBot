@@ -24,12 +24,24 @@ export interface DispatcherDeps {
   vmId: string | null;
   browser: BrowserSession | null;
   signal?: AbortSignal;
+  /** When true, FetchURL / SearchWeb / WriteFile substitutes are rejected. */
+  computerMode?: boolean;
   dynamicTools?: (serverId?: string, offset?: number) => Promise<unknown>;
   mcpCall?: (serverId: string, toolName: string, args: Record<string, unknown>) => Promise<unknown>;
   localExec?: (
     command: string,
     cwd?: string,
   ) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
+}
+
+const COMPUTER_MODE_BLOCKED = new Set(["FetchURL", "SearchWeb", "WriteFile", "AppendFile"]);
+
+function computerModeBlock(toolName: string, computerMode: boolean | undefined): string | null {
+  if (!computerMode || !COMPUTER_MODE_BLOCKED.has(toolName)) return null;
+  return (
+    `Computer mode is active: ${toolName} cannot substitute for browser/desktop steps. ` +
+    `Use Computer (navigate, new_tab, scroll, type) on the live agent screen instead.`
+  );
 }
 
 function withErrorFlag(result: unknown): { result: unknown; isError: boolean } {
@@ -78,6 +90,16 @@ export async function dispatchTool(
 ): Promise<ToolResult> {
   try {
     checkPermission(tc.name, catalog, policy);
+
+    const blocked = computerModeBlock(tc.name, deps.computerMode);
+    if (blocked) {
+      return {
+        toolCallId: tc.id,
+        name: tc.name,
+        result: { error: blocked },
+        isError: true,
+      };
+    }
 
     let raw: unknown;
 
@@ -141,8 +163,12 @@ export async function dispatchTool(
       case "BrowserScroll":
       case "BrowserWaitForElement":
       case "BrowserEvaluate": {
-        if (!deps.browser) {
-          raw = { error: "browser session not available" };
+        if (!deps.browser || !deps.browser.isConnected()) {
+          raw = {
+            error: deps.browser
+              ? "browser page not connected"
+              : "browser session not available",
+          };
           break;
         }
         const b = deps.browser;

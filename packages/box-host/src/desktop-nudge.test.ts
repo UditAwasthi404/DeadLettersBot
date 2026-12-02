@@ -9,6 +9,9 @@ describe("desktop nudge heuristics", () => {
   test("detects YouTube / Canva style tasks", () => {
     expect(userLikelyWantsDesktop("open canva and make a thumbnail")).toBe(true);
     expect(userLikelyWantsDesktop("create a youtube playlist with these videos")).toBe(true);
+    expect(
+      userLikelyWantsDesktop("Use your computer and open each story in its own tab"),
+    ).toBe(true);
     expect(userLikelyWantsDesktop("what is 2+2?")).toBe(false);
   });
 

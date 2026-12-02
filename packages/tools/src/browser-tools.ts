@@ -10,7 +10,6 @@ import {
   emptyRuntime,
   performClick,
   runComputerAction,
-  wheelScroll,
 } from "./browser-actions.ts";
 import {
   type ComputerRequest,
@@ -79,6 +78,9 @@ export class BrowserSession {
   private page: Page | null = null;
   private runtime: ComputerRuntime = emptyRuntime();
   private readonly watched = new WeakSet<Page>();
+  private readonly tabs = new Map<string, Page>();
+  private tabSeq = 0;
+  private currentTabId: string | null = null;
   private dialogPolicy: "accept" | "dismiss" = "dismiss";
   private lastDialog: { type: string; message: string } | null = null;
   private lastDownload: { name: string; path: string; bytes: number } | null = null;
@@ -95,28 +97,126 @@ export class BrowserSession {
 
   constructor(private readonly options: BrowserSessionOptions = {}) {}
 
+  /** True when CDP is live and the current page handle is usable. */
+  isConnected(): boolean {
+    if (!this.browser?.isConnected()) return false;
+    if (!this.page || this.page.isClosed()) return false;
+    return true;
+  }
+
+  /** Test helper: attach an already-open Playwright page without CDP. */
+  async attachPageForTests(page: Page): Promise<void> {
+    await this.resetHandles();
+    this.browser = page.context().browser();
+    this.page = page;
+    page.setDefaultTimeout(8_000);
+    page.setDefaultNavigationTimeout(20_000);
+    this.watchBrowser(page);
+    this.currentTabId = this.registerTab(page);
+  }
+
   async connect(ipAddress: string, port: number): Promise<void> {
     await this.connectTo(`http://${ipAddress}:${port}`);
   }
 
   async connectTo(endpoint: string, headers?: Record<string, string>): Promise<void> {
-    this.browser = await chromium.connectOverCDP(endpoint, { headers });
-    const existing = this.browser.contexts()[0]?.pages()[0];
-    this.page = existing ?? (await (await this.browser.newContext()).newPage());
-    this.page.setDefaultTimeout(8_000);
-    this.page.setDefaultNavigationTimeout(20_000);
-    this.watchBrowser(this.page);
+    await this.resetHandles();
+    const browser = await chromium.connectOverCDP(endpoint, { headers });
+    browser.on("disconnected", () => {
+      this.browser = null;
+      this.page = null;
+      this.currentTabId = null;
+      this.tabs.clear();
+    });
+    const existing = browser.contexts()[0]?.pages()[0];
+    const page = existing ?? (await (await browser.newContext()).newPage());
+    page.setDefaultTimeout(8_000);
+    page.setDefaultNavigationTimeout(20_000);
+    this.browser = browser;
+    this.page = page;
+    this.watchBrowser(page);
+    this.currentTabId = this.registerTab(page);
+    if (!this.isConnected()) {
+      await this.disconnect().catch(() => {});
+      throw new Error("browser page not connected after CDP attach");
+    }
   }
 
   async disconnect(): Promise<void> {
-    await this.browser?.close();
-    this.browser = null;
+    const browser = this.browser;
+    await this.resetHandles();
+    if (browser?.isConnected()) await browser.close().catch(() => {});
+  }
+
+  private async resetHandles(): Promise<void> {
     this.page = null;
+    this.browser = null;
+    this.currentTabId = null;
+    this.tabs.clear();
+    this.runtime = emptyRuntime();
   }
 
   private requirePage(): Page {
-    if (!this.page) throw new Error("browser page not connected");
+    if (!this.isConnected() || !this.page) throw new Error("browser page not connected");
     return this.page;
+  }
+
+  private registerTab(page: Page): string {
+    for (const [id, open] of this.tabs) {
+      if (open === page) return id;
+    }
+    const id = `tab-${++this.tabSeq}`;
+    this.tabs.set(id, page);
+    page.on("close", () => {
+      this.tabs.delete(id);
+      if (this.page === page) {
+        const next = [...this.tabs.values()].find((candidate) => !candidate.isClosed());
+        this.page = next ?? null;
+        this.currentTabId =
+          next == null
+            ? null
+            : [...this.tabs.entries()].find(([, value]) => value === next)?.[0] ?? null;
+      }
+      if (this.currentTabId === id) this.currentTabId = null;
+    });
+    return id;
+  }
+
+  private allPages(): Page[] {
+    if (this.browser?.isConnected()) {
+      return this.browser.contexts().flatMap((context) => context.pages());
+    }
+    return [...this.tabs.values()].filter((page) => !page.isClosed());
+  }
+
+  private tabSnapshot(): Array<{ id: string; index: number; url: string; active: boolean }> {
+    const pages = this.allPages();
+    return pages.map((page, index) => {
+      const id =
+        [...this.tabs.entries()].find(([, value]) => value === page)?.[0] ?? this.registerTab(page);
+      return {
+        id,
+        index,
+        url: page.url(),
+        active: page === this.page,
+      };
+    });
+  }
+
+  private urlMatchesTarget(actual: string, target: string): boolean {
+    try {
+      const got = new URL(actual);
+      const want = new URL(target);
+      if (got.origin !== want.origin) return false;
+      if (want.pathname === "/" || want.pathname === "") return true;
+      return (
+        got.pathname === want.pathname ||
+        got.pathname.startsWith(want.pathname) ||
+        want.pathname.startsWith(got.pathname)
+      );
+    } catch {
+      return actual.startsWith(target) || target.startsWith(actual);
+    }
   }
 
   async navigate(url: string): Promise<unknown> {
@@ -232,36 +332,58 @@ export class BrowserSession {
 
   private async sessionAction(request: ComputerRequest): Promise<unknown | null> {
     if (request.action === "tabs") {
-      const pages = this.page?.context().pages() ?? [];
       return {
         ok: true,
         action: "tabs",
-        tabs: pages.map((page, index) => ({
-          index,
-          url: page.url(),
-          active: page === this.page,
-        })),
+        currentTabId: this.currentTabId,
+        tabs: this.tabSnapshot(),
       };
     }
     if (request.action === "new_tab") {
-      const context = this.requirePage().context();
-      const next = await context.newPage();
+      const browser = this.browser ?? this.requirePage().context().browser();
+      if (!browser?.isConnected()) throw new Error("browser page not connected");
+      // Playwright rejects context.newPage() on the default context in this version.
+      const next = await browser.newPage();
       this.watchPage(next);
+      const tabId = this.registerTab(next);
       this.page = next;
+      this.currentTabId = tabId;
       await next.bringToFront().catch(() => {});
       this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
       const target = normalizeNavigateUrl(request.url);
       if (target) {
         await next.goto(target, { waitUntil: "domcontentloaded" });
+        await next.waitForLoadState("domcontentloaded").catch(() => {});
       }
-      const pages = context.pages();
-      return {
-        ok: true,
+      const title = await next.title().catch(() => "");
+      const url = next.url();
+      const verified = target ? this.urlMatchesTarget(url, target) : Boolean(this.tabs.get(tabId));
+      const shot = await runComputerAction(
+        next,
+        { action: "screenshot" },
+        this.runtime,
+        { movePointer: (point) => this.aim(point.x, point.y) },
+      );
+      this.runtime = shot.runtime;
+      this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "new_tab",
-        index: pages.indexOf(next),
-        url: next.url(),
-        verified: true,
+        detail: target ?? url,
+        verified,
+        evidence: verified ? `Opened tab ${tabId} at ${url}` : `Tab opened but URL mismatch`,
+      });
+      return {
+        ok: verified,
+        action: "new_tab",
+        tabId,
+        index: this.tabSnapshot().find((tab) => tab.id === tabId)?.index ?? -1,
+        url,
+        title,
+        verified,
+        tabs: this.tabSnapshot(),
         ...(target ? { navigated: target } : {}),
+        progress: this.runtime.memory,
+        ...(shot.image ? { image: shot.image } : {}),
+        ...(shot.result && typeof shot.result === "object" ? { imageBytes: (shot.result as { imageBytes?: number }).imageBytes } : {}),
       };
     }
     if (request.action === "navigate") {
@@ -274,33 +396,57 @@ export class BrowserSession {
         };
       const page = this.requirePage();
       await page.goto(target, { waitUntil: "domcontentloaded" });
-      this.runtime = {
-        ...this.runtime,
-        elements: [],
-        lastShotAt: 0,
-        memory: noteProgress(this.runtime.memory, {
-          action: "navigate",
-          detail: target,
-          verified: true,
-          evidence: `Opened ${target}`,
-        }),
-      };
-      return {
-        ok: true,
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+      const title = await page.title().catch(() => "");
+      const url = page.url();
+      const verified = this.urlMatchesTarget(url, target);
+      const shot = await runComputerAction(
+        page,
+        { action: "screenshot" },
+        this.runtime,
+        { movePointer: (point) => this.aim(point.x, point.y) },
+      );
+      this.runtime = shot.runtime;
+      this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "navigate",
-        url: page.url(),
-        verified: true,
+        detail: target,
+        verified,
+        evidence: verified
+          ? `Opened ${url}${title ? ` (${title})` : ""}`
+          : `Navigate did not confirm ${target} (at ${url})`,
+      });
+      return {
+        ok: verified,
+        action: "navigate",
+        url,
+        title,
+        tabId: this.currentTabId,
+        verified,
+        tabs: this.tabSnapshot(),
         progress: this.runtime.memory,
+        ...(shot.image ? { image: shot.image } : {}),
+        ...(shot.result && typeof shot.result === "object"
+          ? { imageBytes: (shot.result as { imageBytes?: number }).imageBytes }
+          : {}),
       };
     }
     if (request.action === "switch_tab") {
-      const pages = this.page?.context().pages() ?? [];
+      const pages = this.allPages();
       const next = pages[request.tab ?? 0];
-      if (!next) return { ok: false, action: "switch_tab", message: "That tab is not open." };
+      if (!next || next.isClosed())
+        return { ok: false, action: "switch_tab", message: "That tab is not open." };
       this.page = next;
+      this.currentTabId = this.registerTab(next);
       await next.bringToFront().catch(() => {});
       this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
-      return { ok: true, action: "switch_tab", index: request.tab ?? 0, url: next.url() };
+      return {
+        ok: true,
+        action: "switch_tab",
+        index: request.tab ?? 0,
+        tabId: this.currentTabId,
+        url: next.url(),
+        tabs: this.tabSnapshot(),
+      };
     }
     if (request.action === "dialog") {
       this.dialogPolicy = request.accept ? "accept" : "dismiss";
@@ -401,7 +547,14 @@ export class BrowserSession {
 
   async scroll(direction: "up" | "down", px?: number): Promise<unknown> {
     try {
-      return await wheelScroll(this.requirePage(), direction, px);
+      const outcome = await runComputerAction(
+        this.requirePage(),
+        { action: "scroll", direction, delta: px },
+        this.runtime,
+        { movePointer: (point) => this.aim(point.x, point.y) },
+      );
+      this.runtime = outcome.runtime;
+      return outcome.image ? { ...outcome.result, image: outcome.image } : outcome.result;
     } catch (err) {
       return { error: errMsg(err) };
     }
