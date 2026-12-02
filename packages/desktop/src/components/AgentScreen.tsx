@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Square,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -48,6 +49,7 @@ type AgentScreenProps = {
   mode: ScreenMode;
   phase: ScreenPhase;
   botName: string;
+  modelLabel?: string;
   status: string;
   error: string;
   reason?: string;
@@ -65,15 +67,14 @@ type AgentScreenProps = {
   onSetMode: (mode: "view" | "control") => void;
   onReturnControl: () => void;
   onTogglePause?: () => void;
+  onStop?: () => void;
+  canStop?: boolean;
   onFocusApp?: (app: DesktopApp) => void;
   onPresentationChange?: (next: ScreenPresentation) => void;
   onToggleStrip?: () => void;
 };
 
-function mapFrameToStage(
-  pointer: AgentPointer,
-  stage: DOMRect,
-): { x: number; y: number } {
+function mapFrameToStage(pointer: AgentPointer, stage: DOMRect): { x: number; y: number } {
   const scale = Math.min(stage.width / FRAME_W, stage.height / FRAME_H);
   const drawW = FRAME_W * scale;
   const drawH = FRAME_H * scale;
@@ -90,6 +91,7 @@ export function AgentScreen({
   mode,
   phase,
   botName,
+  modelLabel = "Default model",
   status,
   error,
   reason,
@@ -107,6 +109,8 @@ export function AgentScreen({
   onSetMode,
   onReturnControl,
   onTogglePause,
+  onStop,
+  canStop = false,
   onFocusApp,
   onPresentationChange,
   onToggleStrip,
@@ -114,11 +118,7 @@ export function AgentScreen({
   const controlling = interactive && phase === "live";
   const watching = !interactive && phase === "live";
   const subtitle =
-    mode === "handoff" && reason
-      ? reason
-      : mode === "view" && status
-        ? status
-        : MODE_LABEL[mode];
+    mode === "handoff" && reason ? reason : mode === "view" && status ? status : MODE_LABEL[mode];
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [localCursor, setLocalCursor] = useState<{ x: number; y: number } | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; click?: boolean } | null>(null);
@@ -152,13 +152,6 @@ export function AgentScreen({
     });
   };
 
-  const pillLabel =
-    mode === "handoff"
-      ? reason || t("handoffPill")
-      : controlling
-        ? t("controlPill")
-        : t("watchPill");
-
   const nextPresentation = (): ScreenPresentation => {
     if (presentation === "docked") return "expanded";
     if (presentation === "expanded") return "fullscreen";
@@ -175,21 +168,35 @@ export function AgentScreen({
         <div className="agent-screen-identity">
           <AgentAvatar kind="agent" name={botName} />
           <div>
-            <strong>
-              {botName}
-              {t("computerPossessive")}
-            </strong>
-            <span>{subtitle}</span>
+            <strong>{botName}</strong>
+            <span>{modelLabel}</span>
           </div>
         </div>
+        <p className="agent-screen-activity">{subtitle}</p>
+        {stepProgress && (
+          <div
+            className="agent-progress"
+            tabIndex={0}
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={stepProgress.stepBudget}
+            aria-valuenow={stepProgress.step}
+            aria-label={t("stepOf", {
+              step: String(stepProgress.step),
+              total: String(stepProgress.stepBudget),
+            })}
+          >
+            <span
+              style={{
+                width: `${Math.min(100, (stepProgress.step / Math.max(1, stepProgress.stepBudget)) * 100)}%`,
+              }}
+            />
+          </div>
+        )}
         <LivePill
           live={phase === "live"}
           label={
-            phase === "connecting"
-              ? t("connecting")
-              : phase === "error"
-                ? t("offline")
-                : t("live")
+            phase === "connecting" ? t("connecting") : phase === "error" ? t("offline") : t("live")
           }
           className={phase === "connecting" ? "is-connecting" : ""}
         />
@@ -210,8 +217,18 @@ export function AgentScreen({
                   onClick={onTogglePause}
                   aria-label={paused ? t("resume") : t("pause")}
                 >
-                  {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+                  {paused ? (
+                    <Play size={14} aria-hidden="true" />
+                  ) : (
+                    <Pause size={14} aria-hidden="true" />
+                  )}
                   {paused ? t("resume") : t("pause")}
+                </AppButton>
+              )}
+              {canStop && onStop && (
+                <AppButton type="button" className="stop-button" onClick={onStop} aria-label="Stop">
+                  <Square size={12} fill="currentColor" aria-hidden="true" />
+                  Stop
                 </AppButton>
               )}
               <AppButton
@@ -231,21 +248,19 @@ export function AgentScreen({
             </AppButton>
           )}
           {onPresentationChange && (
-            <>
-              <AppButton
-                type="button"
-                aria-label={t("expandScreen")}
-                onClick={() => onPresentationChange(nextPresentation())}
-              >
-                {presentation === "fullscreen" ? (
-                  <Minimize2 size={14} aria-hidden="true" />
-                ) : presentation === "expanded" ? (
-                  <Maximize2 size={14} aria-hidden="true" />
-                ) : (
-                  <Expand size={14} aria-hidden="true" />
-                )}
-              </AppButton>
-            </>
+            <AppButton
+              type="button"
+              aria-label={t("expandScreen")}
+              onClick={() => onPresentationChange(nextPresentation())}
+            >
+              {presentation === "fullscreen" ? (
+                <Minimize2 size={14} aria-hidden="true" />
+              ) : presentation === "expanded" ? (
+                <Maximize2 size={14} aria-hidden="true" />
+              ) : (
+                <Expand size={14} aria-hidden="true" />
+              )}
+            </AppButton>
           )}
           <AppButton
             type="button"
@@ -347,10 +362,18 @@ export function AgentScreen({
             {!stripCollapsed && (
               <div className="agent-strip-body">
                 {planSteps.length > 0 && (
-                  <PlanChecklist steps={planSteps} className="aos-plan--compact" title={t("plan")} />
+                  <PlanChecklist
+                    steps={planSteps}
+                    className="aos-plan--compact"
+                    title={t("plan")}
+                  />
                 )}
                 {timeline.length > 0 && (
-                  <Timeline events={timeline} title={t("recentActions")} className="aos-timeline--compact" />
+                  <Timeline
+                    events={timeline}
+                    title={t("recentActions")}
+                    className="aos-timeline--compact"
+                  />
                 )}
               </div>
             )}
@@ -389,29 +412,6 @@ export function AgentScreen({
           </div>
         </nav>
       </div>
-
-      {phase === "live" && (
-        <div className="agent-takeover-pill" role="status">
-          <span>{pillLabel}</span>
-          {mode === "handoff" ? (
-            <AppButton type="button" className="primary" onClick={onReturnControl}>
-              {t("imDone")}
-            </AppButton>
-          ) : controlling ? (
-            <AppButton type="button" className="primary" onClick={() => onSetMode("view")}>
-              {t("imDone")}
-            </AppButton>
-          ) : (
-            <AppButton
-              type="button"
-              className="primary"
-              onClick={() => onSetMode("control")}
-            >
-              {t("takeOver")}
-            </AppButton>
-          )}
-        </div>
-      )}
     </section>
   );
 }

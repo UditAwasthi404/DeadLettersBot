@@ -43,7 +43,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function ChatMessage({ item, index, botName, onDecide, onError }: ChatMessageProps) {
+function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessageProps) {
   if (item.role === "tool") {
     const awaitingApproval = item.approval !== undefined;
     return (
@@ -66,7 +66,11 @@ export function ChatMessage({ item, index, botName, onDecide, onError }: ChatMes
           <pre>{item.content}</pre>
           {item.approval && (
             <div className="approval-actions">
-              <Button type="button" className="primary" onClick={() => onDecide(item, "allow_once")}>
+              <Button
+                type="button"
+                className="primary"
+                onClick={() => onDecide(item, "allow_once")}
+              >
                 Allow once
               </Button>
               <Button type="button" onClick={() => onDecide(item, "always_allow")}>
@@ -107,3 +111,14 @@ export function ChatMessage({ item, index, botName, onDecide, onError }: ChatMes
     </article>
   );
 }
+
+export const ChatMessage = React.memo(ChatMessageView, (prev, next) => {
+  return (
+    prev.item.id === next.item.id &&
+    prev.item.role === next.item.role &&
+    prev.item.content === next.item.content &&
+    prev.item.toolName === next.item.toolName &&
+    prev.item.approval?.actionId === next.item.approval?.actionId &&
+    prev.botName === next.botName
+  );
+});

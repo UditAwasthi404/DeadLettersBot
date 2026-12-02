@@ -41,31 +41,32 @@ import type { ClerkBridge } from "./ClerkBoundary.tsx";
 import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { UpdateBanner } from "./UpdateBanner.tsx";
+import { activityLabel } from "./chat-transcript.ts";
+import { CommandPalette } from "./command-palette.tsx";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import {
-  AgentScreen,
   type AgentPointer,
+  AgentScreen,
   type DesktopApp,
   type ScreenPhase,
   type ScreenPresentation,
 } from "./components/AgentScreen.tsx";
-import type { PlanStep } from "./components/PlanChecklist.tsx";
-import type { TimelineEvent } from "./components/Timeline.tsx";
 import { AppButton } from "./components/AppButton.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
 import { BotRow } from "./components/BotRow.tsx";
-import { ChatMessage } from "./components/ChatMessage.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { NavItem } from "./components/NavItem.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import type { PlanStep } from "./components/PlanChecklist.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
+import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
+import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
+import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
-import { CommandPalette } from "./command-palette.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
-import { t } from "./i18n/index.ts";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
@@ -540,11 +541,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const { cycle: cycleTheme } = useThemeMode();
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try { return localStorage.getItem("agentos:sidebar-collapsed") === "1"; } catch { return false; }
+    try {
+      return localStorage.getItem("agentos:sidebar-collapsed") === "1";
+    } catch {
+      return false;
+    }
   });
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
   useEffect(() => {
-    try { localStorage.setItem("agentos:sidebar-collapsed", sidebarCollapsed ? "1" : "0"); } catch { }
+    try {
+      localStorage.setItem("agentos:sidebar-collapsed", sidebarCollapsed ? "1" : "0");
+    } catch {}
   }, [sidebarCollapsed]);
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:8787");
   const [token, setToken] = useState("");
@@ -790,7 +797,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {
                 id: crypto.randomUUID(),
                 title: frame.label ?? "Action",
-                time: stamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+                time: stamp.toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                }),
                 dateTime: stamp.toISOString(),
                 tone: "accent" as const,
               },
@@ -2835,25 +2846,78 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (!botId || screenMode === "handoff") return;
     setScreenMode((mode) => (mode === "view" || mode === "control" ? null : "view"));
   };
-  shortcutActionsRef.current = Object.fromEntries(navItems.map((item, index) => [String(index + 1), () => { if (!item.disabled) item.onClick(); }]));
+  shortcutActionsRef.current = Object.fromEntries(
+    navItems.map((item, index) => [
+      String(index + 1),
+      () => {
+        if (!item.disabled) item.onClick();
+      },
+    ]),
+  );
   shortcutActionsRef.current.screen = toggleScreen;
   const commands = [
-    ...navItems.filter((item) => !item.disabled).map((item, index) => ({ id: `page:${item.id}`, label: item.label, group: "Pages", shortcut: `Ctrl+${index + 1}`, run: item.onClick })),
-    ...bots.map((bot) => ({ id: `bot:${bot.id}`, label: bot.name, group: "Bots", run: () => { setBotId(bot.id); setItems([]); showWorkspace("chat"); } })),
+    ...navItems
+      .filter((item) => !item.disabled)
+      .map((item, index) => ({
+        id: `page:${item.id}`,
+        label: item.label,
+        group: "Pages",
+        shortcut: `Ctrl+${index + 1}`,
+        run: item.onClick,
+      })),
+    ...bots.map((bot) => ({
+      id: `bot:${bot.id}`,
+      label: bot.name,
+      group: "Bots",
+      run: () => {
+        setBotId(bot.id);
+        setItems([]);
+        showWorkspace("chat");
+      },
+    })),
     { id: "theme", label: t("toggleTheme"), group: "Actions", run: cycleTheme },
-    ...(botId ? [{ id: "screen", label: t(screenActive ? "hideScreen" : "showScreen"), group: "Actions", shortcut: "Ctrl+Shift+S", run: toggleScreen }] : []),
-    ...(token ? [{ id: "new-bot", label: t("newBot"), group: "Actions", shortcut: "Ctrl+N", run: () => { setBotDraftName(""); setBotDraftOpen(true); } }] : []),
+    ...(botId
+      ? [
+          {
+            id: "screen",
+            label: t(screenActive ? "hideScreen" : "showScreen"),
+            group: "Actions",
+            shortcut: "Ctrl+Shift+S",
+            run: toggleScreen,
+          },
+        ]
+      : []),
+    ...(token
+      ? [
+          {
+            id: "new-bot",
+            label: t("newBot"),
+            group: "Actions",
+            shortcut: "Ctrl+N",
+            run: () => {
+              setBotDraftName("");
+              setBotDraftOpen(true);
+            },
+          },
+        ]
+      : []),
   ];
 
   useEffect(() => {
     if (workspace !== "subagents" || !signedIn || !token) return;
-    const timer = window.setInterval(() => {
+    const pull = () => {
+      if (document.hidden) return;
       void window.agentOS
         .apiRequest({ baseUrl, token, path: "/v1/subagents" })
         .then((rows) => setSubagentItems(rows as SubagentItem[]))
         .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-    }, 5000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(pull, 15_000);
+    document.addEventListener("visibilitychange", pull);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", pull);
+    };
   }, [workspace, signedIn, token, baseUrl]);
 
   return (
@@ -2864,11 +2928,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         onSearch={() => setCommandOpen(true)}
         onError={(err) => setError(err instanceof Error ? err.message : String(err))}
       />
-      <CommandPalette
-        open={commandOpen}
-        onOpenChange={setCommandOpen}
-        commands={commands}
-      />
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
       {!signedIn && clerk?.enabled && (
         <AuthShell>
           <div className="auth-card">
@@ -3220,14 +3280,19 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
               <div className="title-block">
                 <strong>{headerTitle}</strong>
-                <span>
-                  {activeRun && workspace === "chat" && <i className="working-dot" />}
-                  {headerSubtitle}
-                </span>
+                <span>{headerSubtitle}</span>
               </div>
             </div>
             <div className="header-actions">
-              {workspace === "chat" && <span className="chat-status" role="status" aria-live="polite">{handoff ? t("waiting") : activeRun ? `${t("working")}${stepProgress ? ` · ${stepProgress.step}/${stepProgress.stepBudget}` : ""}` : t("idle")}</span>}
+              {workspace === "chat" && (
+                <span className="chat-status" role="status" aria-live="polite">
+                  {handoff
+                    ? t("waiting")
+                    : activeRun
+                      ? `${t("working")}${stepProgress ? ` · ${stepProgress.step}/${stepProgress.stepBudget}` : ""}`
+                      : t("idle")}
+                </span>
+              )}
               {showJumpToLatest && workspace === "chat" && (
                 <AppButton
                   type="button"
@@ -3528,6 +3593,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               mode={screenMode}
               phase={screenPhase}
               botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
+              modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
               status={
                 agentActivity
                   ? `${agentActivity}${stepProgress ? ` · step ${stepProgress.step}/${stepProgress.stepBudget}` : ""}`
@@ -3582,6 +3648,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 setPausedRun(next);
                 void window.agentOS.send({
                   type: next ? "pause" : "resume",
+                  agentId: screenBotId,
+                  runId: activeRun,
+                });
+              }}
+              canStop={Boolean(activeRun)}
+              onStop={() => {
+                if (!activeRun || !screenBotId) return;
+                void window.agentOS.send({
+                  type: "interrupt",
                   agentId: screenBotId,
                   runId: activeRun,
                 });
@@ -5058,16 +5133,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   }}
                 />
               )}
-              {items.map((item, index) => (
-                <ChatMessage
-                  key={item.id}
-                  item={item}
-                  index={index}
-                  botName={selectedBot?.name ?? "Agent"}
-                  onDecide={decide}
-                  onError={(err) => setError(err instanceof Error ? err.message : String(err))}
-                />
-              ))}
+              <TranscriptView
+                items={items}
+                scrollRef={scrollRef}
+                stickToBottom={!showJumpToLatest}
+                botName={selectedBot?.name ?? "Agent"}
+                onDecide={decide}
+                onError={(err) => setError(err instanceof Error ? err.message : String(err))}
+              />
             </div>
           ) : null}
           <ToastStack
@@ -5081,121 +5154,123 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               (screenPresentation !== "fullscreen" &&
                 screenMode !== "handoff" &&
                 screenMode !== "control")) && (
-            <form
-              className={`composer${dragOver ? " dragover" : ""}`}
-              onSubmit={(e) => void sendPrompt(e)}
-              onDragEnter={(event) => {
-                event.preventDefault();
-                setDragOver(true);
-              }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragOver(false);
-                void addDroppedFiles(event.dataTransfer.files).catch((err) =>
-                  setError(err instanceof Error ? err.message : String(err)),
-                );
-              }}
-            >
-              {pendingFiles.length > 0 && (
-                <div className="attachment-list">
-                  {pendingFiles.map((file) => (
-                    <span className="attachment-chip" key={file.id}>
-                      {file.name}
-                      <AppButton
-                        type="button"
-                        className="attachment-remove"
-                        aria-label={`Remove ${file.name}`}
-                        title="Remove attachment"
-                        onClick={() =>
-                          setPendingFiles((current) =>
-                            current.filter((item) => item.id !== file.id),
-                          )
-                        }
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </AppButton>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <TextArea
-                ref={composerRef}
-                value={draft}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  const node = event.target;
-                  node.style.height = "0px";
-                  node.style.height = `${Math.min(180, node.scrollHeight)}px`;
+              <form
+                className={`composer${dragOver ? " dragover" : ""}`}
+                onSubmit={(e) => void sendPrompt(e)}
+                onDragEnter={(event) => {
+                  event.preventDefault();
+                  setDragOver(true);
                 }}
-                placeholder={
-                  botId
-                    ? `Message ${selectedBot?.name ?? "your agent"}`
-                    : "Connect and choose a bot"
-                }
-                disabled={!botId}
-                rows={1}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragOver(false);
+                  void addDroppedFiles(event.dataTransfer.files).catch((err) =>
+                    setError(err instanceof Error ? err.message : String(err)),
+                  );
+                }}
+              >
+                {pendingFiles.length > 0 && (
+                  <div className="attachment-list">
+                    {pendingFiles.map((file) => (
+                      <span className="attachment-chip" key={file.id}>
+                        {file.name}
+                        <AppButton
+                          type="button"
+                          className="attachment-remove"
+                          aria-label={`Remove ${file.name}`}
+                          title="Remove attachment"
+                          onClick={() =>
+                            setPendingFiles((current) =>
+                              current.filter((item) => item.id !== file.id),
+                            )
+                          }
+                        >
+                          <X size={12} aria-hidden="true" />
+                        </AppButton>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <TextArea
+                  ref={composerRef}
+                  value={draft}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    const node = event.target;
+                    node.style.height = "0px";
+                    node.style.height = `${Math.min(180, node.scrollHeight)}px`;
+                  }}
+                  placeholder={
+                    botId
+                      ? `Message ${selectedBot?.name ?? "your agent"}`
+                      : "Connect and choose a bot"
                   }
-                }}
-                className="app-textarea"
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={(event) => {
-                  const files = event.target.files;
-                  if (files?.length)
-                    void addDroppedFiles(files).catch((err) =>
-                      setError(err instanceof Error ? err.message : String(err)),
-                    );
-                  event.target.value = "";
-                }}
-              />
-              <div className="composer-footer">
-                <div className="composer-tools">
+                  disabled={!botId}
+                  rows={1}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  className="app-textarea"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                    const files = event.target.files;
+                    if (files?.length)
+                      void addDroppedFiles(files).catch((err) =>
+                        setError(err instanceof Error ? err.message : String(err)),
+                      );
+                    event.target.value = "";
+                  }}
+                />
+                <div className="composer-footer">
+                  <div className="composer-tools">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="icon-button"
+                      title="Attach files"
+                      disabled={!botId}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Paperclip className="glyph" aria-hidden="true" />
+                    </Button>
+                    <span>
+                      <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+                      {dragOver ? " · Drop to attach" : ""}
+                    </span>
+                  </div>
                   <Button
-                    type="button"
-                    variant="ghost"
-                    className="icon-button"
-                    title="Attach files"
-                    disabled={!botId}
-                    onClick={() => fileInputRef.current?.click()}
+                    type="submit"
+                    variant="solid"
+                    className="primary"
+                    disabled={
+                      sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)
+                    }
+                    aria-busy={sendingPrompt}
+                    aria-label={sendingPrompt ? "Sending message" : "Send message"}
+                    title="Send · Enter"
                   >
-                    <Paperclip className="glyph" aria-hidden="true" />
+                    {sendingPrompt ? (
+                      <LoaderCircle className="glyph spin" aria-hidden="true" />
+                    ) : (
+                      <ArrowUp className="glyph" aria-hidden="true" />
+                    )}
                   </Button>
-                  <span>
-                    <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-                    {dragOver ? " · Drop to attach" : ""}
-                  </span>
                 </div>
-                <Button
-                  type="submit"
-                  variant="solid"
-                  className="primary"
-                  disabled={sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)}
-                  aria-busy={sendingPrompt}
-                  aria-label={sendingPrompt ? "Sending message" : "Send message"}
-                  title="Send · Enter"
-                >
-                  {sendingPrompt ? (
-                    <LoaderCircle className="glyph spin" aria-hidden="true" />
-                  ) : (
-                    <ArrowUp className="glyph" aria-hidden="true" />
-                  )}
-                </Button>
-              </div>
-            </form>
-          )}
+              </form>
+            )}
           <AlertDialog.Root
             open={confirmation !== null}
             onOpenChange={(open) => {
@@ -5533,31 +5608,11 @@ function pointerFromToolParams(params: unknown): AgentPointer | null {
   return { x, y, click };
 }
 
-function activityLabel(toolName: string | undefined, params: unknown): string {
-  const args =
-    params && typeof params === "object"
-      ? (params as { action?: unknown; query?: unknown; key?: unknown })
-      : {};
-  const query = typeof args.query === "string" ? args.query.slice(0, 40) : "";
-  if (toolName === "Computer") {
-    const action = typeof args.action === "string" ? args.action : "screenshot";
-    if (action === "screenshot" || action === "find")
-      return query ? `Looking for “${query}”` : "Looking at the screen";
-    if (action === "click" || action === "double_click")
-      return query ? `Clicking “${query}”` : "Clicking";
-    if (action === "right_click") return "Right-clicking";
-    if (action === "type") return "Typing";
-    if (action === "key") return `Pressing ${typeof args.key === "string" ? args.key : "a key"}`;
-    if (action === "scroll") return "Scrolling";
-    if (action === "drag") return "Dragging";
-    if (action === "move") return "Moving the pointer";
-  }
-  if (toolName === "BrowserClick") return query ? `Clicking “${query}”` : "Clicking";
-  if (toolName === "BrowserType") return "Typing";
-  if (toolName === "BrowserNavigate") return "Opening a page";
-  if (toolName === "BrowserScreenshot") return "Looking at the screen";
-  if (toolName === "BrowserScroll") return "Scrolling";
-  return toolName ? `Using ${toolName}` : "Working";
+function modelLabelFor(bot: Bot | undefined): string {
+  const provider = bot?.inferenceSettings?.providerId?.trim();
+  const model = bot?.inferenceSettings?.model?.trim();
+  if (provider && model) return `${provider} · ${model}`;
+  return provider || model || "Default model";
 }
 
 function previewPayload(value: unknown): string {
@@ -5624,7 +5679,8 @@ function GalleryRoot() {
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("root mount node is missing");
-const isGallery = window.location.pathname === "/__gallery" || window.location.hash === "#/__gallery";
+const isGallery =
+  window.location.pathname === "/__gallery" || window.location.hash === "#/__gallery";
 createRoot(rootElement).render(
   <React.StrictMode>
     <ThemeController>
