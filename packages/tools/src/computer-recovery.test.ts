@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   alternateTarget,
   chooseRecovery,
+  credentialWall,
+  findDismissControl,
   markRef,
   needsUser,
   shouldPaste,
@@ -61,6 +63,19 @@ describe("computer recovery", () => {
       height: 200,
     });
     expect(zoomClip(640, 400, 240, { width: 1280, height: 800 }).x).toBe(520);
+  });
+
+  test("finds a cookie button only while a layer covers the page", () => {
+    const accept = button("e1", "Accept cookies");
+    expect(findDismissControl([{ ...accept, overlay: true }])?.name).toBe("Accept cookies");
+    expect(findDismissControl([accept])).toBeNull();
+  });
+
+  test("stops password entry on a sign-in URL and ignores a normal page", () => {
+    expect(credentialWall("https://accounts.example/login", [], "Password")).toMatch(
+      /SecureHandoff/,
+    );
+    expect(credentialWall("https://shop.example/contact", [], "Message")).toBeNull();
   });
 
   test("maps a set-of-marks index onto an element ref", () => {

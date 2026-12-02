@@ -1,6 +1,6 @@
 /** Planner hints and stuck-action recovery. No browser or network access. */
 
-import type { TargetElement } from "./computer-use.ts";
+import { type TargetElement, elementKey } from "./computer-use.ts";
 
 export const PASTE_THRESHOLD = 120;
 
@@ -92,6 +92,47 @@ export function zoomClip(
 export function markRef(mark: number | undefined): string | undefined {
   if (mark === undefined || !Number.isInteger(mark) || mark < 1 || mark > 100) return undefined;
   return `e${mark}`;
+}
+
+const DISMISS =
+  /\b(accept all|accept cookies|accept|agree|allow all|got it|no thanks|dismiss|reject all|not now|only essential|close)\b/i;
+
+/** A cookie banner or dialog is covering the page. Returns the control that clears it. */
+export function findDismissControl(elements: TargetElement[]): TargetElement | null {
+  if (!elements.some((element) => element.overlay)) return null;
+  return (
+    elements.find(
+      (element) => element.role === "button" && !element.disabled && DISMISS.test(element.name),
+    ) ?? null
+  );
+}
+
+export function sameControl(a: TargetElement, b: TargetElement): boolean {
+  return elementKey(a) === elementKey(b);
+}
+
+/** Sign-in pages and password fields. Header "Sign in" links do not count. */
+export function credentialWall(
+  url: string,
+  elements: Array<Pick<TargetElement, "role" | "name">>,
+  query?: string,
+): string | null {
+  const loginUrl = /\/(login|signin|sign-in|challenge|checkpoint)\b|accounts\./i.test(url);
+  const asksForSecret = Boolean(query && /password|passcode|one-time|otp|2fa/i.test(query));
+  const passwordField = elements.some(
+    (element) =>
+      (element.role === "textbox" || element.role === "searchbox") &&
+      /password|passcode/i.test(element.name),
+  );
+  if (loginUrl || asksForSecret || (passwordField && asksForSecret)) {
+    return "A sign-in step needs the user. Call SecureHandoff. Do not type a password, code, or payment detail.";
+  }
+  return null;
+}
+
+export function retryBackoffMs(attempt: number): number {
+  if (attempt <= 0) return 0;
+  return Math.min(400, 40 * 2 ** (attempt - 1));
 }
 
 function clamp(value: number, min: number, max: number): number {

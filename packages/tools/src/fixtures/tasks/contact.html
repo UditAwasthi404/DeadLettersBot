@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Contact</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  label { display: block; margin: 12px 0; }
+  #banner {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45);
+    display: flex; align-items: end; justify-content: center; padding: 24px;
+  }
+  #banner button { font-size: 16px; padding: 8px 16px; }
+</style>
+<div id="banner" role="dialog" aria-modal="true">
+  <button id="accept" type="button">Accept cookies</button>
+</div>
+<form id="form">
+  <label>Name <input id="name" name="name" /></label>
+  <label>Email <input id="email" name="email" /></label>
+  <label>Message <input id="message" name="message" /></label>
+  <button id="send" type="button">Send message</button>
+</form>
+<p id="out"></p>
+<script>
+  document.getElementById("accept").addEventListener("click", () => {
+    document.getElementById("banner").remove();
+  });
+  document.getElementById("send").addEventListener("click", () => {
+    const name = document.getElementById("name").value;
+    const email = document.getElementById("email").value;
+    const message = document.getElementById("message").value;
+    if (!document.getElementById("banner") && name && email && message) {
+      document.getElementById("out").textContent = "Thanks, we got your message";
+    }
+  });
+</script>

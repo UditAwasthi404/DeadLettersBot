@@ -58,10 +58,15 @@ The host validates required store credentials, endpoint formats, secret formats,
 | `JWT_SECRET` | HMAC key for account session tokens |
 | `JWT_SECRET_PREVIOUS` | Temporary previous HMAC key during rotation; remove after the 24-hour token overlap |
 | `INFERENCE_MOCK` | Use deterministic mock inference (`1`) or configured providers (`0`) |
-| `INFERENCE_PROVIDERS` | Provider order: `xai`, `openai`, `anthropic`, `ollama`. Default is `xai` |
-| `XAI_API_KEY` | xAI key used for Grok answers (`https://api.x.ai/v1`) |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Provider credentials |
-| `OLLAMA_BASE_URL` | Ollama HTTP endpoint |
+| `INFERENCE_PROVIDERS` | Provider order. `xai`, `openai`, `anthropic`, `google` (`gemini`), `openrouter`, `openai-compatible` (`compatible`, `custom`), `ollama`. Default is `xai`. A provider with no key is skipped when a later one can run |
+| `INFERENCE_MODEL`, `INFERENCE_BASE_URL`, `INFERENCE_API_KEY` | Optional overrides for the first provider. Per-bot model settings win. `INFERENCE_API_KEY` fills a missing provider key |
+| `XAI_API_KEY` | xAI key used for Grok answers (`https://api.x.ai/v1`). `XAI_MODEL` overrides the model when `INFERENCE_MODEL` is unset |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Provider credentials. Optional `OPENAI_BASE_URL`, `OPENAI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
+| `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Gemini. Default model `gemini-2.5-flash` via the OpenAI-compatible endpoint. Optional `GEMINI_MODEL`, `GOOGLE_BASE_URL` |
+| `OPENROUTER_API_KEY` | OpenRouter. Optional `OPENROUTER_MODEL` (default `openai/gpt-4o-mini`) and `OPENROUTER_BASE_URL` |
+| `OPENAI_COMPATIBLE_BASE_URL` | Required for `openai-compatible`. Example: `http://127.0.0.1:11434/v1` or `http://127.0.0.1:1234/v1`. A loopback URL needs no key; set `OPENAI_COMPATIBLE_API_KEY` for a remote server |
+| `OLLAMA_BASE_URL` | Ollama HTTP endpoint. Tool calls go through its `/v1` Chat Completions API. Optional `OLLAMA_MODEL` |
+| `INFERENCE_VISION`, `INFERENCE_TOOLS` | Set to `0` to strip screenshots or refuse tool calls. Ollama vision is off unless the model name is a vision model or `INFERENCE_VISION=1` |
 | `PORT` | Host HTTP and WebSocket port |
 | `BOT_STEP_BUDGET` | Maximum model/tool steps per turn |
 | `RUN_SHELL_TIMEOUT_MS` | Maximum `RunShell` duration; defaults to 120 seconds and accepts 1 second–1 hour |

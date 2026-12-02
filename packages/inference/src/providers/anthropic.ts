@@ -1,67 +1,48 @@
-/** Anthropic provider — claude-sonnet-4, same InferenceSession interface. */
+/** Anthropic provider — Claude models on the same InferenceSession interface. */
 
 import type { ModelMessage } from "@agentos/shared";
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { stepCountIs, streamText } from "ai";
-import { toCoreMessages, toToolSet } from "../convert.ts";
+import { type ProviderSpec, resolveProviderSpec } from "../provider-spec.ts";
 import type {
   InferencePurpose,
   InferenceSession,
+  InferenceSessionOptions,
   InferenceStreamEvent,
   InferenceTool,
   ProviderFactory,
 } from "../session.ts";
-import { mapFullStream } from "../stream.ts";
-
-const DEFAULT_MAIN = "claude-sonnet-4-20250514";
-const DEFAULT_SUMMARY = "claude-sonnet-4-20250514";
+import { streamProvider } from "./complete.ts";
 
 export class AnthropicSession implements InferenceSession {
   readonly providerId = "anthropic";
   readonly purpose: InferencePurpose;
-  private readonly modelId: string;
-  private readonly client: ReturnType<typeof createAnthropic>;
+  readonly spec: ProviderSpec;
+  private readonly options?: InferenceSessionOptions;
 
-  constructor(purpose: InferencePurpose, modelId?: string, apiKey = process.env.ANTHROPIC_API_KEY) {
+  constructor(purpose: InferencePurpose, spec: ProviderSpec, options?: InferenceSessionOptions) {
     this.purpose = purpose;
-    this.modelId = modelId ?? (purpose === "summarization" ? DEFAULT_SUMMARY : DEFAULT_MAIN);
-    this.client = createAnthropic({ apiKey });
+    this.spec = spec;
+    this.options = options;
   }
 
-  async *streamComplete(
+  streamComplete(
     messages: ModelMessage[],
     tools?: InferenceTool[],
   ): AsyncIterable<InferenceStreamEvent> {
-    if (messages.length === 0) {
-      yield {
-        type: "usage",
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, source: "estimate" },
-      };
-      return;
-    }
-    const coreMessages = toCoreMessages(messages);
-    const systemMessage = coreMessages.find((message) => message.role === "system");
-    if (
-      systemMessage &&
-      typeof systemMessage.content === "string" &&
-      systemMessage.content.length >= 1024
-    ) {
-      systemMessage.providerOptions = { anthropic: { cacheControl: { type: "ephemeral" } } };
-    }
-    const result = streamText({
-      model: this.client(this.modelId),
-      allowSystemInMessages: true,
-      messages: coreMessages,
-      tools: toToolSet(tools),
-      stopWhen: stepCountIs(1),
-    });
-    yield* mapFullStream(result, this.providerId);
+    return streamProvider(this.spec, messages, tools, this.options);
   }
 }
 
 export const anthropicProvider: ProviderFactory = {
   id: "anthropic",
-  createSession(purpose, model) {
-    return new AnthropicSession(purpose, model);
+  createSession(purpose, model, options) {
+    return new AnthropicSession(
+      purpose,
+      resolveProviderSpec("anthropic", process.env, {
+        purpose,
+        model,
+        baseURL: options?.baseURL,
+      }),
+      options,
+    );
   },
 };

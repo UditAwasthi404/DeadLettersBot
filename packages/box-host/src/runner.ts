@@ -52,7 +52,12 @@ import {
   subagents,
   turns,
 } from "@agentos/shared";
-import { X11_POINTER_SCRIPT, detachImage, presentToolResult } from "@agentos/tools";
+import {
+  X11_POINTER_SCRIPT,
+  compactOlderComputerResults,
+  detachImage,
+  presentToolResult,
+} from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
@@ -61,10 +66,7 @@ import {
   describeConnectedConnectors,
   describeSubagentReadOnlyConnectors,
 } from "./connector-availability.ts";
-import {
-  DESKTOP_NUDGE_MESSAGE,
-  shouldNudgeDesktopUse,
-} from "./desktop-nudge.ts";
+import { DESKTOP_NUDGE_MESSAGE, shouldNudgeDesktopUse } from "./desktop-nudge.ts";
 import { TranscriptAppendAfterCheckpointError } from "./errors.ts";
 import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
@@ -1092,6 +1094,7 @@ ${server.cachedTools
       let assistantContent = "";
 
       const inferenceStartedAt = performance.now();
+      compactOlderComputerResults(exchangeMessages);
       retainRecentImages(exchangeMessages, 1);
       const requestMessages = modelHistory(systemPrompt, userInfoMessage, exchangeMessages);
       let providerUsage: TokenUsage | null = null;
@@ -1165,6 +1168,8 @@ ${server.cachedTools
             type: "activity",
             agentId: ctx.agentId,
             runId: ctx.runId,
+            step: stepIndex + 1,
+            stepBudget,
             label: "Nudge: use the computer, not chat",
           });
           continue;
@@ -1598,6 +1603,14 @@ ${server.cachedTools
               ref: typeof tc.args.ref === "string" ? tc.args.ref.slice(0, 40) : undefined,
               query: typeof tc.args.query === "string" ? tc.args.query.slice(0, 80) : undefined,
               ok: !tr.isError,
+              verified:
+                tr.result && typeof tr.result === "object" && "verified" in tr.result
+                  ? Boolean((tr.result as { verified?: unknown }).verified)
+                  : undefined,
+              askUser:
+                tr.result && typeof tr.result === "object" && "askUser" in tr.result
+                  ? Boolean((tr.result as { askUser?: unknown }).askUser)
+                  : undefined,
               durationMs: Math.round(performance.now() - toolStartedAt),
             },
             "computer action",
@@ -1791,6 +1804,8 @@ ${server.cachedTools
           type: "activity",
           agentId: ctx.agentId,
           runId: ctx.runId,
+          step: stepIndex,
+          stepBudget,
           label: "Nudge: use the computer, not chat",
         });
         continue;

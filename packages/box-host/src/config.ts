@@ -1,6 +1,5 @@
+import { providerConfigErrors } from "@agentos/inference";
 import { parseVMEgressAllowlist } from "@agentos/vm-manager";
-
-const PROVIDERS = new Set(["openai", "anthropic", "xai", "ollama", "mock"]);
 
 /** Trim Windows CR/LF and write the cleaned value back so later reads match validation. */
 function cleanedEnv(name: string): string {
@@ -206,25 +205,7 @@ export function validateRuntimeConfig(): void {
       errors.push("SUBAGENT_STALL_MS must be an integer from 1000 to 86400000 (default 180000)");
   }
 
-  const providerNames = (process.env.INFERENCE_PROVIDERS ?? "xai")
-    .split(",")
-    .map((provider) => provider.trim())
-    .filter(Boolean);
-  if (process.env.INFERENCE_MOCK !== "1") {
-    if (providerNames.length === 0)
-      errors.push("INFERENCE_PROVIDERS must contain at least one provider");
-    for (const provider of providerNames) {
-      if (!PROVIDERS.has(provider)) errors.push(`unknown inference provider: ${provider}`);
-      if (production && provider === "mock")
-        errors.push("mock cannot be selected in INFERENCE_PROVIDERS in production");
-    }
-    if (providerNames.includes("xai") && !process.env.XAI_API_KEY?.trim())
-      errors.push("XAI_API_KEY is required when xai is an inference provider");
-    if (providerNames.includes("openai") && !process.env.OPENAI_API_KEY?.trim())
-      errors.push("OPENAI_API_KEY is required when openai is an inference provider");
-    if (providerNames.includes("anthropic") && !process.env.ANTHROPIC_API_KEY?.trim())
-      errors.push("ANTHROPIC_API_KEY is required when anthropic is an inference provider");
-  }
+  errors.push(...providerConfigErrors(process.env, production));
 
   if (errors.length) throw new Error(`Invalid runtime configuration:\n- ${errors.join("\n- ")}`);
 }

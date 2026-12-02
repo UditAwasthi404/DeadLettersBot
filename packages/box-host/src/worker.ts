@@ -1069,6 +1069,8 @@ export async function drainAgent(
             .digest("hex")
             .slice(0, 32),
         },
+        // A bot that pins a provider should hear about a missing key, not silently switch.
+        !inferenceSettings.providerId,
       );
       await createTurnRunShell({
         turnId: item.payload.turnId,

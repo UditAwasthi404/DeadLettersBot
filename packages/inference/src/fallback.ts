@@ -3,6 +3,7 @@
  * (ARCHITECTURE.md §6).
  */
 import type { ModelMessage } from "@agentos/shared";
+import { MissingApiKeyError } from "./provider-spec.ts";
 import type {
   InferencePurpose,
   InferenceSession,
@@ -76,7 +77,27 @@ export function createFallbackSession(
   providers: ProviderFactory[],
   models?: Partial<Record<string, string>>,
   options?: InferenceSessionOptions,
+  skipMissingKeys = true,
 ): InferenceSession {
-  const sessions = providers.map((p) => p.createSession(purpose, models?.[p.id], options));
+  const sessions: InferenceSession[] = [];
+  const skipped: string[] = [];
+  for (const provider of providers) {
+    try {
+      sessions.push(provider.createSession(purpose, models?.[provider.id], options));
+    } catch (err) {
+      if (skipMissingKeys && err instanceof MissingApiKeyError) {
+        skipped.push(err.message);
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (sessions.length === 0) {
+    throw new Error(
+      skipped.length
+        ? `No inference provider is ready. ${skipped.join(" ")}`
+        : "FallbackSession requires at least one provider",
+    );
+  }
   return new FallbackSession(purpose, sessions);
 }

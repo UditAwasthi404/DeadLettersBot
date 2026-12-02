@@ -1,9 +1,7 @@
-/** xAI provider — OpenAI-compatible API, xAI compaction carrier via providerId. */
+/** xAI provider — OpenAI-compatible Chat Completions at api.x.ai. */
 
 import type { ModelMessage } from "@agentos/shared";
-import { createOpenAI } from "@ai-sdk/openai";
-import { stepCountIs, streamText } from "ai";
-import { toCoreMessages, toToolSet } from "../convert.ts";
+import { type ProviderSpec, resolveProviderSpec } from "../provider-spec.ts";
 import type {
   InferencePurpose,
   InferenceSession,
@@ -12,56 +10,25 @@ import type {
   InferenceTool,
   ProviderFactory,
 } from "../session.ts";
-import { mapFullStream } from "../stream.ts";
-
-const DEFAULT_MAIN = "grok-4";
-const DEFAULT_SUMMARY = "grok-3-mini";
+import { streamProvider } from "./complete.ts";
 
 export class XaiSession implements InferenceSession {
   readonly providerId = "xai";
   readonly purpose: InferencePurpose;
-  private readonly modelId: string;
-  private readonly client: ReturnType<typeof createOpenAI>;
+  readonly spec: ProviderSpec;
   private readonly options?: InferenceSessionOptions;
 
-  constructor(
-    purpose: InferencePurpose,
-    modelId?: string,
-    apiKey = process.env.XAI_API_KEY,
-    baseURL = process.env.XAI_BASE_URL ?? "https://api.x.ai/v1",
-    options?: InferenceSessionOptions,
-  ) {
+  constructor(purpose: InferencePurpose, spec: ProviderSpec, options?: InferenceSessionOptions) {
     this.purpose = purpose;
-    this.modelId = modelId ?? (purpose === "summarization" ? DEFAULT_SUMMARY : DEFAULT_MAIN);
-    this.client = createOpenAI({ apiKey, baseURL });
+    this.spec = spec;
     this.options = options;
   }
 
-  async *streamComplete(
+  streamComplete(
     messages: ModelMessage[],
     tools?: InferenceTool[],
   ): AsyncIterable<InferenceStreamEvent> {
-    // Startup readiness probes with an empty transcript. The SDK rejects that shape.
-    if (messages.length === 0) {
-      yield {
-        type: "usage",
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, source: "estimate" },
-      };
-      return;
-    }
-    const result = streamText({
-      // xAI serves Chat Completions. The SDK's default model uses OpenAI's Responses API.
-      model: this.client.chat(this.modelId),
-      // Conversation history keeps the system prompt, and compaction can insert later system items.
-      allowSystemInMessages: true,
-      messages: toCoreMessages(messages),
-      tools: toToolSet(tools),
-      ...(this.options?.promptCacheKey
-        ? { providerOptions: { openai: { promptCacheKey: this.options.promptCacheKey } } }
-        : {}),
-      stopWhen: stepCountIs(1),
-    });
-    yield* mapFullStream(result, this.providerId);
+    return streamProvider(this.spec, messages, tools, this.options);
   }
 }
 
@@ -70,9 +37,11 @@ export const xaiProvider: ProviderFactory = {
   createSession(purpose, model, options) {
     return new XaiSession(
       purpose,
-      model,
-      process.env.XAI_API_KEY,
-      process.env.XAI_BASE_URL ?? "https://api.x.ai/v1",
+      resolveProviderSpec("xai", process.env, {
+        purpose,
+        model,
+        baseURL: options?.baseURL,
+      }),
       options,
     );
   },

@@ -8,7 +8,7 @@ AgentOS is a self-hostable, multi-bot agent runtime. It combines a TypeScript mo
 
 Requirements: Docker Desktop with Linux containers, Node.js 22, and pnpm 9.15. The first start builds the host and the browser VM image, so it takes several minutes.
 
-From the repository root, copy `.env.example` to `.env`. Set `JWT_SECRET` to a long random value and `XAI_API_KEY` to your xAI key. That root file is the only env file. Compose reads it when the project directory is the repository root.
+From the repository root, copy `.env.example` to `.env`. Set `JWT_SECRET` to a long random value and a model provider key. The default provider is still xAI (`XAI_API_KEY`). That root file is the only env file. Compose reads it when the project directory is the repository root.
 
 ```sh
 cp .env.example .env
@@ -23,6 +23,28 @@ Start PostgreSQL, Redis, MinIO, the VM image, and the gateway:
 ```sh
 docker compose --project-directory . -f infra/docker/docker-compose.yml up -d --build
 ```
+
+## Choosing a model provider
+
+`INFERENCE_PROVIDERS` is a comma-separated chain. The first provider answers each turn. A later provider is used when an earlier key is missing, or when a request fails before the first token. The default is `xai`, so an existing `.env` that only sets `XAI_API_KEY` keeps using Grok.
+
+| Provider | Key | Default model | Base URL |
+| --- | --- | --- | --- |
+| `xai` | `XAI_API_KEY` | `grok-4` | `https://api.x.ai/v1` |
+| `openai` | `OPENAI_API_KEY` | `gpt-4o` | OpenAI default, or `OPENAI_BASE_URL` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` | optional `ANTHROPIC_BASE_URL` |
+| `google` (alias `gemini`) | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `GOOGLE_GENERATIVE_AI_API_KEY` | `gemini-2.5-flash` | Gemini's OpenAI-compatible endpoint |
+| `openrouter` | `OPENROUTER_API_KEY` | `openai/gpt-4o-mini` | `https://openrouter.ai/api/v1` |
+| `openai-compatible` (aliases `compatible`, `custom`) | `OPENAI_COMPATIBLE_API_KEY` | `gpt-4o` | `OPENAI_COMPATIBLE_BASE_URL`, required |
+| `ollama` | none | `llama3.2` | `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`, `/v1` is added) |
+
+`INFERENCE_MODEL` and `INFERENCE_BASE_URL` apply only to the first provider. A model saved on the bot wins over both. `INFERENCE_API_KEY` fills in when that provider's own key is empty. A loopback base URL (Ollama, LM Studio, or another local server) does not need a key. A remote `openai-compatible` URL does.
+
+If the selected provider has no key, startup or the turn fails with the variable name to set. When the chain lists another provider that does have a key, that later provider runs instead. Pinning a provider on the bot does not silently switch: a missing key for that provider is reported.
+
+Tool calling and streaming are on for every provider above. Screenshots are sent when the provider can take images. Set `INFERENCE_VISION=0` to strip them and leave a text note, which is the default for Ollama unless the model name looks like a vision model (`llava`, `gemma3`, and similar). Set `INFERENCE_TOOLS=0` only for a text-only endpoint; the agent then stops with an explicit error because it cannot act without tools.
+
+`INFERENCE_MOCK=1` keeps the deterministic local provider used by tests. It does not call a network.
 
 The gateway listens on `http://localhost:8787`. Confirm it is up:
 
@@ -161,7 +183,7 @@ Restart Compose with the command above. In the desktop app, open **Connectors** 
 
 - `packages/box-host` — HTTP/WebSocket gateway, turn runner, queue worker, API routes.
 - `packages/agent-core` — prompt assembly, tool catalog, permissions and dispatch.
-- `packages/inference` — OpenAI, Anthropic, Ollama, mock and fallback providers.
+- `packages/inference` — xAI, OpenAI, Anthropic, Gemini, OpenRouter, OpenAI-compatible, Ollama, mock, and fallback providers.
 - `packages/tools` — browser, web, file, shell and MCP client tools.
 - `packages/shared` — protocol types, Drizzle schema, PostgreSQL, Redis and blob storage.
 - `packages/memory` — PostgreSQL memory store.

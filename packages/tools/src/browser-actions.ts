@@ -4,8 +4,11 @@ import type { Page } from "playwright";
 import {
   alternateTarget,
   chooseRecovery,
+  credentialWall,
+  findDismissControl,
   markRef,
   needsUser,
+  retryBackoffMs,
   shouldPaste,
   zoomClip,
 } from "./computer-recovery.ts";
@@ -15,18 +18,26 @@ import {
   type ScreenGeometry,
   type StuckState,
   type TargetElement,
+  type TaskMemory,
   actionSignature,
   cssToImage,
+  emptyMemory,
   emptyStuck,
+  findByMeaning,
   findElement,
+  formatProgress,
   imageToCss,
   interpretClickSelector,
   jpegSize,
   nextJpegQuality,
   normalizeKey,
+  noteProgress,
   noteStuck,
+  rememberPlan,
+  resolveElement,
   screenFingerprint,
   summarizeElements,
+  visualHash,
 } from "./computer-use.ts";
 
 export interface ComputerRuntime {
@@ -35,6 +46,9 @@ export interface ComputerRuntime {
   stuck: StuckState;
   plan: string;
   lastShotAt: number;
+  memory: TaskMemory;
+  lastImage?: ModelImage;
+  lastVisual: string;
 }
 
 export interface ComputerHooks {
@@ -58,6 +72,9 @@ interface RawElement {
   height: number;
   iconOnly: boolean;
   disabled: boolean;
+  overlay?: boolean;
+  offscreen?: boolean;
+  state?: string;
 }
 
 interface Observed {
@@ -66,10 +83,19 @@ interface Observed {
   url: string;
   image?: ModelImage;
   imageBytes: number;
+  visual: string;
 }
 
 export function emptyRuntime(): ComputerRuntime {
-  return { geometry: null, elements: [], stuck: emptyStuck(), plan: "", lastShotAt: 0 };
+  return {
+    geometry: null,
+    elements: [],
+    stuck: emptyStuck(),
+    plan: "",
+    lastShotAt: 0,
+    memory: emptyMemory(),
+    lastVisual: "",
+  };
 }
 
 export async function runComputerAction(
@@ -127,6 +153,7 @@ export async function runComputerAction(
         button: actionRequest.action === "right_click" ? "right" : "left",
         clickCount: actionRequest.action === "double_click" ? 2 : 1,
         plan: actionRequest.plan,
+        expect: actionRequest.expect,
       },
       runtime,
       hooks,
@@ -154,12 +181,57 @@ export async function performClick(
     button?: "left" | "right";
     clickCount?: number;
     plan?: string;
+    expect?: string;
   },
   runtime: ComputerRuntime,
   hooks: ComputerHooks = {},
   started = performance.now(),
 ): Promise<ComputerOutcome> {
+  const wall = credentialWall(page.url(), runtime.elements, input.query ?? input.selector);
+  if (wall) {
+    return {
+      runtime,
+      result: { ok: false, askUser: true, action: "click", message: wall, pausedForUser: true },
+    };
+  }
+  const first = await clickOnce(page, input, runtime, hooks, started);
+  if (
+    first.result.verified === false &&
+    first.result.askUser !== true &&
+    (input.clickCount ?? 1) === 1
+  ) {
+    await page.waitForTimeout(retryBackoffMs(1));
+    const again = await clickOnce(page, input, first.runtime, hooks, started);
+    again.result.retried = true;
+    return again;
+  }
+  return first;
+}
+
+async function clickOnce(
+  page: Page,
+  input: {
+    selector?: string;
+    ref?: string;
+    query?: string;
+    x?: number;
+    y?: number;
+    button?: "left" | "right";
+    clickCount?: number;
+    plan?: string;
+    expect?: string;
+  },
+  runtime: ComputerRuntime,
+  hooks: ComputerHooks,
+  started: number,
+): Promise<ComputerOutcome> {
   const interpreted = input.selector ? interpretClickSelector(input.selector) : {};
+  const query = input.query ?? interpreted.query ?? queryFromSelector(input.selector);
+  const trace: string[] = [];
+  if (!interpreted.selector) {
+    const dismissed = await dismissBlocker(page, hooks, query, input.ref);
+    if (dismissed) trace.push(`dismissed ${dismissed}`);
+  }
   if (interpreted.selector) {
     const box = await boxOf(page, interpreted.selector);
     if (box) {
@@ -177,16 +249,42 @@ export async function performClick(
           target: { selector: interpreted.selector },
           reason: "element box",
           css: { x: Math.round(x), y: Math.round(y) },
+          ...(trace.length ? { trace } : {}),
           ...(input.plan ? { plan: input.plan } : {}),
         },
         started,
       );
     }
   }
-  const query = input.query ?? interpreted.query ?? queryFromSelector(input.selector);
-  const elements = await elementsFor(page, runtime, { ref: input.ref, query });
+  let elements = await settleElements(page, runtime, query);
   const geo = geometryOf(runtime, await viewportOf(page));
-  const resolved = resolvePoint({ ref: input.ref, query, x: input.x, y: input.y }, elements, geo);
+  let resolved = resolvePoint(
+    { ref: input.ref, query, x: input.x, y: input.y },
+    elements,
+    geo,
+    runtime.elements,
+    "button",
+  );
+  if (resolved.kind === "point" && resolved.target?.offscreen) {
+    for (
+      let attempt = 0;
+      attempt < 3 && resolved.kind === "point" && resolved.target?.offscreen;
+      attempt += 1
+    ) {
+      const dy = resolved.target.y < 0 ? -500 : 600;
+      await page.mouse.wheel(0, dy);
+      trace.push(`scrolled ${dy}`);
+      await page.waitForTimeout(40);
+      elements = await readElements(page);
+      resolved = resolvePoint(
+        { ref: input.ref, query, x: input.x, y: input.y },
+        elements,
+        geo,
+        runtime.elements,
+        "button",
+      );
+    }
+  }
   const before = screenFingerprint(page.url(), elements);
   if (resolved.kind === "key") {
     await page.keyboard.press(resolved.key);
@@ -201,6 +299,7 @@ export async function performClick(
         key: resolved.key,
         fallback: "enter",
         reason: resolved.reason,
+        ...(trace.length ? { trace } : {}),
         ...(input.plan ? { plan: input.plan } : {}),
       },
       started,
@@ -217,12 +316,14 @@ export async function performClick(
         message: resolved.reason,
         elements: summarizeElements(looked.runtime.elements, looked.geo),
         coordinateSpace: "screenshot pixels",
+        ...(trace.length ? { trace } : {}),
         ...(input.plan ? { plan: input.plan } : {}),
         durationMs: Math.round(performance.now() - started),
       },
     };
   }
   await clickAt(page, resolved.x, resolved.y, input.button ?? "left", input.clickCount ?? 1, hooks);
+  trace.push(`clicked ${Math.round(resolved.x)},${Math.round(resolved.y)}`);
   return finish(
     page,
     { ...runtime, elements, geometry: geo },
@@ -247,6 +348,7 @@ export async function performClick(
           }
         : {}),
       css: { x: Math.round(resolved.x), y: Math.round(resolved.y) },
+      ...(trace.length ? { trace } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
     },
     started,
@@ -274,12 +376,14 @@ async function look(
   if (
     request.action === "screenshot" &&
     runtime.lastShotAt > 0 &&
-    Date.now() - runtime.lastShotAt < 1500 &&
+    Date.now() - runtime.lastShotAt < 800 &&
     runtime.elements.length > 0 &&
-    runtime.geometry
+    runtime.geometry &&
+    runtime.lastImage
   ) {
     return {
       runtime,
+      image: runtime.lastImage,
       result: {
         ok: true,
         action: "screenshot",
@@ -287,6 +391,8 @@ async function look(
         verified: true,
         elements: summarizeElements(runtime.elements, runtime.geometry),
         message: "The screen was just captured. Use element mark/ref from the last screenshot.",
+        progress: runtime.memory,
+        report: formatProgress(runtime.memory, true),
         ...(runtime.plan ? { plan: runtime.plan } : {}),
         durationMs: Math.round(performance.now() - started),
       },
@@ -374,6 +480,14 @@ async function typeText(
 ): Promise<ComputerOutcome> {
   const text = request.text ?? "";
   if (!text) return { runtime, result: { ok: false, action: "type", message: "text is required" } };
+  const wall = credentialWall(page.url(), runtime.elements, `${request.query ?? ""} ${text}`);
+  if (wall) {
+    return {
+      runtime,
+      result: { ok: false, askUser: true, action: "type", message: wall, pausedForUser: true },
+    };
+  }
+  await dismissBlocker(page, hooks, request.query, request.ref);
   await waitForQuiet(page);
   const elements = await elementsFor(page, runtime, request);
   const geo = geometryOf(runtime, await viewportOf(page));
@@ -387,12 +501,46 @@ async function typeText(
       interpreted.query ? { ...request, query: interpreted.query } : request,
       elements,
       geo,
+      runtime.elements,
+      "field",
     );
+    if (resolved.kind === "miss") {
+      const looked = await observe(page, { ...runtime, elements, geometry: geo }, true);
+      return {
+        runtime: looked.runtime,
+        image: looked.image,
+        result: {
+          ok: false,
+          action: "type",
+          message: resolved.reason,
+          elements: summarizeElements(looked.runtime.elements, looked.geo),
+          coordinateSpace: "screenshot pixels",
+          durationMs: Math.round(performance.now() - started),
+        },
+      };
+    }
     if (resolved.kind === "point") await clickAt(page, resolved.x, resolved.y, "left", 1, hooks);
+    if (resolved.kind === "key") await page.keyboard.press(resolved.key);
   }
   const typed = text.slice(0, 8000);
   await insertText(page, typed);
   if (request.submit) await page.keyboard.press("Enter");
+  const landed = await textLanded(page, typed);
+  if (!landed) {
+    return {
+      runtime: { ...runtime, elements, geometry: geo },
+      result: {
+        ok: false,
+        action: "type",
+        message:
+          "The text did not land in the focused field. Click the field by its label and type again.",
+        typedCharacters: typed.length,
+        elements: summarizeElements(elements, geo),
+        coordinateSpace: "screenshot pixels",
+        durationMs: Math.round(performance.now() - started),
+      },
+    };
+  }
   return finish(
     page,
     { ...runtime, elements, geometry: geo },
@@ -490,7 +638,7 @@ async function movePointer(
   const viewport = await viewportOf(page);
   const geo = geometryOf(runtime, viewport);
   const elements = await elementsFor(page, runtime, request);
-  const resolved = resolvePoint(request, elements, geo);
+  const resolved = resolvePoint(request, elements, geo, runtime.elements, "button");
   if (resolved.kind !== "point") {
     return {
       runtime,
@@ -519,9 +667,17 @@ function planUpdate(request: ComputerRequest, runtime: ComputerRuntime): Compute
   if (!plan) {
     return { runtime, result: { ok: false, action: "plan", message: "plan text is required" } };
   }
+  const memory = rememberPlan(runtime.memory ?? emptyMemory(), plan);
   return {
-    runtime: { ...runtime, plan },
-    result: { ok: true, action: "plan", plan, verified: true },
+    runtime: { ...runtime, plan, memory },
+    result: {
+      ok: true,
+      action: "plan",
+      plan,
+      verified: true,
+      progress: memory,
+      report: formatProgress(memory, true),
+    },
   };
 }
 
@@ -533,12 +689,23 @@ async function finish(
   result: Record<string, unknown>,
   started: number,
 ): Promise<ComputerOutcome> {
-  await page.waitForTimeout(140);
+  await waitForDomChange(page, 420);
   let observed = await observe(page, runtime, true);
   const fingerprint = screenFingerprint(observed.url, observed.runtime.elements);
   const stuck = noteStuck(observed.runtime.stuck, actionSignature(request), fingerprint);
   observed.runtime.stuck = stuck.state;
-  const changed = before !== fingerprint;
+  const changed =
+    before !== fingerprint ||
+    (runtime.lastVisual !== "" && observed.visual !== "" && runtime.lastVisual !== observed.visual);
+  let expected = true;
+  let expectation = "";
+  if (request.expect) {
+    const blob = await page
+      .evaluate(() => `${location.href}\n${(document.body?.innerText ?? "").slice(0, 4000)}`)
+      .catch(() => page.url());
+    expected = blob.toLowerCase().includes(request.expect.toLowerCase());
+    expectation = expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`;
+  }
   const user = needsUser(
     observed.url,
     observed.runtime.elements.map((element) => element.name),
@@ -554,13 +721,18 @@ async function finish(
     recoveryTaken = "pressed Tab";
     observed = await observe(page, observed.runtime, true);
   }
-  const alternate =
-    recovery.kind === "alternate" || !changed
-      ? alternateTarget(observed.runtime.elements, request.ref)
-      : null;
-  const verified = changed || request.action === "move" || request.action === "plan";
+  const alternate = !changed ? alternateTarget(observed.runtime.elements, request.ref) : null;
+  const verified = (changed || request.action === "move" || request.action === "plan") && expected;
   const plan = (request.plan ?? observed.runtime.plan).trim();
   if (plan) observed.runtime.plan = plan.slice(0, 400);
+  const detail = request.query || request.url || request.key || request.ref || "";
+  observed.runtime.memory = noteProgress(observed.runtime.memory ?? emptyMemory(), {
+    action: request.action,
+    detail,
+    verified,
+    evidence:
+      expectation || (changed ? `${request.action} changed the screen` : "screen looked unchanged"),
+  });
   return {
     runtime: observed.runtime,
     image: observed.image,
@@ -578,6 +750,9 @@ async function finish(
       deviceScaleFactor: observed.geo.deviceScaleFactor,
       coordinateSpace: "screenshot pixels",
       ...(observed.runtime.plan ? { plan: observed.runtime.plan } : {}),
+      progress: observed.runtime.memory,
+      report: formatProgress(observed.runtime.memory, verified),
+      ...(expectation ? { expectation } : {}),
       ...(user ? { askUser: true } : {}),
       ...(recoveryTaken ? { recoveryTaken } : {}),
       ...(alternate
@@ -589,7 +764,7 @@ async function finish(
             },
           }
         : {}),
-      hint: user ?? recovery.hint,
+      hint: user ?? (!expected && expectation ? expectation : recovery.hint),
       durationMs: Math.round(performance.now() - started),
     },
   };
@@ -606,6 +781,7 @@ async function observe(
   let imageBytes = 0;
   let imageWidth = viewport.width;
   let imageHeight = viewport.height;
+  let visual = runtime.lastVisual;
   if (withImage) {
     // Capture the clean desktop for both the model and the user VNC view —
     // marks live in the element list (mark/ref), not painted on the page.
@@ -613,10 +789,9 @@ async function observe(
     const shot = await captureJpeg(page);
     image = { mediaType: "image/jpeg", data: shot.data };
     imageBytes = shot.bytes;
-    if (shot.width > 0 && shot.height > 0) {
-      imageWidth = shot.width;
-      imageHeight = shot.height;
-    }
+    visual = shot.hash;
+    imageWidth = shot.width;
+    imageHeight = shot.height;
   }
   const geo: ScreenGeometry = {
     imageWidth,
@@ -631,11 +806,14 @@ async function observe(
       elements,
       geometry: geo,
       lastShotAt: withImage ? Date.now() : runtime.lastShotAt,
+      lastVisual: visual,
+      ...(image ? { lastImage: image } : {}),
     },
     geo,
     url: page.url(),
     image,
     imageBytes,
+    visual,
   };
 }
 
@@ -672,12 +850,14 @@ function resolvePoint(
   request: { ref?: string; query?: string; x?: number; y?: number },
   elements: TargetElement[],
   geo: ScreenGeometry,
+  previous: TargetElement[] = [],
+  prefer: "button" | "field" = "button",
 ):
   | { kind: "point"; x: number; y: number; target?: TargetElement; reason: string }
   | { kind: "key"; key: "Enter"; reason: string }
   | { kind: "miss"; reason: string } {
   if (request.ref) {
-    const found = elements.find((element) => element.ref === request.ref && !element.disabled);
+    const found = resolveElement(elements, previous, request.ref);
     if (found) {
       return {
         kind: "point",
@@ -689,7 +869,7 @@ function resolvePoint(
     }
   }
   if (request.query) {
-    const found = findElement(elements, request.query);
+    const found = findByMeaning(elements, request.query, prefer);
     if (found.element) {
       return {
         kind: "point",
@@ -759,7 +939,7 @@ async function viewportOf(
 
 async function captureJpeg(
   page: Page,
-): Promise<{ data: string; width: number; height: number; bytes: number }> {
+): Promise<{ data: string; width: number; height: number; bytes: number; hash: string }> {
   const style = "#__agentos_cursor{display:none !important}";
   let quality = 40;
   let buffer = await page.screenshot({
@@ -786,27 +966,110 @@ async function captureJpeg(
     width: parsed?.width ?? 0,
     height: parsed?.height ?? 0,
     bytes: buffer.length,
+    hash: visualHash(buffer),
   };
 }
 
 async function readElements(page: Page): Promise<TargetElement[]> {
   const raw = await page.evaluate((): RawElement[] => {
-    const nodes = document.querySelectorAll(
-      "a, button, input, textarea, select, summary, [role='button'], [role='link'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='tab'], [contenteditable='true']",
-    );
+    const selector = [
+      "a",
+      "button",
+      "input",
+      "textarea",
+      "select",
+      "summary",
+      "[role='button']",
+      "[role='link']",
+      "[role='textbox']",
+      "[role='searchbox']",
+      "[role='combobox']",
+      "[role='tab']",
+      "[role='checkbox']",
+      "[role='radio']",
+      "[role='switch']",
+      "[role='menuitem']",
+      "[role='option']",
+      "[role='slider']",
+      "[role='dialog']",
+      "[contenteditable]",
+    ].join(",");
     const found: RawElement[] = [];
-    for (let index = 0; index < nodes.length; index += 1) {
-      const node = nodes[index];
-      if (!(node instanceof HTMLElement) || node.id === "__agentos_cursor") continue;
+    const labelText = (node: HTMLElement): string => {
+      const chunks: string[] = [];
+      if (
+        node instanceof HTMLInputElement ||
+        node instanceof HTMLTextAreaElement ||
+        node instanceof HTMLSelectElement
+      ) {
+        const labels = node.labels;
+        if (labels) {
+          for (let index = 0; index < labels.length; index += 1) {
+            const label = labels[index];
+            if (label) chunks.push(label.innerText || "");
+          }
+        }
+      }
+      if (!chunks.length) {
+        const wrapped = node.closest("label");
+        if (wrapped && wrapped !== node) chunks.push(wrapped.innerText || "");
+      }
+      let text = chunks.join(" ").replace(/\s+/g, " ").trim();
+      const value =
+        node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node.value : "";
+      if (value)
+        text = text
+          .replace(new RegExp(`\\s*${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "")
+          .trim();
+      return text;
+    };
+    const visibleName = (node: HTMLElement): string => {
+      const byId = node.getAttribute("aria-labelledby");
+      if (byId) {
+        const parts: string[] = [];
+        for (let index = 0; index < byId.split(/\s+/).length; index += 1) {
+          const id = byId.split(/\s+/)[index];
+          if (!id) continue;
+          const label = document.getElementById(id);
+          const text = (label?.innerText || label?.textContent || "").replace(/\s+/g, " ").trim();
+          if (text) parts.push(text);
+        }
+        if (parts.length) return parts.join(" ").slice(0, 80);
+      }
+      const aria = node.getAttribute("aria-label")?.trim();
+      if (aria) return aria.slice(0, 80);
+      const fromLabel = labelText(node);
+      if (fromLabel) return fromLabel.slice(0, 80);
+      const titled =
+        node.getAttribute("title") ||
+        node.getAttribute("placeholder") ||
+        node.getAttribute("alt") ||
+        "";
+      if (titled.trim()) return titled.trim().slice(0, 80);
+      const field = node.getAttribute("name");
+      if (
+        field &&
+        (node instanceof HTMLInputElement ||
+          node instanceof HTMLTextAreaElement ||
+          node instanceof HTMLSelectElement)
+      ) {
+        return field.replace(/[-_]/g, " ").slice(0, 80);
+      }
+      return (node.innerText || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    };
+    const push = (node: HTMLElement) => {
+      if (node.id === "__agentos_cursor" || found.length >= 100) return;
       const style = getComputedStyle(node);
-      if (style.display === "none" || style.visibility === "hidden") continue;
+      if (style.display === "none" || style.visibility === "hidden") return;
       const rect = node.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) continue;
-      if (rect.bottom < 0 || rect.right < 0 || rect.top > innerHeight || rect.left > innerWidth)
-        continue;
+      if (rect.width < 4 || rect.height < 4) return;
+      const offscreen =
+        rect.bottom < 0 || rect.right < 0 || rect.top > innerHeight || rect.left > innerWidth;
+      if (offscreen && (rect.top > innerHeight + 3000 || rect.bottom < -3000)) return;
       const tag = node.tagName.toLowerCase();
       const explicit = node.getAttribute("role");
       const inputType = (node.getAttribute("type") || "text").toLowerCase();
+      const editable = node.getAttribute("contenteditable");
       const role =
         explicit ||
         (tag === "a"
@@ -814,42 +1077,75 @@ async function readElements(page: Page): Promise<TargetElement[]> {
           : tag === "button" ||
               (tag === "input" && ["button", "submit", "reset"].includes(inputType))
             ? "button"
-            : tag === "textarea" || node.getAttribute("contenteditable") === "true"
+            : tag === "textarea" || (editable !== null && editable !== "false")
               ? "textbox"
               : tag === "select"
                 ? "combobox"
                 : tag === "input"
                   ? "textbox"
                   : tag);
-      const labelled =
-        node.getAttribute("aria-label") ||
-        node.getAttribute("title") ||
-        node.getAttribute("placeholder") ||
-        node.getAttribute("alt") ||
-        "";
+      let overlay = explicit === "dialog" || node.getAttribute("aria-modal") === "true";
+      if (!overlay) {
+        let parent = node.parentElement;
+        while (parent) {
+          const parentRole = parent.getAttribute("role");
+          if (parentRole === "dialog" || parent.getAttribute("aria-modal") === "true") {
+            overlay = true;
+            break;
+          }
+          const parentStyle = getComputedStyle(parent);
+          const box = parent.getBoundingClientRect();
+          if (
+            (parentStyle.position === "fixed" || parentStyle.position === "sticky") &&
+            box.width * box.height > innerWidth * innerHeight * 0.25
+          ) {
+            overlay = true;
+            break;
+          }
+          parent = parent.parentElement;
+        }
+      }
       const text = (node.innerText || "").replace(/\s+/g, " ").trim();
-      const name = (labelled || text).slice(0, 80);
-      let selector = tag;
-      if (node.id) selector = `#${CSS.escape(node.id)}`;
+      const name = visibleName(node);
+      let target = tag;
+      if (node.id) target = `#${CSS.escape(node.id)}`;
       else if (node.getAttribute("data-testid"))
-        selector = `[data-testid="${CSS.escape(node.getAttribute("data-testid") || "")}"]`;
+        target = `[data-testid="${CSS.escape(node.getAttribute("data-testid") || "")}"]`;
       else if (node.getAttribute("aria-label"))
-        selector = `${tag}[aria-label="${CSS.escape(node.getAttribute("aria-label") || "")}"]`;
+        target = `${tag}[aria-label="${CSS.escape(node.getAttribute("aria-label") || "")}"]`;
       else if (node.getAttribute("name"))
-        selector = `${tag}[name="${CSS.escape(node.getAttribute("name") || "")}"]`;
+        target = `${tag}[name="${CSS.escape(node.getAttribute("name") || "")}"]`;
+      const state = node.getAttribute("aria-checked") || node.getAttribute("aria-pressed") || "";
       found.push({
         role,
         name,
-        selector: selector.slice(0, 300),
+        selector: target.slice(0, 300),
         x: rect.x,
         y: rect.y,
         width: rect.width,
         height: rect.height,
         iconOnly: !text && Boolean(node.querySelector("svg, img")),
         disabled: node.hasAttribute("disabled") || node.getAttribute("aria-disabled") === "true",
+        ...(overlay ? { overlay: true } : {}),
+        ...(offscreen ? { offscreen: true } : {}),
+        ...(state ? { state } : {}),
       });
-      if (found.length >= 100) break;
-    }
+    };
+    const visit = (root: ParentNode, depth: number) => {
+      if (depth > 3 || found.length >= 100) return;
+      const nodes = root.querySelectorAll(selector);
+      for (let index = 0; index < nodes.length; index += 1) {
+        const node = nodes[index];
+        if (node instanceof HTMLElement) push(node);
+      }
+      const hosts = root.querySelectorAll("*");
+      const cap = Math.min(hosts.length, 1500);
+      for (let index = 0; index < cap; index += 1) {
+        const host = hosts[index];
+        if (host instanceof HTMLElement && host.shadowRoot) visit(host.shadowRoot, depth + 1);
+      }
+    };
+    visit(document, 0);
     return found;
   });
   return raw.map((element, index) => ({ ...element, ref: `e${index + 1}` }));
@@ -915,6 +1211,28 @@ async function waitQuiet(
   };
 }
 
+async function waitForDomChange(page: Page, maxMs: number): Promise<number> {
+  const started = Date.now();
+  const sample = () =>
+    page
+      .evaluate(() => `${location.href}\n${(document.body?.innerText ?? "").slice(0, 400)}`)
+      .catch(() => "");
+  const first = await sample();
+  let last = first;
+  let lastChange = Date.now();
+  while (Date.now() - started < maxMs) {
+    await page.waitForTimeout(40);
+    const next = await sample();
+    if (next !== last) {
+      last = next;
+      lastChange = Date.now();
+    }
+    if (next !== first && Date.now() - lastChange >= 80) break;
+    if (next === first && Date.now() - started >= 100) break;
+  }
+  return Date.now() - started;
+}
+
 async function waitForQuiet(page: Page, maxMs = 800): Promise<number> {
   const cap = Math.max(100, Math.min(5_000, maxMs));
   await page.waitForLoadState("domcontentloaded", { timeout: 1_000 }).catch(() => {});
@@ -926,13 +1244,29 @@ async function waitForQuiet(page: Page, maxMs = 800): Promise<number> {
   const started = Date.now();
   try {
     while (Date.now() - started < cap) {
-      if (Date.now() - last >= 200) break;
+      if (Date.now() - last >= 80) break;
       await page.waitForTimeout(50);
     }
   } finally {
     page.off("request", touch);
   }
   return Date.now() - started;
+}
+
+async function textLanded(page: Page, text: string): Promise<boolean> {
+  const sample = text.slice(0, 120);
+  return page
+    .evaluate((value) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+        return active.value.includes(value);
+      }
+      if (active instanceof HTMLElement && active.isContentEditable) {
+        return (active.textContent ?? "").includes(value);
+      }
+      return (document.body?.innerText ?? "").includes(value);
+    }, sample)
+    .catch(() => false);
 }
 
 async function insertText(page: Page, text: string): Promise<void> {
@@ -1008,6 +1342,7 @@ function clickRequest(input: {
   query?: string;
   x?: number;
   y?: number;
+  expect?: string;
 }): ComputerRequest {
   return {
     action: "click",
@@ -1015,7 +1350,50 @@ function clickRequest(input: {
     ...(input.query ? { query: input.query } : {}),
     ...(input.x !== undefined ? { x: input.x } : {}),
     ...(input.y !== undefined ? { y: input.y } : {}),
+    ...(input.expect ? { expect: input.expect } : {}),
   };
+}
+
+async function dismissBlocker(
+  page: Page,
+  hooks: ComputerHooks,
+  query?: string,
+  ref?: string,
+): Promise<string | null> {
+  const elements = await readElements(page);
+  const dismiss = findDismissControl(elements);
+  if (!dismiss) return null;
+  const wanted = (query ?? "").toLowerCase();
+  const named = dismiss.name.toLowerCase();
+  if (wanted && (named.includes(wanted) || wanted.includes(named))) return null;
+  if (ref && dismiss.ref === ref) return null;
+  await clickAt(
+    page,
+    dismiss.x + dismiss.width / 2,
+    dismiss.y + dismiss.height / 2,
+    "left",
+    1,
+    hooks,
+  );
+  await page.waitForTimeout(40);
+  return dismiss.name;
+}
+
+async function settleElements(
+  page: Page,
+  runtime: ComputerRuntime,
+  query?: string,
+): Promise<TargetElement[]> {
+  let elements = await readElements(page);
+  if (!query) return elements;
+  const started = Date.now();
+  while (Date.now() - started < 800) {
+    const found = findByMeaning(elements, query, "button");
+    if (found.element || found.fallback === "enter") return elements;
+    await page.waitForTimeout(80);
+    elements = await readElements(page);
+  }
+  return elements.length ? elements : runtime.elements;
 }
 
 function roundPoint(point: { x: number; y: number }): { x: number; y: number } {

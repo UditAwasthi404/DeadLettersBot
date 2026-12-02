@@ -18,6 +18,9 @@ describe("compaction carriers", () => {
     expect(compactionStyleForProvider("openai")).toBe("openai");
     expect(compactionStyleForProvider("ollama")).toBe("generic");
     expect(compactionStyleForProvider("mock")).toBe("generic");
+    expect(compactionStyleForProvider("google")).toBe("openai");
+    expect(compactionStyleForProvider("openrouter")).toBe("openai");
+    expect(compactionStyleForProvider("xai>openai")).toBe("xai");
   });
 
   test("xAI sends the original system prompt, catalog, and tools", () => {

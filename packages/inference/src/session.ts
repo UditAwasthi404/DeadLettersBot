@@ -8,6 +8,8 @@ export type InferencePurpose = "main" | "summarization";
 export interface InferenceSessionOptions {
   /** Stable per-agent key used by providers for cache-aware routing. */
   promptCacheKey?: string;
+  /** Overrides the provider HTTP base URL for this session. */
+  baseURL?: string;
 }
 
 export interface InferenceTool {

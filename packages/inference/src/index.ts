@@ -11,10 +11,27 @@ export {
   isRetryableInferenceError,
 } from "./fallback.ts";
 export { anthropicProvider, AnthropicSession } from "./providers/anthropic.ts";
+export {
+  compatibleAliasProvider,
+  compatibleProvider,
+  customProvider,
+  CompatibleSession,
+} from "./providers/compatible.ts";
+export { geminiProvider, googleProvider, GoogleSession } from "./providers/google.ts";
 export { mockProvider, MockSession } from "./providers/mock.ts";
 export { ollamaProvider, OllamaSession } from "./providers/ollama.ts";
 export { openaiProvider, OpenAISession } from "./providers/openai.ts";
+export { openrouterProvider, OpenRouterSession } from "./providers/openrouter.ts";
 export { xaiProvider, XaiSession } from "./providers/xai.ts";
+export {
+  MissingApiKeyError,
+  ProviderConfigError,
+  configuredProviderNames,
+  prepareProviderMessages,
+  providerConfigErrors,
+  resolveProviderSpec,
+} from "./provider-spec.ts";
+export type { ProviderCapabilities, ProviderSpec } from "./provider-spec.ts";
 export { InferenceNotReadyError, inferenceReady } from "./ready.ts";
 export type {
   InferencePurpose,

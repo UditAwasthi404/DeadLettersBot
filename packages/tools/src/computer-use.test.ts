@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   type TargetElement,
+  compactOlderComputerResults,
   cssToImage,
+  cssToScreen,
   findElement,
   imageToCss,
   interpretClickSelector,
@@ -11,6 +13,7 @@ import {
   normalizeNavigateUrl,
   noteStuck,
   presentToolResult,
+  resolveElement,
 } from "./computer-use.ts";
 
 const geo = {
@@ -46,6 +49,12 @@ describe("computer-use coordinates", () => {
   test("clamps points that fall outside the viewport", () => {
     expect(imageToCss(-20, 900, geo).x).toBe(0);
     expect(imageToCss(-20, 900, geo).y).toBe(799);
+  });
+
+  test("uses device pixels when the JPEG size is unknown", () => {
+    const hidpi = { ...geo, imageWidth: 0, imageHeight: 0, deviceScaleFactor: 2 };
+    expect(imageToCss(880, 640, hidpi)).toEqual({ x: 440, y: 320 });
+    expect(cssToImage(440, 320, hidpi)).toEqual({ x: 880, y: 640 });
   });
 });
 
@@ -182,6 +191,44 @@ describe("computer-use guards", () => {
     state = noteStuck(state, "click|send", "https://chatgpt.com\n").state;
     const third = noteStuck(state, "click|send", "https://chatgpt.com\n");
     expect(third.stuck).toBe(true);
+  });
+
+  test("keeps a mark on the same control after the DOM order changes", () => {
+    const before = [
+      element({ ref: "e1", role: "button", name: "Delete", selector: "button.delete" }),
+      element({ ref: "e2", role: "button", name: "Confirm", selector: "button.confirm" }),
+    ];
+    const after = [
+      element({ ref: "e1", role: "button", name: "Confirm", selector: "button.confirm", x: 10 }),
+      element({ ref: "e2", role: "button", name: "Delete", selector: "button.delete", x: 80 }),
+    ];
+    expect(resolveElement(after, before, "e2")?.name).toBe("Confirm");
+  });
+
+  test("maps CSS points through the window chrome and device pixel ratio", () => {
+    expect(cssToScreen(100, 80, { deviceScaleFactor: 2 }, { x: 0, y: 36 })).toEqual({
+      x: 200,
+      y: 196,
+    });
+  });
+
+  test("shrinks older computer listings and keeps the latest one", () => {
+    const messages = [
+      {
+        role: "tool",
+        name: "Computer",
+        content: JSON.stringify({ action: "click", elements: [{ ref: "e1" }, { ref: "e2" }] }),
+      },
+      {
+        role: "tool",
+        name: "Computer",
+        content: JSON.stringify({ action: "screenshot", elements: [{ ref: "e3" }] }),
+      },
+    ];
+    compactOlderComputerResults(messages);
+    expect(messages[0]?.content).toContain("elementsOmitted");
+    expect(messages[0]?.content).not.toContain("e1");
+    expect(messages[1]?.content).toContain("e3");
   });
 
   test("strips screenshot bytes before a result is shown", () => {

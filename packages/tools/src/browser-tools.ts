@@ -14,7 +14,9 @@ import {
 } from "./browser-actions.ts";
 import {
   type ComputerRequest,
+  cssToScreen,
   normalizeNavigateUrl,
+  noteProgress,
   parseComputerRequest,
 } from "./computer-use.ts";
 import { RECORDING_EVENT_CAP, RECORDING_LIMIT_MS, recordingAccepts } from "./recording.ts";
@@ -82,7 +84,10 @@ export class BrowserSession {
   private lastDownload: { name: string; path: string; bytes: number } | null = null;
   private downloadQueue: Promise<void> = Promise.resolve();
   private pointerDisabled = false;
+  private pointerFailures = 0;
   private chrome = { x: 0, y: 0, known: false };
+  private chromeAt = 0;
+  private dpr = 1;
   private recording: {
     events: BrowserRecordEvent[];
     stopListen: () => void;
@@ -269,8 +274,24 @@ export class BrowserSession {
         };
       const page = this.requirePage();
       await page.goto(target, { waitUntil: "domcontentloaded" });
-      this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
-      return { ok: true, action: "navigate", url: page.url(), verified: true };
+      this.runtime = {
+        ...this.runtime,
+        elements: [],
+        lastShotAt: 0,
+        memory: noteProgress(this.runtime.memory, {
+          action: "navigate",
+          detail: target,
+          verified: true,
+          evidence: `Opened ${target}`,
+        }),
+      };
+      return {
+        ok: true,
+        action: "navigate",
+        url: page.url(),
+        verified: true,
+        progress: this.runtime.memory,
+      };
     }
     if (request.action === "switch_tab") {
       const pages = this.page?.context().pages() ?? [];
@@ -386,7 +407,7 @@ export class BrowserSession {
     }
   }
 
-  /** Best-effort OS cursor. One failure disables further attempts so a missing helper cannot stall the loop. */
+  /** Best-effort OS cursor. A single miss does not disable the pointer for the rest of the turn. */
   private aim(cssX: number, cssY: number): void {
     if (!this.options.osPointer || this.pointerDisabled) return;
     void this.aimScreen(cssX, cssY);
@@ -396,13 +417,16 @@ export class BrowserSession {
     try {
       const screen = await this.screenPoint(cssX, cssY);
       await this.options.osPointer?.(screen);
+      this.pointerFailures = 0;
     } catch {
-      this.pointerDisabled = true;
+      this.pointerFailures += 1;
+      this.chrome = { x: 0, y: 0, known: false };
+      if (this.pointerFailures >= 3) this.pointerDisabled = true;
     }
   }
 
   private async screenPoint(cssX: number, cssY: number): Promise<{ x: number; y: number }> {
-    if (!this.chrome.known) {
+    if (!this.chrome.known || Date.now() - this.chromeAt > 2000) {
       const page = this.requirePage();
       try {
         const session = await page.context().newCDPSession(page);
@@ -414,21 +438,24 @@ export class BrowserSession {
             windowId: target.windowId,
           })) as { bounds?: { left?: number; top?: number; height?: number } };
           const inner = await page.evaluate(() => globalThis.innerHeight);
+          const ratio = await page.evaluate(() => globalThis.devicePixelRatio || 1);
           const top = placed.bounds?.top ?? 0;
           const height = placed.bounds?.height ?? inner;
+          this.dpr = ratio > 0 ? ratio : 1;
           this.chrome = {
             x: placed.bounds?.left ?? 0,
             y: top + Math.max(0, height - inner),
             known: true,
           };
+          this.chromeAt = Date.now();
         } finally {
           await session.detach();
         }
       } catch {
-        this.chrome = { x: 0, y: 0, known: true };
+        this.chromeAt = Date.now();
       }
     }
-    return { x: this.chrome.x + cssX, y: this.chrome.y + cssY };
+    return cssToScreen(cssX, cssY, { deviceScaleFactor: this.dpr }, this.chrome);
   }
 
   async waitForElement(selector: string, timeoutMs?: number): Promise<unknown> {

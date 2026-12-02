@@ -2,6 +2,7 @@ export { recordingAccepts } from "./recording.ts";
 export {
   COMPUTER_DESCRIPTION,
   COMPUTER_PARAMETERS,
+  compactOlderComputerResults,
   detachImage,
   presentToolResult,
 } from "./computer-use.ts";
