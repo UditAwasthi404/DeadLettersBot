@@ -1148,7 +1148,58 @@ async function readElements(page: Page): Promise<TargetElement[]> {
     visit(document, 0);
     return found;
   });
-  return raw.map((element, index) => ({ ...element, ref: `e${index + 1}` }));
+  const framed = await readChildFrames(page);
+  return [...raw, ...framed].map((element, index) => ({ ...element, ref: `e${index + 1}` }));
+}
+
+/** Chrome OOPIF frames hide their document from the parent page, so walk them separately. */
+async function readChildFrames(page: Page): Promise<RawElement[]> {
+  const extra: RawElement[] = [];
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame()) continue;
+    try {
+      const owner = await frame.frameElement();
+      const box = await owner.boundingBox();
+      if (!box) continue;
+      const inner = await frame.evaluate((): RawElement[] => {
+        const selector = "a, button, input, textarea, select, [role='button'], [role='link']";
+        const found: RawElement[] = [];
+        const nodes = document.querySelectorAll(selector);
+        for (let index = 0; index < nodes.length && found.length < 40; index += 1) {
+          const node = nodes[index];
+          if (!(node instanceof HTMLElement)) continue;
+          const rect = node.getBoundingClientRect();
+          if (rect.width < 2 || rect.height < 2) continue;
+          const name = (
+            node.getAttribute("aria-label") ||
+            node.innerText ||
+            node.getAttribute("name") ||
+            ""
+          )
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 80);
+          const tag = node.tagName.toLowerCase();
+          found.push({
+            role: node.getAttribute("role") || tag,
+            name,
+            selector: node.id ? `#${CSS.escape(node.id)}` : tag,
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            iconOnly: !name,
+            disabled: node.hasAttribute("disabled"),
+          });
+        }
+        return found;
+      });
+      for (const item of inner) extra.push({ ...item, x: item.x + box.x, y: item.y + box.y });
+    } catch {
+      // A cross-origin frame has no DOM we can read.
+    }
+  }
+  return extra;
 }
 
 async function zoom(

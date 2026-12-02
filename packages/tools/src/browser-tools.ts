@@ -24,6 +24,26 @@ function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function isDisconnectResult(result: unknown): boolean {
+  if (!result || typeof result !== "object") return false;
+  const error = String((result as { error?: unknown }).error ?? "").toLowerCase();
+  if (!error) return false;
+  return (
+    error.includes("browser page not connected") ||
+    error.includes("target closed") ||
+    error.includes("has been closed") ||
+    error.includes("browser has been closed")
+  );
+}
+
+function terminalResult(result: unknown): { error: string; terminal: true; recovered: false } {
+  const error =
+    result && typeof result === "object"
+      ? String((result as { error?: unknown }).error ?? "browser page not connected")
+      : "browser page not connected";
+  return { error, terminal: true, recovered: false };
+}
+
 export { RECORDING_EVENT_CAP, RECORDING_LIMIT_MS, recordingAccepts } from "./recording.ts";
 
 export type BrowserRecordEvent = {
@@ -90,6 +110,8 @@ export class BrowserSession {
   private chrome = { x: 0, y: 0, known: false };
   private chromeAt = 0;
   private dpr = 1;
+  /** True when this process launched Chromium and may relaunch it after a crash. */
+  private localOwned = false;
   private recording: {
     events: BrowserRecordEvent[];
     stopListen: () => void;
@@ -142,7 +164,34 @@ export class BrowserSession {
     }
   }
 
+  /** Headless Chromium for local runs. A later crash relaunches this process. */
+  async launchLocal(): Promise<void> {
+    const previous = this.browser;
+    await this.resetHandles();
+    if (previous?.isConnected()) await previous.close().catch(() => {});
+    this.localOwned = true;
+    const browser = await chromium.launch({
+      headless: true,
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-popup-blocking"],
+    });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8_000);
+    page.setDefaultNavigationTimeout(20_000);
+    this.browser = browser;
+    this.page = page;
+    this.watchBrowser(page);
+    this.currentTabId = this.registerTab(page);
+  }
+
+  /** Drop the browser but remember that we own it, so the next action starts a new one. */
+  async sever(): Promise<void> {
+    const browser = this.browser;
+    await this.resetHandles();
+    if (browser?.isConnected()) await browser.close().catch(() => {});
+  }
+
   async disconnect(): Promise<void> {
+    this.localOwned = false;
     const browser = this.browser;
     await this.resetHandles();
     if (browser?.isConnected()) await browser.close().catch(() => {});
@@ -175,7 +224,7 @@ export class BrowserSession {
         this.currentTabId =
           next == null
             ? null
-            : [...this.tabs.entries()].find(([, value]) => value === next)?.[0] ?? null;
+            : ([...this.tabs.entries()].find(([, value]) => value === next)?.[0] ?? null);
       }
       if (this.currentTabId === id) this.currentTabId = null;
     });
@@ -282,16 +331,55 @@ export class BrowserSession {
   async computer(args: Record<string, unknown>): Promise<unknown> {
     const parsed = parseComputerRequest(args);
     if (!parsed.ok) return { error: parsed.error };
+    const first = await this.dispatchComputer(parsed.request);
+    if (!isDisconnectResult(first)) return first;
+    const recovered = await this.recoverPage();
+    if (!recovered) return terminalResult(first);
+    const second = await this.dispatchComputer(parsed.request);
+    if (isDisconnectResult(second)) return terminalResult(second);
+    return second;
+  }
+
+  private async dispatchComputer(request: ComputerRequest): Promise<unknown> {
     try {
-      const special = await this.sessionAction(parsed.request);
+      if (!this.isConnected()) {
+        const recovered = await this.recoverPage();
+        if (!recovered) throw new Error("browser page not connected");
+      }
+      const special = await this.sessionAction(request);
       if (special) return special;
-      const outcome = await runComputerAction(this.requirePage(), parsed.request, this.runtime, {
+      const outcome = await runComputerAction(this.requirePage(), request, this.runtime, {
         movePointer: (point) => this.aim(point.x, point.y),
       });
       this.runtime = outcome.runtime;
       return outcome.image ? { ...outcome.result, image: outcome.image } : outcome.result;
     } catch (err) {
       return { error: errMsg(err) };
+    }
+  }
+
+  /** Open a new page on a live browser, or relaunch Chromium when this session owns it. */
+  private async recoverPage(): Promise<boolean> {
+    if (this.browser?.isConnected()) {
+      try {
+        const next = await this.browser.newPage({ viewport: { width: 1280, height: 800 } });
+        next.setDefaultTimeout(8_000);
+        next.setDefaultNavigationTimeout(20_000);
+        this.watchPage(next);
+        this.page = next;
+        this.currentTabId = this.registerTab(next);
+        await next.bringToFront().catch(() => {});
+        return true;
+      } catch {
+        // The endpoint is gone. Fall through when we launched the process ourselves.
+      }
+    }
+    if (!this.localOwned) return false;
+    try {
+      await this.launchLocal();
+      return this.isConnected();
+    } catch {
+      return false;
     }
   }
 
@@ -358,18 +446,15 @@ export class BrowserSession {
       const title = await next.title().catch(() => "");
       const url = next.url();
       const verified = target ? this.urlMatchesTarget(url, target) : Boolean(this.tabs.get(tabId));
-      const shot = await runComputerAction(
-        next,
-        { action: "screenshot" },
-        this.runtime,
-        { movePointer: (point) => this.aim(point.x, point.y) },
-      );
+      const shot = await runComputerAction(next, { action: "screenshot" }, this.runtime, {
+        movePointer: (point) => this.aim(point.x, point.y),
+      });
       this.runtime = shot.runtime;
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "new_tab",
         detail: target ?? url,
         verified,
-        evidence: verified ? `Opened tab ${tabId} at ${url}` : `Tab opened but URL mismatch`,
+        evidence: verified ? `Opened tab ${tabId} at ${url}` : "Tab opened but URL mismatch",
       });
       return {
         ok: verified,
@@ -383,7 +468,9 @@ export class BrowserSession {
         ...(target ? { navigated: target } : {}),
         progress: this.runtime.memory,
         ...(shot.image ? { image: shot.image } : {}),
-        ...(shot.result && typeof shot.result === "object" ? { imageBytes: (shot.result as { imageBytes?: number }).imageBytes } : {}),
+        ...(shot.result && typeof shot.result === "object"
+          ? { imageBytes: (shot.result as { imageBytes?: number }).imageBytes }
+          : {}),
       };
     }
     if (request.action === "navigate") {
@@ -400,12 +487,9 @@ export class BrowserSession {
       const title = await page.title().catch(() => "");
       const url = page.url();
       const verified = this.urlMatchesTarget(url, target);
-      const shot = await runComputerAction(
-        page,
-        { action: "screenshot" },
-        this.runtime,
-        { movePointer: (point) => this.aim(point.x, point.y) },
-      );
+      const shot = await runComputerAction(page, { action: "screenshot" }, this.runtime, {
+        movePointer: (point) => this.aim(point.x, point.y),
+      });
       this.runtime = shot.runtime;
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "navigate",
@@ -430,19 +514,42 @@ export class BrowserSession {
           : {}),
       };
     }
+    if (request.action === "close_tab") {
+      const tabs = this.tabSnapshot();
+      const chosen = request.tabId
+        ? tabs.find((tab) => tab.id === request.tabId)
+        : tabs[request.tab ?? tabs.findIndex((tab) => tab.active)];
+      if (!chosen) return { ok: false, action: "close_tab", message: "That tab is not open." };
+      if (tabs.length < 2)
+        return { ok: false, action: "close_tab", message: "Refusing to close the last tab." };
+      const target = this.tabs.get(chosen.id);
+      if (!target || target.isClosed())
+        return { ok: false, action: "close_tab", message: "That tab is not open." };
+      await target.close();
+      return {
+        ok: true,
+        action: "close_tab",
+        tabId: chosen.id,
+        tabs: this.tabSnapshot(),
+      };
+    }
     if (request.action === "switch_tab") {
-      const pages = this.allPages();
-      const next = pages[request.tab ?? 0];
+      const tabs = this.tabSnapshot();
+      const chosen = request.tabId
+        ? tabs.find((tab) => tab.id === request.tabId)
+        : tabs[request.tab ?? 0];
+      if (!chosen) return { ok: false, action: "switch_tab", message: "That tab is not open." };
+      const next = this.tabs.get(chosen.id);
       if (!next || next.isClosed())
         return { ok: false, action: "switch_tab", message: "That tab is not open." };
       this.page = next;
-      this.currentTabId = this.registerTab(next);
+      this.currentTabId = chosen.id;
       await next.bringToFront().catch(() => {});
       this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
       return {
         ok: true,
         action: "switch_tab",
-        index: request.tab ?? 0,
+        index: chosen.index,
         tabId: this.currentTabId,
         url: next.url(),
         tabs: this.tabSnapshot(),
@@ -512,6 +619,11 @@ export class BrowserSession {
 
   async extract(selector?: string, _question?: string): Promise<unknown> {
     try {
+      if (!this.isConnected()) {
+        const recovered = await this.recoverPage();
+        if (!recovered)
+          return { error: "browser page not connected", terminal: true, recovered: false };
+      }
       const page = this.requirePage();
       let content: string;
       if (selector) {

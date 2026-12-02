@@ -29,18 +29,6 @@ describe("browser reconnect and fail-loud behavior", () => {
         await page.close();
         expect(session.isConnected()).toBe(false);
 
-        const first = await session.computer({
-          action: "navigate",
-          url: "https://example.com/",
-        });
-        expect(String((first as { error?: string }).error ?? "")).toMatch(
-          /browser page not connected/i,
-        );
-
-        const replacement = await browser.newPage();
-        await session.attachPageForTests(replacement);
-        expect(session.isConnected()).toBe(true);
-
         const server = createServer((_req, res) => {
           res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
           res.end("<html><head><title>Recovered</title></head><body><h1>ok</h1></body></html>");
