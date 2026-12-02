@@ -804,7 +804,7 @@ button.primary,
 
 @media (max-width: 1199px) {
   .chat-panel.has-computer-dock {
-    --computer-dock-w: 280px;
+    --computer-dock-w: 320px;
   }
   .agent-screen--docked {
     left: auto;
@@ -815,5 +815,462 @@ button.primary,
     height: auto;
     max-height: none;
     border-top: 0;
+  }
+}
+
+/* Rhythm, type, and states. Spacing stays on 4 / 8 / 12 / 16 / 24. */
+
+.rail-btn,
+.share-pill,
+.chat-pill,
+.composer,
+.composer-icon,
+.composer button.primary,
+.info-tabs button,
+.activity-summary,
+.agent-screen--docked .info-card,
+.agent-screen--docked .computer-card,
+.agent-screen--docked .agent-screen-actions button {
+  transition:
+    background-color var(--d-fast) var(--ease-out),
+    color var(--d-fast) var(--ease-out),
+    box-shadow var(--d-fast) var(--ease-out);
+}
+
+.rail-btn svg,
+.composer-icon svg,
+.composer button.primary svg,
+.message-actions svg,
+.activity-summary svg,
+.agent-screen--docked .info-card svg,
+.agent-screen--docked .computer-card svg,
+.agent-screen--docked .agent-screen-actions svg {
+  width: var(--size-icon);
+  height: var(--size-icon);
+  stroke-width: var(--icon-stroke);
+}
+
+.rail-btn:hover,
+.composer-icon:hover,
+.screen-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.rail-btn:focus-visible,
+.share-pill:focus-visible,
+.composer-icon:focus-visible,
+.composer button.primary:focus-visible,
+.info-tabs button:focus-visible,
+.activity-summary:focus-visible,
+.agent-screen--docked .agent-screen-actions button:focus-visible,
+.agent-screen--docked .computer-card-copy:focus-visible {
+  outline: var(--hairline-width) solid var(--border-strong);
+  outline-offset: 2px;
+}
+
+.sidebar {
+  padding: var(--space-3) var(--space-2) var(--space-4);
+  gap: var(--space-2);
+}
+
+.sidebar .roster,
+.sidebar-footer {
+  gap: var(--space-2);
+}
+
+.sidebar-footer {
+  gap: var(--space-4);
+}
+
+.chat-header {
+  position: relative;
+  z-index: 2;
+  height: 56px;
+  align-items: flex-start;
+  padding-top: var(--space-2);
+  background: var(--bg-app);
+}
+
+.chat-identity {
+  top: var(--space-2);
+  gap: var(--space-1);
+}
+
+.chat-pill,
+.share-pill {
+  height: var(--size-avatar);
+}
+
+.share-pill {
+  padding: 0 var(--space-3);
+  font-size: var(--type-body);
+  font-weight: var(--weight-medium);
+}
+
+.share-pill:hover {
+  background: var(--bg-chip-hover);
+}
+
+.chat-caption {
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+  line-height: var(--line-footnote);
+}
+
+.messages,
+.agent-screen--docked .agent-desktop,
+.sidebar .roster {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bubble-user) transparent;
+}
+
+.messages::-webkit-scrollbar,
+.agent-screen--docked .agent-desktop::-webkit-scrollbar,
+.sidebar .roster::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.messages::-webkit-scrollbar-thumb,
+.agent-screen--docked .agent-desktop::-webkit-scrollbar-thumb,
+.sidebar .roster::-webkit-scrollbar-thumb {
+  background: var(--bubble-user);
+  border-radius: var(--r-pill);
+}
+
+.messages {
+  padding: var(--space-4) 0 var(--space-2);
+}
+
+.message {
+  margin: 0 0 var(--space-4);
+}
+
+.message.assistant .message-bubble,
+.message.user .message-bubble {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-lg);
+}
+
+.message-content,
+.message.user .message-content {
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+  font-weight: var(--weight-normal);
+}
+
+.message-bubble .markdown-content p,
+.message-bubble .markdown-content ul,
+.message-bubble .markdown-content ol,
+.message-bubble .markdown-content pre,
+.message-bubble .markdown-content blockquote {
+  margin: var(--space-2) 0;
+}
+
+.message-bubble .markdown-content ul,
+.message-bubble .markdown-content ol {
+  padding-left: var(--space-5);
+}
+
+.message-bubble .markdown-content li + li {
+  margin-top: var(--space-1);
+}
+
+.message-bubble .markdown-content strong {
+  font-weight: var(--weight-strong);
+}
+
+.message-bubble .markdown-content :not(pre) > code,
+.message-bubble .markdown-content pre {
+  border: var(--hairline-width) solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-app);
+}
+
+.message-bubble .markdown-content pre {
+  padding: var(--space-3);
+  font-size: var(--type-footnote);
+  line-height: var(--line-callout);
+}
+
+.message-actions {
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.activity-row {
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 var(--space-4);
+  border: 0;
+  background: transparent;
+}
+
+.activity-summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-1);
+  border-radius: var(--r-md);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: var(--line-body);
+}
+
+.activity-summary:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.activity-body {
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.composer {
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 48px;
+  margin: 0 auto var(--space-4);
+  padding: var(--space-2);
+  padding-left: var(--space-3);
+  border-radius: var(--r-pill);
+}
+
+.composer:focus-within {
+  box-shadow: 0 0 0 var(--hairline-width) var(--border-strong);
+}
+
+.composer .app-textarea,
+.composer textarea,
+.composer .rt-TextAreaInput {
+  min-height: 24px;
+  padding: var(--space-1) var(--space-1);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+}
+
+.composer textarea::placeholder,
+.composer .rt-TextAreaInput::placeholder {
+  color: var(--text-tertiary);
+}
+
+.composer-icon,
+.composer .icon-button,
+.composer-footer button.primary,
+.composer button.primary {
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.agent-screen--docked {
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  gap: var(--space-2);
+}
+
+.agent-screen--docked .agent-screen-identity {
+  gap: var(--space-2);
+}
+
+.agent-screen--docked .agent-screen-identity .agent-avatar {
+  width: var(--size-avatar-lg);
+  height: var(--size-avatar-lg);
+}
+
+.agent-screen--docked .agent-screen-identity strong {
+  font-size: var(--type-callout);
+  font-weight: var(--weight-strong);
+  line-height: var(--line-callout);
+}
+
+.agent-screen--docked .agent-screen-identity span {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+  line-height: var(--line-footnote);
+}
+
+.agent-screen--docked .agent-desktop {
+  gap: var(--space-4);
+  padding-bottom: var(--space-2);
+}
+
+.agent-screen--docked .info-block h4,
+.agent-screen--docked .info-heading {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  line-height: var(--line-body);
+}
+
+.agent-screen--docked .info-heading {
+  margin: 0;
+}
+
+.agent-screen--docked .computer-card {
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.agent-screen--docked .info-tabs button {
+  padding: var(--space-1) var(--space-3);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.agent-screen--docked .info-tabs button:hover {
+  color: var(--text-primary);
+}
+
+.agent-screen--docked .info-card,
+.agent-screen--docked .computer-card {
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--r-lg);
+}
+
+.agent-screen--docked .info-card > span,
+.agent-screen--docked .computer-card-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-screen--docked .info-card strong,
+.agent-screen--docked .computer-card strong,
+.agent-screen--docked .computer-card-copy strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  line-height: var(--line-body);
+}
+
+.agent-screen--docked .info-card span span,
+.agent-screen--docked .computer-card-copy span {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+  line-height: var(--line-footnote);
+}
+
+.agent-screen--docked .info-card svg,
+.agent-screen--docked .computer-card svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.agent-screen--docked .info-card:hover,
+.agent-screen--docked .computer-card:hover {
+  background: var(--bg-elevated);
+}
+
+.agent-screen--docked .agent-desktop-stage {
+  width: 112px;
+  height: 64px;
+  border-radius: var(--r-md);
+}
+
+.agent-screen--docked .info-rows {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--bg-surface);
+}
+
+.agent-screen--docked .info-row {
+  min-height: 48px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: var(--line-body);
+}
+
+.agent-screen--docked .info-row + .info-row {
+  border-top: var(--hairline-width) solid var(--border-subtle);
+}
+
+.agent-screen--docked .info-row span:last-child {
+  color: var(--text-secondary);
+}
+
+.agent-screen--docked .agent-screen-actions {
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  padding-top: var(--space-3);
+  border-top: var(--hairline-width) solid var(--border-subtle);
+  background: var(--bg-app);
+}
+
+.agent-screen--docked {
+  overflow: hidden;
+}
+
+.agent-screen--docked .agent-desktop,
+.agent-screen--docked .info-rows,
+.agent-screen--docked .info-card,
+.agent-screen--docked .computer-card,
+.agent-screen--docked .info-block,
+.agent-screen--docked .info-block h4 {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-screen--docked .info-row span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-screen--docked .agent-screen-actions button {
+  height: var(--size-avatar);
+  min-height: var(--size-avatar);
+  min-width: 0;
+  padding: 0 var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.agent-screen--docked .agent-screen-expand {
+  display: none;
+}
+
+.agent-screen--docked .agent-screen-actions button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.agent-screen--docked .agent-screen-actions button.primary:hover,
+.agent-screen--docked .agent-screen-actions .rt-Button.primary:hover {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+@media (max-height: 700px) {
+  .agent-screen--docked .agent-screen-identity .agent-avatar {
+    width: 56px;
+    height: 56px;
+  }
+
+  .agent-screen--docked .agent-desktop {
+    gap: var(--space-3);
+  }
+}
+
+@media (min-width: 1600px) {
+  .chat-panel.has-computer-dock .messages,
+  .chat-panel.has-computer-dock .composer {
+    width: min(680px, calc(100% - var(--space-6)));
   }
 }

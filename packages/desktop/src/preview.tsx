@@ -53,7 +53,7 @@ const tools: ChatMessageData[] = [
   },
 ];
 
-const items: ChatMessageData[] = [
+const shortItems: ChatMessageData[] = [
   {
     id: "u1",
     role: "user",
@@ -68,6 +68,94 @@ const items: ChatMessageData[] = [
   },
 ];
 
+const longNote = [
+  "Rewrite the onboarding note so it sounds calm and specific.",
+  "Mention that the form accepts a name, an email, and a short message,",
+  "that the cookie banner has to go before the fields can be typed in,",
+  "and that the confirmation should quote the address back.",
+  "Keep the paragraphs short enough to scan.",
+].join(" ");
+
+const longItems: ChatMessageData[] = [
+  { id: "u1", role: "user", content: longNote },
+  ...tools,
+  {
+    id: "a1",
+    role: "assistant",
+    content: [
+      "Sent. The page now says thanks, and the cookie banner is gone.",
+      "",
+      "The handler that filled the form looks like this:",
+      "",
+      "```ts",
+      "export function submit(note: string) {",
+      "  const field = document.querySelector('#message');",
+      "  if (!field) return false;",
+      "  field.value = note;",
+      "  return true;",
+      "}",
+      "```",
+      "",
+      "- Dismissed the cookie banner",
+      "- Typed the note into the message field",
+      "- Confirmed the thanks state",
+      "",
+      "**Done.** The confirmation quotes ada@example.com back.",
+    ].join("\n"),
+  },
+  {
+    id: "u2",
+    role: "user",
+    content: "Also check the billing page and tell me whether the invoice button is the real one.",
+  },
+  {
+    id: "t7",
+    role: "tool",
+    toolName: "Computer",
+    content: JSON.stringify({ action: "click", query: "Billing" }, null, 2),
+  },
+  {
+    id: "t8",
+    role: "tool",
+    toolName: "Computer result",
+    content: JSON.stringify({ ok: true, verified: true }, null, 2),
+  },
+  {
+    id: "t9",
+    role: "tool",
+    toolName: "Computer",
+    content: JSON.stringify({ action: "click", query: "Pay invoice" }, null, 2),
+  },
+  {
+    id: "t10",
+    role: "tool",
+    toolName: "Computer result",
+    content: JSON.stringify({ ok: true, message: "Invoice page opened" }, null, 2),
+  },
+  {
+    id: "a2",
+    role: "assistant",
+    content:
+      "The real control is **Pay invoice**. The banner button is a different target, so I left it alone.",
+  },
+];
+
+const long = new URLSearchParams(window.location.search).has("long");
+const items = long ? longItems : shortItems;
+const agents: Array<[string, boolean]> = long
+  ? [
+      ["Ada", true],
+      ["Research", false],
+      ["Inbox", false],
+      ["Notes", false],
+      ["Ops", false],
+    ]
+  : [
+      ["Ada", true],
+      ["Research", false],
+      ["Inbox", false],
+    ];
+
 function Preview() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [presentation, setPresentation] = useState<"docked" | "expanded" | "fullscreen">("docked");
@@ -76,10 +164,18 @@ function Preview() {
       <div className="app-shell is-sidebar-collapsed" style={{ height: "100vh" }}>
         <aside className="sidebar">
           <button type="button" className="rail-btn" aria-label="Sidebar">
-            <PanelLeft size={18} aria-hidden="true" />
+            <PanelLeft size={16} aria-hidden="true" />
           </button>
           <div className="roster">
-            <BotRow name="Ada" {...{ role: "Assistant" }} selected onClick={() => {}} />
+            {agents.map(([name, selected]) => (
+              <BotRow
+                key={name}
+                name={name}
+                {...{ role: "Assistant" }}
+                selected={selected}
+                onClick={() => {}}
+              />
+            ))}
           </div>
           <div className="roster-head">
             <button type="button" className="rail-btn" aria-label="New bot">
@@ -118,7 +214,7 @@ function Preview() {
           </div>
           <form className="composer">
             <button type="button" className="composer-icon" aria-label="Attach">
-              <Plus size={18} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
             </button>
             <textarea rows={1} readOnly value="" placeholder="Message Ada" />
             <div className="composer-footer">
