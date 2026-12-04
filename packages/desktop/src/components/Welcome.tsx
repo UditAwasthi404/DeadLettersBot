@@ -23,7 +23,7 @@ export function Welcome({
       <div className="welcome-hero">
         <img src={heroImage} alt="" />
         <span className="welcome-hero-glow" aria-hidden="true" />
-        <AgentAvatar name={botName ?? "AgentOS"} size="xl" />
+        <AgentAvatar name={botName ?? "Kitty"} size="xl" />
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />

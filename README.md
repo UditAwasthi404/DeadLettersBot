@@ -1,6 +1,6 @@
-# AgentOS
+# Kitty
 
-AgentOS is a self-hostable, multi-bot agent runtime. It combines a TypeScript monorepo, a WebSocket turn gateway, provider adapters, a Docker-backed browser VM, scoped memory, approvals, peer messages, skills, and routines.
+Kitty is a self-hostable, multi-bot agent runtime. The desktop app is Kitty. Package names and API types still use AgentOS. It combines a TypeScript monorepo, a WebSocket turn gateway, provider adapters, a Docker-backed browser VM, scoped memory, approvals, peer messages, skills, and routines.
 
 > **Project status:** Phase 1–4 source implementations include the agent runtime, persistent memory and review workflows, approvals and secure handoff, multi-bot messaging and subagents, skills, scheduled and event-driven routines, Google/Microsoft/Salesforce connectors, MCP, signed webhooks, a typed SDK, and a Radix Themes desktop app. Compose self-hosting and a Kubernetes Helm chart are included. Remaining release gates are documented in [Project Status](docs/PROJECT_STATUS.md): Docker image/runtime acceptance, fresh-cluster Kubernetes acceptance, live provider credentials, measured performance and task evaluations, installer/signing acceptance, and credentialed package publication.
 

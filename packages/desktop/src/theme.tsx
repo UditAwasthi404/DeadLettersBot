@@ -38,7 +38,7 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeModeContext.Provider value={value}>
-      <Theme appearance="dark" accentColor="green" grayColor="mauve" radius="full">
+      <Theme appearance="dark" accentColor="iris" grayColor="mauve" radius="full">
         {children}
       </Theme>
     </ThemeModeContext.Provider>

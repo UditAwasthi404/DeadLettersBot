@@ -143,6 +143,30 @@ describe("AgentScreen contain fit", () => {
     }
   });
 
+  it("stage chrome is a picture only, with no Take over button", () => {
+    globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
+    render(
+      <AgentScreen
+        chrome="stage"
+        presentation="docked"
+        mode="view"
+        phase="live"
+        botName="Ada"
+        status="Browsing"
+        error=""
+        interactive={false}
+        canvasRef={() => {}}
+        onRetry={() => {}}
+        onClose={() => {}}
+        onSetMode={() => {}}
+        onReturnControl={() => {}}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /take over/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /take control/i })).toBeNull();
+    expect(document.querySelector(".agent-screen--stage .agent-desktop-stage")).toBeTruthy();
+  });
+
   it("switches the floating pill to You're in control / Hand back", async () => {
     globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({

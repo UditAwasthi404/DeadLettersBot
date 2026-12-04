@@ -111,12 +111,12 @@ function oauthResultPage(title: string, message: string): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>${safeTitle} · AgentOS</title>
+  <title>${safeTitle} · Kitty</title>
   <style>
     :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:light dark}
     *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#101318;color:#edf0f5}
     main{width:min(100%,440px);padding:32px;border:1px solid #303640;border-radius:18px;background:#191e25;box-shadow:0 24px 80px #0006}
-    .mark{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:${isSuccess ? "#123b2b" : "#402522"};color:${isSuccess ? "#63dfa2" : "#ff958a"};font-size:22px;font-weight:700}
+    .mark{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:${isSuccess ? "#2a2440" : "#402522"};color:${isSuccess ? "#c7bdf8" : "#ff958a"};font-size:22px;font-weight:700}
     h1{margin:22px 0 8px;font-size:22px;letter-spacing:-.4px}p{margin:0;color:#b7c0cc;line-height:1.6;overflow-wrap:anywhere}
     .hint{margin-top:24px;padding-top:18px;border-top:1px solid #303640;font-size:13px;color:#8994a3}
     @media(prefers-color-scheme:light){body{background:#f3f5f8;color:#18202b}main{background:#fff;border-color:#dfe4eb;box-shadow:0 24px 70px #24324a1c}p{color:#49576a}.hint{border-color:#e5e9ef;color:#68778a}}
@@ -125,7 +125,7 @@ function oauthResultPage(title: string, message: string): string {
 <body><main role="status" aria-live="polite">
   <div class="mark" aria-hidden="true">${isSuccess ? "✓" : "!"}</div>
   <h1>${safeTitle}</h1><p>${safeMessage}</p>
-  <p class="hint">${isSuccess ? "You can close this window and return to AgentOS." : "Return to AgentOS and try connecting again."}</p>
+  <p class="hint">${isSuccess ? "You can close this window and return to Kitty." : "Return to Kitty and try connecting again."}</p>
 </main></body></html>`;
 }
 
@@ -962,7 +962,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       return c.html(
         oauthResultPage(
           "Connection failed",
-          "OAuth state is invalid or expired. Return to AgentOS and try again.",
+          "OAuth state is invalid or expired. Return to Kitty and try again.",
         ),
         400,
       );
@@ -1013,7 +1013,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       return c.html(
         oauthResultPage(
           "Connected",
-          "Service connected. You can close this window and return to AgentOS.",
+          "Service connected. You can close this window and return to Kitty.",
         ),
       );
     } catch (err) {

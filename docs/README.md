@@ -1,4 +1,4 @@
-# AgentOS — Open-Source Grok Bot Clone
+# Kitty — Open-Source Grok Bot Clone
 ## Documentation Index
 
 This folder contains the complete engineering documentation for **AgentOS**, an open-source, self-hostable clone of xAI's Grok Bot. The documentation is based on reverse-engineering of the Grok Bot harness (public host 17e335e, desktop 0.52–0.57.1), public xAI disclosures, independent runtime measurements, and comparative analysis with similar agent platforms.

@@ -69,6 +69,7 @@ function createWindow(): void {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[desktop] window state unavailable", error);
   }
   windowRef = new BrowserWindow({
+    title: "Kitty",
     width: nativeWindowTokens.size.width,
     height: nativeWindowTokens.size.height,
     ...saved?.bounds,

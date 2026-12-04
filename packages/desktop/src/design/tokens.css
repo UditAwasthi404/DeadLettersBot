@@ -3,7 +3,7 @@
 @import "@fontsource-variable/jetbrains-mono/index.css";
 
 /*
-  Spotify-inspired AgentOS desktop tokens.
+  Kitty desktop tokens. Spotify-dark surfaces, lavender accent.
   Dark-only. Use these values — do not invent new palette stops in components.
 */
 
@@ -21,16 +21,17 @@
   --text-subdued: #b3b3b3;
   --text-muted: #a7a7a7;
 
-  --accent: #1ed760;
-  --accent-hover: #3be477;
-  --accent-press: #1db954;
+  --accent: #b4a7f5;
+  --accent-hover: #c7bdf8;
+  --accent-press: #9d8cf0;
+  --accent-subtle: rgba(180, 167, 245, 0.14);
   --danger: #f3727f;
   --warning: #ffa42b;
   --info: #4cb3ff;
 
   --border-subtle: #292929;
   --border-strong: #7c7c7c;
-  --focus-ring-color: #ffffff;
+  --focus-ring-color: #c7bdf8;
 
   --progress-track: #4d4d4d;
   --composer-bg: #242424;
@@ -47,7 +48,7 @@
   --text-primary: var(--text-base);
   --text-secondary: var(--text-subdued);
   --text-tertiary: var(--text-muted);
-  --accent-contrast: #000000;
+  --accent-contrast: #14111f;
   --accent-lip: var(--accent-press);
   --ink: var(--text-base);
   --success: var(--accent);
@@ -55,7 +56,7 @@
   --bubble-assistant: transparent;
   --status-dot: var(--accent);
   --screen-letterbox: #000000;
-  --on-accent: #000000;
+  --on-accent: #14111f;
   --hairline: var(--border-subtle);
   --hairline-strong: var(--border-strong);
   --bg: var(--bg-base);

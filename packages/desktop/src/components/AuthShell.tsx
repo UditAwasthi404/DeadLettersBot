@@ -13,9 +13,9 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       <div className="auth-stage">
         <div className="auth-hero">
           <div className="auth-mark" aria-hidden="true">
-            A
+            K
           </div>
-          <h1>AgentOS</h1>
+          <h1>Kitty</h1>
           <p className="auth-promise">
             A quieter place to run agents — conversations, tools, and approvals in one calm
             workspace.

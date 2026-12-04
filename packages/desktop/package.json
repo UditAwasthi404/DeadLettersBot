@@ -53,7 +53,7 @@
   },
   "build": {
     "appId": "dev.agentos.desktop",
-    "productName": "AgentOS",
+    "productName": "Kitty",
     "directories": {
       "output": "release"
     },

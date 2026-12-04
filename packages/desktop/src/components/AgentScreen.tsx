@@ -77,6 +77,8 @@ type AgentScreenProps = {
   onFocusApp?: (app: DesktopApp) => void;
   onPresentationChange?: (next: ScreenPresentation) => void;
   onToggleStrip?: () => void;
+  /** stage: 16:9 picture only. The parent owns the header, tabs, and Take over. */
+  chrome?: "full" | "stage";
 };
 
 function mapFrameToFit(pointer: AgentPointer, fit: FitRect, frameW: number, frameH: number) {
@@ -115,6 +117,7 @@ export function AgentScreen({
   onFocusApp,
   onPresentationChange,
   onToggleStrip,
+  chrome = "full",
 }: AgentScreenProps) {
   const controlling = interactive && phase === "live";
   const watching = !interactive && phase === "live";
@@ -245,6 +248,43 @@ export function AgentScreen({
         height: Math.max(0, fit.height),
       }
     : undefined;
+
+  if (chrome === "stage") {
+    return (
+      <section
+        className={`agent-screen agent-screen--stage no-drag${phase !== "live" ? " is-idle" : ""}`}
+        aria-label={`${botName}'s computer`}
+      >
+        <div
+          ref={stageRef}
+          className="agent-desktop-stage"
+          data-testid="agent-desktop-stage"
+        >
+          <canvas
+            ref={setCanvasNode}
+            width={DEFAULT_FRAME_WIDTH}
+            height={DEFAULT_FRAME_HEIGHT}
+            className="agent-screen-canvas"
+            aria-label="Remote agent VM screen"
+            tabIndex={-1}
+            data-testid="agent-screen-canvas"
+          />
+          <div className="agent-desktop-backdrop" aria-hidden="true">
+            <img src={deskImage} alt="" />
+          </div>
+          {phase !== "live" && (
+            <div className="agent-screen-overlay">
+              {phase === "connecting" ? (
+                <Spinner label={t("connecting")} />
+              ) : (
+                <span>{error || t("displayUnavailable")}</span>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

@@ -80,12 +80,12 @@ export function DuoSidebar({
       <div className="duo-sb-top">
         <div className="duo-sb-brand">
           <span className="duo-sb-mark" aria-hidden="true">
-            A
+            K
           </span>
           {!collapsed && (
             <div className="duo-sb-brand-copy">
-              <strong>Your Library</strong>
-              <span>Agents & chats</span>
+              <strong>Kitty</strong>
+              <span>Library</span>
             </div>
           )}
         </div>
@@ -172,8 +172,8 @@ export function DuoSidebar({
                   event.currentTarget.blur();
                 }
               }}
-              placeholder="Search in Your Library"
-              aria-label="Search in Your Library"
+              placeholder="Search agents"
+              aria-label="Search agents"
             />
           </label>
         )}

@@ -1,4 +1,4 @@
-# AgentOS LinkedIn demo script (~90–120s)
+# Kitty LinkedIn demo script (~90–120s)
 
 Record the **Electron window only** in OBS (Window Capture), 16:9, dark theme.
 
@@ -18,7 +18,7 @@ Record the **Electron window only** in OBS (Window Capture), 16:9, dark theme.
 
 | Beat | Time | Open / click | Show | Say (short) |
 |------|------|--------------|------|-------------|
-| 0 | 0:00 | Electron focused | Full app shell | “I’m building AgentOS — a self-hostable desktop runtime for AI agents.” |
+| 0 | 0:00 | Electron focused | Full app shell | “I’m building Kitty — a self-hostable desktop runtime for AI agents.” |
 | 1 | 0:08 | Sidebar brand + bot roster | Switch between 2 bots if you have them | “Multiple bots in one workspace, each with its own thread.” |
 | 2 | 0:15 | **Chat** welcome | Hero + suggestions | “Chat is the home surface — quiet, approval-aware, on your machine.” |
 | 3 | 0:22 | Send a short prompt | Streaming reply | “Agents don’t just chat — they use tools on a real VM.” |
@@ -64,7 +64,7 @@ Skip Connectors / Webhooks / Subagents / Model / Local unless they already look 
 
 ## Caption / LinkedIn text (optional)
 
-Building AgentOS — a self-hostable desktop agent runtime.
+Building Kitty — a self-hostable desktop agent runtime.
 
 Multi-bot chat, live VM screen control, skills & routines, memory review, approval gates, connectors, and webhooks — running locally with Docker.
 

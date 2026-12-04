@@ -23,8 +23,8 @@ import {
   LoaderCircle,
   MessageSquare,
   Mic,
-  Monitor,
   MoreHorizontal,
+  PanelRight,
   Plug,
   Plus,
   Settings2,
@@ -63,18 +63,17 @@ import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
-import { PlayerBar } from "./components/PlayerBar.tsx";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
-import "./design/spotify.css";
 import "./shell.css";
 import "./components.css";
 import "./grok.css";
 import "./duo.css";
 import "./sidebar.css";
+import "./design/spotify.css";
 
 function agentAccent(name: string): string {
   let hash = 2166136261;
@@ -82,7 +81,7 @@ function agentAccent(name: string): string {
     hash ^= name.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  return `hsl(${hash % 360} 62% 42%)`;
+  return `hsl(${252 + (Math.abs(hash) % 16)} 46% 78%)`;
 }
 
 const ClerkBoundary = React.lazy(() =>
@@ -399,7 +398,7 @@ function screenErrorMessage(raw: string): string {
   if (!message) return "The remote display is unavailable right now.";
   const lower = message.toLowerCase();
   if (lower.includes("econnrefused") || lower.includes("fetch failed"))
-    return "Can't reach the gateway. Make sure the local AgentOS stack is running.";
+    return "Can't reach the gateway. Make sure the local Kitty stack is running.";
   if (lower.includes("timed out") || lower.includes("timeout"))
     return "Timed out while waiting for the agent screen. The VM may still be starting.";
   if (lower.includes("unauthorized") || lower.includes("401"))
@@ -574,7 +573,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [rightWidth, setRightWidth] = useState(() => {
     try {
       const raw = Number(localStorage.getItem("agentos:right-w"));
-      return Number.isFinite(raw) && raw >= 280 && raw <= 420 ? raw : 340;
+      return Number.isFinite(raw) && raw >= 320 && raw <= 340 ? raw : 332;
     } catch {
       return 340;
     }
@@ -2498,7 +2497,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (
       !(await requestConfirmation(
         `Disconnect ${service}?`,
-        "AgentOS will remove the saved connection and ask the provider to revoke access.",
+        "Kitty will remove the saved connection and ask the provider to revoke access.",
         "Disconnect",
         true,
       ))
@@ -2876,11 +2875,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     ? "Model & privacy"
                     : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
-  const headerSubtitle = selectedBot
-    ? workspace === "chat" && activeRun
-      ? agentActivity || "Working"
-      : selectedBot.role
-    : "Workspace";
 
   const navItems = [
     {
@@ -3063,7 +3057,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         if (next <= 72) setSidebarCollapsed(true);
         else setSidebarCollapsed(false);
       } else {
-        setRightWidth(Math.min(420, Math.max(280, start - delta)));
+        setRightWidth(Math.min(340, Math.max(320, start - delta)));
       }
     };
     const onUp = () => {
@@ -3380,47 +3374,22 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           />
           <header className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
             <div className="chat-identity">
-              <div className="chat-pill">
-                {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
-                {mainScrolled ? <strong>{headerTitle}</strong> : null}
-              </div>
-              {!mainScrolled && workspace === "chat" ? (
-                <h1 className="sp-hero">{headerTitle}</h1>
-              ) : (
-                <p className="chat-caption">{headerSubtitle}</p>
-              )}
+              {workspace === "chat" ? (
+                <div className="chat-pill">
+                  {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
+                  <strong>{headerTitle}</strong>
+                </div>
+              ) : null}
             </div>
             <div className="header-actions">
-              {workspace === "chat" && !mainScrolled && (
-                <button
-                  type="button"
-                  className="sp-play"
-                  aria-label="Run"
-                  title="Focus the composer"
-                  onClick={() => composerRef.current?.focus()}
-                >
-                  <ArrowUp size={22} aria-hidden="true" />
-                </button>
-              )}
-              {workspace === "chat" && (
-                <button
-                  type="button"
-                  className="share-pill"
-                  onClick={() => {
-                    const text = items
-                      .filter((item) => item.role !== "tool")
-                      .map((item) => item.content)
-                      .join("\n\n")
-                      .slice(0, 8000);
-                    void navigator.clipboard.writeText(text).then(
-                      () => setNotice("Conversation copied"),
-                      () => setError("Couldn't copy the conversation"),
-                    );
-                  }}
-                >
-                  Share
-                </button>
-              )}
+              <AppButton
+                type="button"
+                aria-label={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
+                title={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
+                onClick={() => setRightCollapsed((value) => !value)}
+              >
+                <PanelRight size={16} aria-hidden="true" />
+              </AppButton>
               {showJumpToLatest && workspace === "chat" && (
                 <AppButton
                   type="button"
@@ -3449,25 +3418,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   Stop
                 </AppButton>
               )}
-              <AppButton
-                type="button"
-                className="screen-toggle no-drag"
-                aria-label={
-                  screenMode === "view" || screenMode === "control" ? "Hide screen" : "Show screen"
-                }
-                title={!botId ? "Select a bot first" : "Open the agent VM screen"}
-                onClick={() => {
-                  if (!botId) {
-                    setError("Select a bot before opening the agent screen.");
-                    return;
-                  }
-                  setError("");
-                  setScreenMode((mode) => (mode === "view" || mode === "control" ? null : "view"));
-                }}
-                disabled={screenMode === "handoff"}
-              >
-                <Monitor className="glyph" aria-hidden="true" />
-              </AppButton>
             </div>
           </header>
           <Dialog.Root open={botDraftOpen} onOpenChange={setBotDraftOpen}>
@@ -3592,7 +3542,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     {approvalRules.map((rule, index) => (
                       <div className="approval-rule-row" key={`${rule.actionPattern}-${index}`}>
                         <code>{rule.actionPattern}</code>
-                        <Badge color={rule.mode === "require" ? "amber" : "green"} variant="soft">
+                        <Badge color={rule.mode === "require" ? "amber" : "iris"} variant="soft">
                           {rule.mode === "require" ? "Ask every time" : "Always allow"}
                         </Badge>
                         <AppButton
@@ -3846,7 +3796,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={retainData}
                     onChange={(event) => void saveRetainData(event.target.checked)}
                   />
-                  Allow AgentOS to retain conversation data for product improvement
+                  Allow Kitty to retain conversation data for product improvement
                 </label>
                 <p>
                   Turning this off does not delete existing data. Open Memory → Export, then delete
@@ -3979,7 +3929,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {newWebhookSecret && (
                 <output className="routine-webhook-setup">
                   <strong>Save this signing secret now</strong>
-                  <p>AgentOS stores only an encrypted copy and will not show it again.</p>
+                  <p>Kitty stores only an encrypted copy and will not show it again.</p>
                   <code>{newWebhookSecret}</code>
                   <AppButton type="button" onClick={() => setNewWebhookSecret("")}>
                     Done
@@ -4296,7 +4246,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {routineWebhookSetup && (
                 <output className="routine-webhook-setup">
                   <strong>Save this webhook secret now</strong>
-                  <p>AgentOS stores only its hash, so it cannot be shown again.</p>
+                  <p>Kitty stores only its hash, so it cannot be shown again.</p>
                   <code>POST {routineWebhookSetup.url}</code>
                   <code>X-Routine-Secret: {routineWebhookSetup.secret}</code>
                   <AppButton type="button" onClick={() => setRoutineWebhookSetup(null)}>
@@ -5666,7 +5616,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </Dialog.Root>
         </ErrorBoundary>
       </main>
-      <aside className="sp-right" aria-label="Now playing">
+      <aside className="sp-right" aria-label="Agent">
         <div
           className="sp-resize sp-resize--right"
           role="separator"
@@ -5708,6 +5658,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             <div className="sp-overline">Computer</div>
             {!computerInMain && screenMode && screenBotId ? (
               <AgentScreen
+                chrome="stage"
                 presentation="docked"
                 mode={screenMode}
                 phase={screenPhase}
@@ -5717,63 +5668,46 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 error={screenError}
                 reason={handoff?.reason}
                 interactive={false}
-                activeApp={desktopApp}
-                planSteps={livePlan}
-                stepProgress={stepProgress}
-                timeline={rightTab === "activity" ? actionTimeline : []}
-                agentPointer={agentPointer}
-                stripCollapsed
                 canvasRef={setScreenCanvas}
                 paused={pausedRun}
                 onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
                 onClose={() => setScreenMode(null)}
-                onPresentationChange={setScreenPresentation}
-                onToggleStrip={() => setStripCollapsed((value) => !value)}
-                onFocusApp={setDesktopApp}
-                onSetMode={(mode) => {
-                  setScreenMode(mode);
-                  if (mode === "control") setScreenPresentation("fullscreen");
-                }}
+                onSetMode={() => {}}
                 onReturnControl={() => void returnControl()}
-                onTogglePause={() => {
-                  if (!activeRun || !screenBotId) return;
-                  const next = !pausedRun;
-                  setPausedRun(next);
-                  void window.agentOS.send({
-                    type: next ? "pause" : "resume",
-                    agentId: screenBotId,
-                    runId: activeRun,
-                  });
-                }}
-                canStop={Boolean(activeRun)}
-                onStop={() => {
-                  if (!activeRun || !screenBotId) return;
-                  void window.agentOS.send({
-                    type: "interrupt",
-                    agentId: screenBotId,
-                    runId: activeRun,
-                  });
-                }}
               />
-            ) : (
-              <p className="sp-player-sub">
-                {computerInMain
-                  ? "Live view is in the main panel."
-                  : "Open the computer to watch the agent work."}
-              </p>
-            )}
-            <AppButton
-              type="button"
-              className="primary"
-              disabled={!botId}
-              onClick={() => {
-                if (!botId) return;
-                setScreenMode("control");
-                setScreenPresentation("fullscreen");
-              }}
-            >
-              Take over
-            </AppButton>
+            ) : !computerInMain ? (
+              <div className="sp-stage" aria-hidden="true" />
+            ) : null}
+            {activeRun && progressPct > 0 ? (
+              <div
+                className="sp-progress"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(progressPct)}
+              >
+                <span style={{ width: `${Math.min(100, progressPct)}%` }} />
+              </div>
+            ) : null}
+            <p className="sp-player-sub">
+              {computerInMain
+                ? "Live view is in the main panel."
+                : agentActivity || "The computer stays here until you take over."}
+            </p>
+            {!computerInMain ? (
+              <AppButton
+                type="button"
+                className="primary"
+                disabled={!botId}
+                onClick={() => {
+                  if (!botId) return;
+                  setScreenMode("control");
+                  setScreenPresentation("fullscreen");
+                }}
+              >
+                Take over
+              </AppButton>
+            ) : null}
           </div>
           {rightTab === "library" && (
             <div className="sp-scroll">
@@ -5783,39 +5717,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           )}
         </div>
       </aside>
-      <PlayerBar
-        botName={selectedBot?.name ?? "Agent"}
-        taskTitle={agentActivity || headerSubtitle || "Ready"}
-        running={Boolean(activeRun)}
-        paused={pausedRun}
-        progress={progressPct}
-        modelLabel={modelLabelFor(selectedBot)}
-        onPauseToggle={() => {
-          if (!activeRun || !botId) return;
-          const next = !pausedRun;
-          setPausedRun(next);
-          void window.agentOS.send({
-            type: next ? "pause" : "resume",
-            agentId: botId,
-            runId: activeRun,
-          });
-        }}
-        onStop={() => {
-          if (!activeRun || !botId) return;
-          void window.agentOS.send({
-            type: "interrupt",
-            agentId: botId,
-            runId: activeRun,
-          });
-        }}
-        onTakeOver={() => {
-          if (!botId) return;
-          setScreenMode("control");
-          setScreenPresentation("fullscreen");
-          setRightCollapsed(false);
-        }}
-        onSettings={() => showWorkspace("model")}
-      />
       </div>
     </div>
   );
@@ -5976,7 +5877,7 @@ const isGallery =
 createRoot(rootElement).render(
   <React.StrictMode>
     <ThemeController>
-      <ErrorBoundary fallbackTitle="AgentOS hit a display error">
+      <ErrorBoundary fallbackTitle="Kitty hit a display error">
         {isGallery ? (
           <GalleryRoot />
         ) : typeof window.agentOS?.onFrame === "function" ? (
