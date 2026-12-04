@@ -5,7 +5,14 @@ import { existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Download, type Page, chromium } from "playwright";
-import { actOnRef, captureJpeg, snapshotPage } from "./a11y-browser.ts";
+import {
+  actFormOnRef,
+  actOnRef,
+  captureJpeg,
+  formControlsReady,
+  snapshotPage,
+  type FormAction,
+} from "./a11y-browser.ts";
 import {
   type AxSnapshot,
   chooseModality,
@@ -483,14 +490,34 @@ export class BrowserSession {
     return tree;
   }
 
-  private async waitForAxContent(page: Page, budgetMs = 6_000): Promise<AxSnapshot> {
+  private async waitForAxContent(page: Page, budgetMs = 8_000): Promise<AxSnapshot> {
     const deadline = Date.now() + budgetMs;
     let tree = await snapshotPage(page);
     while (Date.now() < deadline) {
       const hasInteractive = tree.refs.length > 0;
       const empty = tree.poor && /empty/i.test(tree.poorReason ?? "");
-      if (hasInteractive && !empty) return tree;
       if (hasInteractive && looksLikeConsentWall(tree)) return tree;
+      const ready = await formControlsReady(page);
+      const formRoles = new Set([
+        "textbox",
+        "searchbox",
+        "checkbox",
+        "radio",
+        "combobox",
+        "listbox",
+        "option",
+        "slider",
+        "spinbutton",
+      ]);
+      const formRefs = tree.refs.filter((ref) => formRoles.has(ref.role));
+      const disabledForms = formRefs.filter((ref) => ref.states.includes("disabled"));
+      // Google Forms paints every control aria-disabled while hydrating — wait it out.
+      if (ready === false || (formRefs.length > 0 && disabledForms.length > 0 && ready !== true)) {
+        await page.waitForTimeout(200).catch(() => {});
+        tree = await snapshotPage(page);
+        continue;
+      }
+      if (hasInteractive && !empty) return tree;
       await page.waitForTimeout(200).catch(() => {});
       tree = await snapshotPage(page);
     }
@@ -836,9 +863,19 @@ export class BrowserSession {
   private async bindTreeRef(request: ComputerRequest): Promise<ComputerRequest> {
     if (this.perception !== "tree" || request.ref || !request.query) return request;
     if (
-      !["click", "double_click", "right_click", "type", "select", "focus", "scroll"].includes(
-        request.action,
-      )
+      ![
+        "click",
+        "double_click",
+        "right_click",
+        "type",
+        "select",
+        "select_option",
+        "set_checked",
+        "set_date",
+        "set_time",
+        "focus",
+        "scroll",
+      ].includes(request.action)
     ) {
       return request;
     }
@@ -888,7 +925,13 @@ export class BrowserSession {
         modality: "text",
       };
     }
-    if (request.action === "type" || request.action === "select") {
+    if (
+      request.action === "type" ||
+      request.action === "select" ||
+      request.action === "select_option" ||
+      request.action === "set_date" ||
+      request.action === "set_time"
+    ) {
       const wall = credentialWall(
         this.requirePage().url(),
         [],
@@ -906,6 +949,12 @@ export class BrowserSession {
       }
     }
     const kind = request.action;
+    const formActions = new Set<FormAction>([
+      "select_option",
+      "set_checked",
+      "set_date",
+      "set_time",
+    ]);
     if (
       kind !== "click" &&
       kind !== "double_click" &&
@@ -913,12 +962,38 @@ export class BrowserSession {
       kind !== "type" &&
       kind !== "select" &&
       kind !== "focus" &&
-      kind !== "scroll"
+      kind !== "scroll" &&
+      !formActions.has(kind as FormAction)
     ) {
       return { ok: false, action: kind, error: "that action has no accessibility ref" };
     }
+    let formDetail = "";
     try {
-      await actOnRef(this.requirePage(), target, kind, request.text ?? "");
+      // Never refuse solely because the tree said disabled — try once, then verify.
+      if (formActions.has(kind as FormAction)) {
+        const result = await actFormOnRef(this.requirePage(), target, kind as FormAction, request.text ?? "", {
+          ...(request.checked !== undefined ? { checked: request.checked } : {}),
+          ...(request.values ? { values: request.values } : {}),
+        });
+        formDetail = result.detail;
+        if (!result.ok) {
+          this.axMisses += 1;
+          return {
+            ok: false,
+            action: kind,
+            error: result.detail,
+            modality: "text",
+            modalityReason: "form action failed",
+          };
+        }
+      } else {
+        await actOnRef(
+          this.requirePage(),
+          target,
+          kind as "click" | "double_click" | "right_click" | "type" | "select" | "focus" | "scroll",
+          request.text ?? "",
+        );
+      }
       await this.requirePage()
         .waitForTimeout(200)
         .catch(() => {});
@@ -969,10 +1044,11 @@ export class BrowserSession {
       changed: diff !== "no change",
       diff,
       modality: "text",
-      modalityReason: `acted on ${target.ref}`,
+      modalityReason: formDetail || `acted on ${target.ref}`,
       snapshotId: after.snapshotId,
       observationBytes: diff.length,
       observationTokens: Math.ceil(diff.length / 4),
+      ...(formDetail ? { detail: formDetail } : {}),
       ...(request.expect
         ? {
             expectation: expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`,

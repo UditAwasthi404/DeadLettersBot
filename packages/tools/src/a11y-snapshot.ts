@@ -29,6 +29,8 @@ const INTERACTIVE = new Set([
   "disclosure",
   "scrollarea",
   "cell",
+  "date",
+  "time",
 ]);
 
 const TEXT = new Set(["statictext", "heading", "label", "paragraph", "listitem", "cell"]);

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>AgentOS Form-Fill Fixture</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 640px;
+        margin: 24px auto;
+        color: #202124;
+      }
+      .item {
+        margin: 20px 0;
+      }
+      .item h3 {
+        font-size: 16px;
+        margin: 0 0 8px;
+      }
+      .wrap[aria-disabled="true"] input,
+      .wrap[aria-disabled="true"] textarea {
+        opacity: 0.6;
+      }
+      [role="radio"],
+      [role="checkbox"] {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 6px 0;
+        cursor: pointer;
+      }
+      [role="radio"]::before,
+      [role="checkbox"]::before {
+        content: "";
+        width: 16px;
+        height: 16px;
+        border: 2px solid #5f6368;
+        display: inline-block;
+        border-radius: 50%;
+      }
+      [role="checkbox"]::before {
+        border-radius: 2px;
+      }
+      [role="radio"][aria-checked="true"]::before,
+      [role="checkbox"][aria-checked="true"]::before {
+        background: #1a73e8;
+        border-color: #1a73e8;
+      }
+      [role="listbox"] {
+        border: 1px solid #dadce0;
+        border-radius: 4px;
+        padding: 10px 12px;
+        width: 200px;
+        cursor: pointer;
+        position: relative;
+      }
+      [role="listbox"][aria-expanded="true"] .options {
+        display: block;
+      }
+      .options {
+        display: none;
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        background: #fff;
+        border: 1px solid #dadce0;
+        z-index: 2;
+      }
+      [role="option"] {
+        padding: 8px 12px;
+      }
+      [role="option"][aria-selected="true"] {
+        background: #e8f0fe;
+      }
+      .scale {
+        display: flex;
+        gap: 16px;
+      }
+      .hidden-native {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      #done {
+        display: none;
+        margin-top: 24px;
+        font-size: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>AgentOS Form-Fill Fixture</h1>
+    <form id="form" aria-busy="true">
+      <div class="item">
+        <h3>Full name</h3>
+        <div class="wrap" aria-disabled="true">
+          <input
+            id="full-name"
+            type="text"
+            name="full-name"
+            aria-label="Full name"
+            disabled
+            aria-disabled="true"
+          />
+          <!-- Hidden native twin that stays disabled forever (like Google Forms sentinels). -->
+          <input
+            class="hidden-native"
+            type="text"
+            name="full-name-sentinel"
+            disabled
+            aria-hidden="true"
+            tabindex="-1"
+            style="display: none"
+          />
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Favourite programming language</h3>
+        <div class="wrap" aria-disabled="true" role="radiogroup" aria-label="Favourite programming language">
+          <div role="radio" aria-label="Python" aria-checked="false" aria-disabled="true" tabindex="-1"></div>
+          <span>Python</span><br />
+          <div role="radio" aria-label="TypeScript" aria-checked="false" aria-disabled="true" tabindex="-1"></div>
+          <span>TypeScript</span><br />
+          <div role="radio" aria-label="Rust" aria-checked="false" aria-disabled="true" tabindex="-1"></div>
+          <span>Rust</span>
+          <input class="hidden-native" type="radio" name="lang" value="Python" disabled style="display: none" />
+          <input class="hidden-native" type="radio" name="lang" value="TypeScript" disabled style="display: none" />
+          <input class="hidden-native" type="radio" name="lang" value="Rust" disabled style="display: none" />
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Which tools do you use?</h3>
+        <div class="wrap" aria-disabled="true" id="tools">
+          <div role="checkbox" aria-label="Cursor" aria-checked="false" aria-disabled="true"></div>
+          <span>Cursor</span><br />
+          <div role="checkbox" aria-label="Git" aria-checked="false" aria-disabled="true"></div>
+          <span>Git</span><br />
+          <div role="checkbox" aria-label="Docker" aria-checked="false" aria-disabled="true"></div>
+          <span>Docker</span><br />
+          <div role="checkbox" aria-label="Figma" aria-checked="false" aria-disabled="true"></div>
+          <span>Figma</span>
+          <input class="hidden-native" type="checkbox" name="tools" value="Cursor" disabled style="display: none" />
+          <input class="hidden-native" type="checkbox" name="tools" value="Git" disabled style="display: none" />
+          <input class="hidden-native" type="checkbox" name="tools" value="Docker" disabled style="display: none" />
+          <input class="hidden-native" type="checkbox" name="tools" value="Figma" disabled style="display: none" />
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Experience level</h3>
+        <div class="wrap" aria-disabled="true">
+          <div role="listbox" aria-label="Experience level" aria-expanded="false" aria-disabled="true" tabindex="0">
+            <div class="selected" id="level-label">Choose</div>
+            <div class="options" role="presentation">
+              <div role="option" aria-selected="true">Choose</div>
+              <div role="option" aria-selected="false">Beginner</div>
+              <div role="option" aria-selected="false">Intermediate</div>
+              <div role="option" aria-selected="false">Advanced</div>
+            </div>
+          </div>
+          <select id="level-native" class="hidden-native" disabled style="display: none" aria-hidden="true">
+            <option>Choose</option>
+            <option>Beginner</option>
+            <option>Intermediate</option>
+            <option>Advanced</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Rating</h3>
+        <div class="wrap scale" aria-disabled="true" role="radiogroup" aria-label="Rating">
+          <div role="radio" aria-label="1" aria-checked="false" aria-disabled="true"></div>
+          <div role="radio" aria-label="2" aria-checked="false" aria-disabled="true"></div>
+          <div role="radio" aria-label="3" aria-checked="false" aria-disabled="true"></div>
+          <div role="radio" aria-label="4" aria-checked="false" aria-disabled="true"></div>
+          <div role="radio" aria-label="5" aria-checked="false" aria-disabled="true"></div>
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Preferred demo date</h3>
+        <div class="wrap" aria-disabled="true">
+          <input
+            id="demo-date"
+            type="date"
+            name="demo-date"
+            aria-label="Preferred demo date"
+            disabled
+            aria-disabled="true"
+          />
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Preferred demo time</h3>
+        <div class="wrap" aria-disabled="true" role="group" aria-label="Preferred demo time">
+          <input id="hour" role="combobox" aria-label="Hour" type="text" disabled aria-disabled="true" />
+          :
+          <input id="minute" role="combobox" aria-label="Minute" type="text" disabled aria-disabled="true" />
+          <div role="listbox" aria-label="AM/PM" aria-expanded="false" aria-disabled="true" id="ampm" tabindex="0">
+            <div class="selected" id="ampm-label">AM</div>
+            <div class="options">
+              <div role="option" aria-selected="true">AM</div>
+              <div role="option" aria-selected="false">PM</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item">
+        <h3>Tell us about your project</h3>
+        <div class="wrap" aria-disabled="true">
+          <textarea id="project" aria-label="Your answer" disabled aria-disabled="true"></textarea>
+        </div>
+      </div>
+
+      <button type="button" id="submit" disabled aria-disabled="true">Submit</button>
+    </form>
+    <p id="done">Your response has been recorded.</p>
+
+    <script>
+      const HYDRATE_MS = 700;
+
+      function setDisabled(root, on) {
+        root.querySelectorAll("input, textarea, select, button, [role]").forEach((el) => {
+          if (el.classList?.contains("hidden-native")) {
+            el.disabled = true;
+            return;
+          }
+          if ("disabled" in el) el.disabled = on;
+          if (on) el.setAttribute("aria-disabled", "true");
+          else el.removeAttribute("aria-disabled");
+        });
+        root.querySelectorAll(".wrap").forEach((el) => {
+          if (on) el.setAttribute("aria-disabled", "true");
+          else el.removeAttribute("aria-disabled");
+        });
+      }
+
+      const form = document.getElementById("form");
+      setDisabled(form, true);
+
+      setTimeout(() => {
+        setDisabled(form, false);
+        form.setAttribute("aria-busy", "false");
+        form.removeAttribute("aria-busy");
+
+        form.querySelectorAll('[role="radio"]').forEach((el) => {
+          el.addEventListener("click", () => {
+            const group = el.closest('[role="radiogroup"]') || el.parentElement;
+            group.querySelectorAll('[role="radio"]').forEach((other) => {
+              other.setAttribute("aria-checked", other === el ? "true" : "false");
+            });
+            const label = el.getAttribute("aria-label");
+            const hidden = form.querySelector(
+              'input.hidden-native[type="radio"][value="' + CSS.escape(label) + '"]',
+            );
+            if (hidden) {
+              hidden.disabled = false;
+              hidden.checked = true;
+            }
+          });
+        });
+
+        form.querySelectorAll('[role="checkbox"]').forEach((el) => {
+          el.addEventListener("click", () => {
+            const next = el.getAttribute("aria-checked") !== "true";
+            el.setAttribute("aria-checked", next ? "true" : "false");
+            const label = el.getAttribute("aria-label");
+            const hidden = form.querySelector(
+              'input.hidden-native[type="checkbox"][value="' + CSS.escape(label) + '"]',
+            );
+            if (hidden) {
+              hidden.disabled = false;
+              hidden.checked = next;
+            }
+          });
+        });
+
+        form.querySelectorAll('[role="listbox"]').forEach((box) => {
+          box.addEventListener("click", (event) => {
+            const option = event.target.closest('[role="option"]');
+            if (option) {
+              box.querySelectorAll('[role="option"]').forEach((opt) => {
+                opt.setAttribute("aria-selected", opt === option ? "true" : "false");
+              });
+              const label = box.querySelector(".selected");
+              if (label) label.textContent = option.textContent.trim();
+              box.setAttribute("aria-expanded", "false");
+              event.stopPropagation();
+              return;
+            }
+            const open = box.getAttribute("aria-expanded") === "true";
+            box.setAttribute("aria-expanded", open ? "false" : "true");
+          });
+        });
+
+        document.getElementById("submit").addEventListener("click", () => {
+          document.getElementById("done").style.display = "block";
+        });
+      }, HYDRATE_MS);
+    </script>
+  </body>
+</html>

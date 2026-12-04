@@ -1,10 +1,16 @@
 /** Real Chromium scenarios for computer use. No mocks and no model calls. */
 
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { BrowserSession } from "./browser-tools.ts";
+
+const googleFormFixture = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "fixtures/tasks/google-form-like.html"),
+  "utf8",
+);
 
 type Result = { id: string; pass: number; ok: boolean; ms: number; detail: string };
 
@@ -30,6 +36,7 @@ const pages: Record<string, string> = {
   "/overlay": `<!doctype html><title>Overlay</title><div role="dialog"><button id="close">Close</button></div><button id="go">Continue</button><p id="out" hidden>Continued</p><script>close.onclick=()=>document.querySelector("[role=dialog]").remove();go.onclick=()=>{out.hidden=false}</script>`,
   "/canvas": `<!doctype html><title>Canvas</title><canvas id="c" width="400" height="200"></canvas><script>const g=c.getContext("2d");g.fillText("secret drawing",20,40)</script>`,
   "/large": `<!doctype html><title>Large</title>${Array.from({ length: 200 }, (_, index) => `<button id="item-${index + 1}">Item ${index + 1}</button>`).join("")}<p id="out"></p><script>document.body.addEventListener("click",(event)=>{if(event.target instanceof HTMLButtonElement)out.textContent="Opened "+event.target.textContent.replace("Item ","")})</script>`,
+  "/google-form": googleFormFixture,
 };
 
 for (const n of [1, 2, 3, 4, 5]) {
@@ -324,6 +331,45 @@ const scenarios: Array<(session: BrowserSession, base: string) => Promise<string
     });
     if (!String(result.plan ?? "").includes("Read the five")) throw new Error("plan was not kept");
     return "plan visible";
+  },
+  async function googleFormWidgets(session, base) {
+    // ARIA role widgets need the tree path; screenshot DOM probing is out of scope here.
+    if (session.perceptionMode === "screenshot") return "skipped for screenshot mode";
+    await reset(session, `${base}/google-form`);
+    const snap = (await session.computer({ action: "snapshot" })) as { outline?: string };
+    if (String(snap.outline ?? "").includes("[disabled]")) {
+      throw new Error("form controls still disabled after navigate settle");
+    }
+    await act(session, { action: "type", query: "Full name", text: "Udit Awasthi" });
+    await act(session, { action: "click", query: "TypeScript" });
+    await act(session, {
+      action: "set_checked",
+      query: "Cursor",
+      values: ["Cursor", "Git", "Docker"],
+    });
+    await act(session, {
+      action: "select_option",
+      query: "Experience level",
+      text: "Intermediate",
+    });
+    await act(session, { action: "click", query: "4" });
+    await act(session, {
+      action: "set_date",
+      query: "Preferred demo date",
+      text: "2026-12-15",
+    });
+    await act(session, { action: "set_time", query: "Hour", text: "18:30" });
+    await act(session, {
+      action: "type",
+      query: "Your answer",
+      text: "AgentOS is a desktop AI agent that can use its own computer to browse, fill forms and get real work done.",
+    });
+    await act(session, {
+      action: "click",
+      query: "Submit",
+      expect: "Your response has been recorded",
+    });
+    return "google form submitted";
   },
 ];
 
