@@ -67,6 +67,11 @@ export function TranscriptView({
       })}
       {workingLabel && (
         <output className="working-row">
+          <span className="working-blobs" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
           <i className="working-dot" />
           {workingLabel}
         </output>

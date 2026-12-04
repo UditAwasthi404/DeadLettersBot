@@ -48,13 +48,31 @@ export const tokens = {
     title2: "var(--type-title2)",
     title1: "var(--type-title1)",
   },
-  font: { body: "var(--font-body)", mono: "var(--font-mono)" },
+  font: {
+    body: "var(--font-body)",
+    display: "var(--font-display)",
+    mono: "var(--font-mono)",
+  },
   motion: {
     fast: "var(--d-fast)",
     base: "var(--d-base)",
     slow: "var(--d-slow)",
     easeOut: "var(--ease-out)",
     easeInOut: "var(--ease-in-out)",
+  },
+  contour: {
+    charcoal: "var(--contour-charcoal, #1A1A1C)",
+    surface: "var(--contour-surface, #232326)",
+    raised: "var(--contour-raised, #2C2C30)",
+    coral: "var(--contour-coral, #FF6F59)",
+    lime: "var(--contour-lime, #C8F169)",
+    lavender: "var(--contour-lavender, #B9A7F5)",
+    aqua: "var(--contour-aqua, #6FD6D0)",
+    olive: "var(--contour-olive, #8A9A5B)",
+  },
+  uiTheme: {
+    minimal: "minimal",
+    contour: "contour",
   },
   size: {
     icon: "var(--size-icon)",
@@ -72,6 +90,7 @@ export const nativeWindowTokens = {
   color: {
     dark: { app: "#131F24", sidebar: "#0F1A1E", text: "#C4CDD2" },
     light: { app: "#FFFFFF", sidebar: "#F7F7F7", text: "#4B4B4B" },
+    contour: { app: "#1A1A1C", sidebar: "#161618", text: "#A9A5A0" },
   },
   size: { width: 1280, height: 800, minWidth: 1024, minHeight: 640, titlebar: 40 },
 } as const;

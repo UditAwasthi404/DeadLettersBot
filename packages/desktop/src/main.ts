@@ -507,9 +507,9 @@ ipcMain.handle("app:restart", () => {
   installUpdate?.();
 });
 
-ipcMain.handle("app:set-theme", (_event, theme: "light" | "dark") => {
-  if (theme !== "light" && theme !== "dark") return;
-  nativeTheme.themeSource = theme;
+ipcMain.handle("app:set-theme", (_event, theme: "light" | "dark" | "contour") => {
+  if (theme !== "light" && theme !== "dark" && theme !== "contour") return;
+  nativeTheme.themeSource = theme === "contour" ? "dark" : theme;
   windowRef?.setBackgroundColor(nativeWindowTokens.color[theme].app);
 });
 

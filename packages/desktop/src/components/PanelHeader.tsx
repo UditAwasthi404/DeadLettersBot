@@ -1,4 +1,5 @@
 import type * as React from "react";
+import { ContourField } from "../design/ContourField.tsx";
 
 export function PanelHeader({
   title,
@@ -12,6 +13,7 @@ export function PanelHeader({
   return (
     <div className="memory-toolbar">
       <div className="panel-heading">
+        <ContourField variant="card" accent="olive" seed={42} className="panel-heading-contour" />
         <h2>{title}</h2>
         {subtitle && <p className="page-subtitle">{subtitle}</p>}
       </div>
