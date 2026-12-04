@@ -63,16 +63,27 @@ import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
+import { PlayerBar } from "./components/PlayerBar.tsx";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
+import "./design/spotify.css";
 import "./shell.css";
 import "./components.css";
 import "./grok.css";
 import "./duo.css";
 import "./sidebar.css";
+
+function agentAccent(name: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < name.length; i += 1) {
+    hash ^= name.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `hsl(${hash % 360} 62% 42%)`;
+}
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
@@ -543,7 +554,7 @@ interface Frame {
 }
 
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
-  const { cycle: cycleTheme } = useThemeMode();
+  useThemeMode();
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -552,12 +563,42 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return false;
     }
   });
+  const [leftWidth, setLeftWidth] = useState(() => {
+    try {
+      const raw = Number(localStorage.getItem("agentos:left-w"));
+      return Number.isFinite(raw) && raw >= 72 && raw <= 420 ? raw : 280;
+    } catch {
+      return 280;
+    }
+  });
+  const [rightWidth, setRightWidth] = useState(() => {
+    try {
+      const raw = Number(localStorage.getItem("agentos:right-w"));
+      return Number.isFinite(raw) && raw >= 280 && raw <= 420 ? raw : 340;
+    } catch {
+      return 340;
+    }
+  });
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
+  const [mainScrolled, setMainScrolled] = useState(false);
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
   useEffect(() => {
     try {
       localStorage.setItem("agentos:sidebar-duo", sidebarCollapsed ? "1" : "0");
+      localStorage.setItem("agentos:left-w", String(leftWidth));
+      localStorage.setItem("agentos:right-w", String(rightWidth));
     } catch {}
-  }, [sidebarCollapsed]);
+  }, [sidebarCollapsed, leftWidth, rightWidth]);
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 1100) setRightCollapsed(true);
+      if (window.innerWidth < 800) setSidebarCollapsed(true);
+    };
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:8787");
   const [token, setToken] = useState("");
   const [status, setStatus] = useState("disconnected");
@@ -2949,7 +2990,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         showWorkspace("chat");
       },
     })),
-    { id: "theme", label: t("toggleTheme"), group: "Actions", run: cycleTheme },
+    {
+      id: "toggle-right",
+      label: rightCollapsed ? "Show agent panel" : "Hide agent panel",
+      group: "Actions",
+      run: () => setRightCollapsed((value) => !value),
+    },
     ...(botId
       ? [
           {
@@ -2994,8 +3040,58 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     };
   }, [workspace, signedIn, token, baseUrl]);
 
+  const computerInMain =
+    screenMode === "control" ||
+    screenMode === "handoff" ||
+    (screenMode === "view" &&
+      (screenPresentation === "fullscreen" || screenPresentation === "expanded"));
+  const progressPct =
+    stepProgress && stepProgress.stepBudget > 0
+      ? (stepProgress.step / stepProgress.stepBudget) * 100
+      : activeRun
+        ? 12
+        : 0;
+  const startPanelResize = (side: "left" | "right", event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const start = side === "left" ? leftWidth : rightWidth;
+    const onMove = (move: PointerEvent) => {
+      const delta = move.clientX - startX;
+      if (side === "left") {
+        const next = Math.min(420, Math.max(72, start + delta));
+        setLeftWidth(next);
+        if (next <= 72) setSidebarCollapsed(true);
+        else setSidebarCollapsed(false);
+      } else {
+        setRightWidth(Math.min(420, Math.max(280, start - delta)));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   return (
-    <div className={sidebarCollapsed ? "app-shell is-sidebar-collapsed" : "app-shell"}>
+    <div
+      className={[
+        "app-shell",
+        sidebarCollapsed ? "is-sidebar-collapsed" : "",
+        rightCollapsed ? "is-right-collapsed" : "is-right-open",
+        activeRun ? "is-agent-running" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={
+        {
+          ["--left-w" as string]: `${sidebarCollapsed ? 72 : leftWidth}px`,
+          ["--right-w" as string]: `${rightWidth}px`,
+          ["--agent-color" as string]: agentAccent(selectedBot?.name ?? "Agent"),
+        } as React.CSSProperties
+      }
+    >
       <WindowTitlebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
@@ -3174,13 +3270,18 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </form>
         </AuthShell>
       )}
+      <div className="sp-body">
+      <div className="sp-left">
       <DuoSidebar
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
         navItems={navItems}
         activeNavId={workspace}
         shortcutMod={window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}
-        bots={bots}
+        bots={bots.map((bot) => ({
+          ...bot,
+          running: Boolean(activeRun && bot.id === botId),
+        }))}
         selectedBotId={botId}
         botQuery={botQuery}
         onBotQueryChange={setBotQuery}
@@ -3254,21 +3355,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </form>
         }
       />
+      <div
+        className="sp-resize sp-resize--left"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize library"
+        onPointerDown={(event) => startPanelResize("left", event)}
+      />
+      </div>
       <main
         className={[
+          "sp-main",
           "chat-panel",
-          screenMode &&
-          screenMode !== "handoff" &&
-          screenMode !== "control" &&
-          screenPresentation !== "fullscreen"
-            ? "has-computer-dock"
-            : "",
-          screenMode &&
-          screenMode !== "handoff" &&
-          screenMode !== "control" &&
-          screenPresentation === "expanded"
-            ? "is-computer-expanded"
-            : "",
+          mainScrolled ? "has-scrolled" : "",
+          computerInMain ? "is-computer-main" : "",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -3278,15 +3378,30 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             ready={updateReady}
             onRestart={() => void window.agentOS.restartToUpdate()}
           />
-          <header className="chat-header">
+          <header className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
             <div className="chat-identity">
               <div className="chat-pill">
                 {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
-                <strong>{headerTitle}</strong>
+                {mainScrolled ? <strong>{headerTitle}</strong> : null}
               </div>
-              <p className="chat-caption">{headerSubtitle}</p>
+              {!mainScrolled && workspace === "chat" ? (
+                <h1 className="sp-hero">{headerTitle}</h1>
+              ) : (
+                <p className="chat-caption">{headerSubtitle}</p>
+              )}
             </div>
             <div className="header-actions">
+              {workspace === "chat" && !mainScrolled && (
+                <button
+                  type="button"
+                  className="sp-play"
+                  aria-label="Run"
+                  title="Focus the composer"
+                  onClick={() => composerRef.current?.focus()}
+                >
+                  <ArrowUp size={22} aria-hidden="true" />
+                </button>
+              )}
               {workspace === "chat" && (
                 <button
                   type="button"
@@ -3598,16 +3713,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </Dialog.Content>
             )}
           </Dialog.Root>
-          {screenMode && screenBotId && (
+          {computerInMain && screenMode && screenBotId && (
             <AgentScreen
-              presentation={
-                screenMode === "handoff" ||
-                screenMode === "control" ||
-                screenPresentation === "fullscreen" ||
-                screenPresentation === "expanded"
-                  ? "fullscreen"
-                  : screenPresentation
-              }
+              presentation="fullscreen"
               mode={screenMode}
               phase={screenPhase}
               botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
@@ -3630,10 +3738,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               paused={pausedRun}
               onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
               onClose={() => {
-                setScreenMode(null);
+                setScreenMode("view");
                 setScreenPresentation("docked");
               }}
-              onPresentationChange={setScreenPresentation}
+              onPresentationChange={(next) => {
+                setScreenPresentation(next);
+                if (next === "docked") setScreenMode("view");
+              }}
               onToggleStrip={() => setStripCollapsed((value) => !value)}
               onFocusApp={(app) => {
                 setDesktopApp(app);
@@ -3651,6 +3762,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               onSetMode={(mode) => {
                 setScreenMode(mode);
                 if (mode === "control") setScreenPresentation("fullscreen");
+                if (mode === "view") setScreenPresentation("docked");
                 if (!activeRun || !screenBotId) return;
                 const pause = mode === "control";
                 setPausedRun(pause);
@@ -5141,7 +5253,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ))}
             </section>
           ) : workspace === "chat" ? (
-            <div className="messages" ref={scrollRef} onScroll={handleConversationScroll}>
+            <div
+              className="messages sp-scroll"
+              ref={scrollRef}
+              onScroll={(event) => {
+                handleConversationScroll();
+                setMainScrolled(event.currentTarget.scrollTop > 64);
+              }}
+            >
               {!items.length && (
                 <Welcome
                   botName={selectedBot?.name}
@@ -5547,6 +5666,157 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </Dialog.Root>
         </ErrorBoundary>
       </main>
+      <aside className="sp-right" aria-label="Now playing">
+        <div
+          className="sp-resize sp-resize--right"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize agent panel"
+          onPointerDown={(event) => startPanelResize("right", event)}
+        />
+        <div className="sp-now">
+          <div className="sp-now-head">
+            <AgentAvatar name={selectedBot?.name ?? "Agent"} />
+            <div>
+              <strong>{selectedBot?.name ?? "Choose an agent"}</strong>
+              <div className="sp-player-sub">
+                {agentActivity || (activeRun ? "Working" : "Ready")}
+              </div>
+            </div>
+          </div>
+          <div className="sp-tabs" role="tablist" aria-label="Agent panel">
+            <button
+              type="button"
+              role="tab"
+              className={`sp-tab${rightTab === "activity" ? " is-active" : ""}`}
+              aria-selected={rightTab === "activity"}
+              onClick={() => setRightTab("activity")}
+            >
+              Activity
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={`sp-tab${rightTab === "library" ? " is-active" : ""}`}
+              aria-selected={rightTab === "library"}
+              onClick={() => setRightTab("library")}
+            >
+              Library
+            </button>
+          </div>
+          <div className="sp-computer-card">
+            <div className="sp-overline">Computer</div>
+            {!computerInMain && screenMode && screenBotId ? (
+              <AgentScreen
+                presentation="docked"
+                mode={screenMode}
+                phase={screenPhase}
+                botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
+                modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
+                status={agentActivity || screenStatus}
+                error={screenError}
+                reason={handoff?.reason}
+                interactive={false}
+                activeApp={desktopApp}
+                planSteps={livePlan}
+                stepProgress={stepProgress}
+                timeline={rightTab === "activity" ? actionTimeline : []}
+                agentPointer={agentPointer}
+                stripCollapsed
+                canvasRef={setScreenCanvas}
+                paused={pausedRun}
+                onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
+                onClose={() => setScreenMode(null)}
+                onPresentationChange={setScreenPresentation}
+                onToggleStrip={() => setStripCollapsed((value) => !value)}
+                onFocusApp={setDesktopApp}
+                onSetMode={(mode) => {
+                  setScreenMode(mode);
+                  if (mode === "control") setScreenPresentation("fullscreen");
+                }}
+                onReturnControl={() => void returnControl()}
+                onTogglePause={() => {
+                  if (!activeRun || !screenBotId) return;
+                  const next = !pausedRun;
+                  setPausedRun(next);
+                  void window.agentOS.send({
+                    type: next ? "pause" : "resume",
+                    agentId: screenBotId,
+                    runId: activeRun,
+                  });
+                }}
+                canStop={Boolean(activeRun)}
+                onStop={() => {
+                  if (!activeRun || !screenBotId) return;
+                  void window.agentOS.send({
+                    type: "interrupt",
+                    agentId: screenBotId,
+                    runId: activeRun,
+                  });
+                }}
+              />
+            ) : (
+              <p className="sp-player-sub">
+                {computerInMain
+                  ? "Live view is in the main panel."
+                  : "Open the computer to watch the agent work."}
+              </p>
+            )}
+            <AppButton
+              type="button"
+              className="primary"
+              disabled={!botId}
+              onClick={() => {
+                if (!botId) return;
+                setScreenMode("control");
+                setScreenPresentation("fullscreen");
+              }}
+            >
+              Take over
+            </AppButton>
+          </div>
+          {rightTab === "library" && (
+            <div className="sp-scroll">
+              <p className="sp-overline">Library</p>
+              <p className="sp-player-sub">Saved tools and skills for this agent appear here.</p>
+            </div>
+          )}
+        </div>
+      </aside>
+      <PlayerBar
+        botName={selectedBot?.name ?? "Agent"}
+        taskTitle={agentActivity || headerSubtitle || "Ready"}
+        running={Boolean(activeRun)}
+        paused={pausedRun}
+        progress={progressPct}
+        modelLabel={modelLabelFor(selectedBot)}
+        onPauseToggle={() => {
+          if (!activeRun || !botId) return;
+          const next = !pausedRun;
+          setPausedRun(next);
+          void window.agentOS.send({
+            type: next ? "pause" : "resume",
+            agentId: botId,
+            runId: activeRun,
+          });
+        }}
+        onStop={() => {
+          if (!activeRun || !botId) return;
+          void window.agentOS.send({
+            type: "interrupt",
+            agentId: botId,
+            runId: activeRun,
+          });
+        }}
+        onTakeOver={() => {
+          if (!botId) return;
+          setScreenMode("control");
+          setScreenPresentation("fullscreen");
+          setRightCollapsed(false);
+        }}
+        onSettings={() => showWorkspace("model")}
+      />
+      </div>
     </div>
   );
 }

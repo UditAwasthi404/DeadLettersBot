@@ -1,16 +1,16 @@
 export const tokens = {
   color: {
-    app: "var(--bg-app)",
-    sidebar: "var(--bg-sidebar)",
-    surface: "var(--bg-surface)",
+    app: "var(--bg-base)",
+    sidebar: "var(--bg-panel)",
+    surface: "var(--bg-card)",
     elevated: "var(--bg-elevated)",
-    hover: "var(--bg-hover)",
-    selected: "var(--bg-selected)",
+    hover: "var(--bg-row-hover)",
+    selected: "var(--bg-highlight)",
     border: "var(--border-subtle)",
     borderStrong: "var(--border-strong)",
-    text: "var(--text-primary)",
-    textSecondary: "var(--text-secondary)",
-    textTertiary: "var(--text-tertiary)",
+    text: "var(--text-base)",
+    textSecondary: "var(--text-subdued)",
+    textTertiary: "var(--text-muted)",
     accent: "var(--accent)",
     accentContrast: "var(--accent-contrast)",
     danger: "var(--danger)",
@@ -70,8 +70,8 @@ export type DesignTokens = typeof tokens;
 
 export const nativeWindowTokens = {
   color: {
-    dark: { app: "#131F24", sidebar: "#0F1A1E", text: "#C4CDD2" },
-    light: { app: "#FFFFFF", sidebar: "#F7F7F7", text: "#4B4B4B" },
+    dark: { app: "#000000", sidebar: "#121212", text: "#B3B3B3" },
+    light: { app: "#000000", sidebar: "#121212", text: "#B3B3B3" },
   },
   size: { width: 1280, height: 800, minWidth: 1024, minHeight: 640, titlebar: 40 },
 } as const;

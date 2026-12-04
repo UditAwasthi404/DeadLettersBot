@@ -21,7 +21,7 @@ export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
         onClick={() => setOpen((value) => !value)}
       >
         <ChevronRight size={14} aria-hidden="true" className={open ? "is-open" : ""} />
-        <span>{headline}</span>
+        <span className="activity-title">{headline}</span>
         {modality ? <span className="activity-modality">{modality}</span> : null}
       </button>
       {open && (

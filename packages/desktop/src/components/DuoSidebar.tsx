@@ -1,8 +1,7 @@
 import { Popover } from "@radix-ui/themes";
 import { PanelLeft, Plus, Search, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { ThemeToggle } from "./ThemeToggle.tsx";
 
 export type DuoSidebarNavItem = {
   id: string;
@@ -17,6 +16,7 @@ export type DuoSidebarBot = {
   id: string;
   name: string;
   role: string;
+  running?: boolean;
 };
 
 type DuoSidebarProps = {
@@ -42,6 +42,8 @@ type DuoSidebarProps = {
   connectPanel: ReactNode;
 };
 
+type LibraryFilter = "agents" | "chats" | "running";
+
 export function DuoSidebar({
   collapsed,
   onToggleCollapsed,
@@ -64,15 +66,17 @@ export function DuoSidebar({
   onConnectOpenChange,
   connectPanel,
 }: DuoSidebarProps) {
+  const [filter, setFilter] = useState<LibraryFilter>("agents");
   const query = botQuery.trim().toLowerCase();
-  const visibleBots = query
+  let visibleBots = query
     ? bots.filter(
         (bot) => bot.name.toLowerCase().includes(query) || bot.role.toLowerCase().includes(query),
       )
-    : bots;
+    : [...bots];
+  if (filter === "running") visibleBots = visibleBots.filter((bot) => bot.running);
 
   return (
-    <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Workspace navigation">
+    <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Your Library">
       <div className="duo-sb-top">
         <div className="duo-sb-brand">
           <span className="duo-sb-mark" aria-hidden="true">
@@ -80,21 +84,44 @@ export function DuoSidebar({
           </span>
           {!collapsed && (
             <div className="duo-sb-brand-copy">
-              <strong>AgentOS</strong>
-              <span>Workspace</span>
+              <strong>Your Library</strong>
+              <span>Agents & chats</span>
             </div>
           )}
         </div>
         <button
           type="button"
           className="duo-sb-icon-btn"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand library" : "Collapse library"}
           aria-pressed={collapsed}
           onClick={onToggleCollapsed}
         >
           <PanelLeft size={18} aria-hidden="true" />
         </button>
       </div>
+
+      {!collapsed && (
+        <div className="sp-chips" role="tablist" aria-label="Library filters">
+          {(
+            [
+              ["agents", "Agents"],
+              ["chats", "Chats"],
+              ["running", "Running"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={filter === id}
+              className={`sp-chip${filter === id ? " is-active" : ""}`}
+              onClick={() => setFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <nav className="duo-sb-nav" aria-label="Pages">
         {navItems.map((item, index) => {
@@ -120,15 +147,10 @@ export function DuoSidebar({
 
       <div className="duo-sb-section">
         <div className="duo-sb-section-head">
-          {!collapsed && (
-            <span className="duo-sb-section-title">
-              Bots
-              {bots.length > 0 ? <em>{bots.length}</em> : null}
-            </span>
-          )}
+          {!collapsed && <span className="sp-overline">Recents</span>}
           <button
             type="button"
-            className="duo-sb-icon-btn duo-sb-icon-btn--accent"
+            className="duo-sb-icon-btn"
             title="New bot (Ctrl+N)"
             aria-label="Create a new bot"
             disabled={!canCreateBot}
@@ -150,23 +172,20 @@ export function DuoSidebar({
                   event.currentTarget.blur();
                 }
               }}
-              placeholder="Search bots"
-              aria-label="Search bots"
+              placeholder="Search in Your Library"
+              aria-label="Search in Your Library"
             />
           </label>
         )}
 
-        <div className="duo-sb-bots">
+        <div className="duo-sb-bots sp-scroll">
           {visibleBots.map((bot) => {
             const selected = bot.id === selectedBotId;
             return (
-              <div
-                key={bot.id}
-                className={`duo-sb-bot-row${selected ? " is-selected" : ""}`}
-              >
+              <div key={bot.id} className={`duo-sb-bot-row${selected ? " is-selected" : ""}`}>
                 <button
                   type="button"
-                  className={`duo-sb-bot${selected ? " is-selected" : ""}`}
+                  className={`duo-sb-bot${selected ? " is-selected" : ""}${bot.running ? " is-running" : ""}`}
                   aria-pressed={selected}
                   aria-label={`${bot.name}, ${bot.role}`}
                   title={`${bot.name} · ${bot.role}`}
@@ -175,15 +194,17 @@ export function DuoSidebar({
                   <AgentAvatar name={bot.name} />
                   {!collapsed && (
                     <span className="duo-sb-bot-copy">
-                      <strong>{bot.name}</strong>
-                      <small>{bot.role}</small>
+                      <strong className="duo-sb-bot-name">{bot.name}</strong>
+                      <small className="duo-sb-bot-meta">
+                        Agent · {bot.running ? "Running" : bot.role || "Idle"}
+                      </small>
                     </span>
                   )}
                 </button>
                 {canDeleteBot && onDeleteBot && !collapsed && (
                   <button
                     type="button"
-                    className="duo-sb-bot-delete"
+                    className="duo-sb-bot-delete sp-icon-btn"
                     aria-label={`Delete ${bot.name}`}
                     title={`Delete ${bot.name}`}
                     onClick={(event) => {
@@ -202,14 +223,12 @@ export function DuoSidebar({
             <p className="duo-sb-empty">Connect to load your workspace bots.</p>
           )}
           {!!bots.length && !visibleBots.length && !collapsed && (
-            <p className="duo-sb-empty">No bots match that search.</p>
+            <p className="duo-sb-empty">No bots match that filter.</p>
           )}
         </div>
       </div>
 
       <div className="duo-sb-footer">
-        {!collapsed && <ThemeToggle withLabel />}
-        {collapsed && <ThemeToggle />}
         <Popover.Root open={connectOpen} onOpenChange={onConnectOpenChange}>
           <Popover.Trigger>
             <button

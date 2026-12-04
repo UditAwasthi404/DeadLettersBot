@@ -19,7 +19,7 @@ import { Menu, type MenuItem } from "./components/Menu.tsx";
 import { PlanChecklist, type PlanStep } from "./components/PlanChecklist.tsx";
 import { Popover } from "./components/Popover.tsx";
 import { ResizeHandle } from "./components/ResizeHandle.tsx";
-import { SegmentedControl, THEME_CHOICES } from "./components/SegmentedControl.tsx";
+import { SegmentedControl } from "./components/SegmentedControl.tsx";
 import { Select } from "./components/Select.tsx";
 import { Sheet } from "./components/Sheet.tsx";
 import { Skeleton } from "./components/Skeleton.tsx";
@@ -53,7 +53,7 @@ function Group({ id, title, children }: { id: string; title: string; children: R
 }
 
 export default function ComponentGallery() {
-  const { mode, resolved, setMode } = useThemeMode();
+  const { resolved } = useThemeMode();
   const [name, setName] = useState("Research assistant");
   const [message, setMessage] = useState("");
   const [selection, setSelection] = useState("personal");
@@ -80,7 +80,7 @@ export default function ComponentGallery() {
   ];
   return <main className="aos-gallery" aria-label="Component design gallery"><div className="aos-gallery-inner">
     <header className="aos-gallery-header"><div><h1>Design gallery</h1><p className="aos-field-hint">AgentOS 2 · interactive component previews. All example actions update local state only.</p></div>
-      <div className="aos-stack"><SegmentedControl label="Gallery theme" value={mode} options={THEME_CHOICES} onValueChange={setMode} /><span className="aos-field-hint">Resolved appearance: {resolved}</span></div>
+      <div className="aos-stack"><span className="aos-field-hint">Appearance: {resolved}</span></div>
     </header>
     <nav aria-label="Gallery sections" className="aos-gallery-nav"><a href="#controls">Controls</a><a href="#overlays">Overlays</a><a href="#feedback">Feedback</a><a href="#content">Content</a><a href="#agent">Agent patterns</a></nav>
 
@@ -103,7 +103,7 @@ export default function ComponentGallery() {
       <Example title="Select"><Select label="Workspace preview" value={selection} onValueChange={setSelection} options={[{ value: "personal", label: "Personal" }, { value: "team", label: "Team" }, { value: "locked", label: "Unavailable", disabled: true }]} />
         <span className="aos-field-hint" role="status">Selected: {selection}</span><Select label="Disabled select" defaultValue="personal" disabled options={[{ value: "personal", label: "Personal" }]} /></Example>
       <Example title="Switch · SegmentedControl"><Switch label="Local notifications" description="This switch does not change account settings." checked={enabled} onCheckedChange={setEnabled} />
-        <Switch label="Disabled switch" checked={false} disabled /><SegmentedControl label="Appearance" value={mode} options={THEME_CHOICES} onValueChange={setMode} /><p className="aos-field-hint">Arrow keys, Home and End move between choices.</p></Example>
+        <Switch label="Disabled switch" checked={false} disabled /><SegmentedControl label="Workspace" value={selection} options={[{ value: "personal", label: "Personal" }, { value: "shared", label: "Shared" }]} onValueChange={setSelection} /><p className="aos-field-hint">Arrow keys, Home and End move between choices.</p></Example>
     </Group>
 
     <Group id="overlays" title="Overlays and navigation">

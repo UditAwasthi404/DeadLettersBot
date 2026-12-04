@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@clerk/react": "6.18.4",
+    "@fontsource-variable/figtree": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@fontsource-variable/nunito": "^5.3.0",
     "@radix-ui/themes": "3.3.0",
     "electron-updater": "6.8.11",
     "lucide-react": "1.79.0",
