@@ -9,7 +9,7 @@
     "electron": "tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs && electron .",
     "build": "vite build && tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs",
     "typecheck": "tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test": "bun test src/local-daemon.test.ts src/rfb.test.ts src/design/contour-gen.test.ts src/design/run-wrapped.test.ts && pnpm test:ui",
+    "test": "bun test src/local-daemon.test.ts src/rfb.test.ts && pnpm test:ui",
     "test:ui": "vitest run",
     "lint": "stylelint \"src/**/*.css\" && biome check src/command-palette.tsx src/titlebar.tsx src/design/tokens.ts src/i18n/index.ts vitest.config.ts src/test-setup.ts",
     "start": "node ./ensure-cjs-package.mjs && electron .",
@@ -18,8 +18,6 @@
   },
   "dependencies": {
     "@clerk/react": "6.18.4",
-    "@fontsource-variable/figtree": "^5.3.0",
-    "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/nunito": "^5.3.0",
     "@radix-ui/themes": "3.3.0",

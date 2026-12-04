@@ -27,7 +27,6 @@ import {
   MoreHorizontal,
   Plug,
   Plus,
-  Palette,
   Settings2,
   ShieldCheck,
   Square,
@@ -64,21 +63,11 @@ import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
-import { recordActivity } from "./design/activity-pulse.ts";
-import { ContourField, ContourGrain } from "./design/ContourField.tsx";
-import {
-  buildRunWrappedStats,
-  listRememberedWrapped,
-  rememberWrappedRun,
-  type RunWrappedStats,
-} from "./design/run-wrapped.ts";
-import { RunWrapped } from "./components/RunWrapped.tsx";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
-import "./design/contour.css";
 import "./shell.css";
 import "./components.css";
 import "./grok.css";
@@ -554,7 +543,7 @@ interface Frame {
 }
 
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
-  const { cycle: cycleTheme, uiTheme, setUiTheme, mode, setMode } = useThemeMode();
+  const { cycle: cycleTheme } = useThemeMode();
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -577,10 +566,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [draft, setDraft] = useState("");
   const [activeRun, setActiveRun] = useState("");
-  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
-  const [wrappedStats, setWrappedStats] = useState<RunWrappedStats | null>(null);
-  const [wrappedOpen, setWrappedOpen] = useState(false);
-  const [wrappedOffer, setWrappedOffer] = useState<RunWrappedStats | null>(null);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<ConfirmationDialogState | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -678,7 +663,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [sendingPrompt, setSendingPrompt] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);
   const [approvalRules, setApprovalRules] = useState<AutoReviewRule[]>([]);
   const [approvalDefaultLevel, setApprovalDefaultLevel] = useState<PermissionLevel>(0);
@@ -745,14 +729,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [desktopApp, setDesktopApp] = useState<DesktopApp>("browser");
   const tokenHold = useRef<{ runId: string; agentId?: string; text: string } | null>(null);
   const tokenPaint = useRef(0);
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  const activeRunRef = useRef(activeRun);
-  activeRunRef.current = activeRun;
-  const runStartedAtRef = useRef(runStartedAt);
-  runStartedAtRef.current = runStartedAt;
-  const botIdRef = useRef(botId);
-  botIdRef.current = botId;
   const [handoff, setHandoff] = useState<{
     agentId: string;
     runId: string;
@@ -779,16 +755,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     };
     const stopFrame = window.agentOS.onFrame((unknownFrame) => {
       const frame = unknownFrame as Frame;
-      if (frame.runId) {
-        setActiveRun((current) => {
-          if (!current) {
-            queueMicrotask(() => setRunStartedAt(Date.now()));
-          }
-          return frame.runId ?? current;
-        });
-      }
+      if (frame.runId) setActiveRun(frame.runId);
       if (frame.type === "token" && frame.runId && frame.delta) {
-        recordActivity("token");
         const pending = tokenHold.current;
         if (pending && pending.runId === frame.runId) pending.text += frame.delta;
         else {
@@ -821,8 +789,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           },
         ]);
       } else if (frame.type === "activity") {
-        if (frame.modality === "screenshot") recordActivity("screenshot");
-        else recordActivity("tool");
         if (typeof frame.step === "number" && typeof frame.stepBudget === "number")
           setStepProgress({ step: frame.step, stepBudget: frame.stepBudget });
         const shot =
@@ -874,19 +840,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           );
         }
       } else if (frame.type === "toolStart") {
-        const params =
-          frame.params && typeof frame.params === "object"
-            ? (frame.params as { action?: unknown })
-            : {};
-        const action = typeof params.action === "string" ? params.action : "";
-        if (action === "type" || frame.toolName === "BrowserType") recordActivity("type");
-        else if (
-          action === "navigate" ||
-          action === "new_tab" ||
-          frame.toolName === "BrowserNavigate"
-        )
-          recordActivity("navigate");
-        else recordActivity("tool");
         setAgentActivity(activityLabel(frame.toolName, frame.params));
         const pointer = pointerFromToolParams(frame.params);
         if (pointer) setAgentPointer(pointer);
@@ -943,21 +896,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         });
         setScreenMode("handoff");
       } else if (frame.type === "settled") {
-        const finishedRun = activeRunRef.current || frame.runId || "";
-        if (finishedRun) {
-          const stats = buildRunWrappedStats(itemsRef.current, finishedRun, {
-            startedAt: runStartedAtRef.current,
-            endedAt: Date.now(),
-          });
-          if (stats) {
-            const owner = botIdRef.current;
-            if (owner) rememberWrappedRun(owner, stats);
-            setWrappedOffer(stats);
-            setWrappedStats(stats);
-          }
-        }
         setActiveRun("");
-        setRunStartedAt(null);
         setAgentActivity("");
         setPausedRun(false);
         setLivePlan([]);
@@ -966,7 +905,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       } else if (frame.type === "error") {
         setError(`${frame.code ?? "error"}: ${frame.message ?? "request failed"}`);
         setActiveRun("");
-        setRunStartedAt(null);
         setAgentActivity("");
         setAgentPointer(null);
       }
@@ -2821,8 +2759,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       | "webhooks"
       | "subagents"
       | "local"
-      | "model"
-      | "appearance",
+      | "model",
   ) {
     setMemoryOpen(next === "memory");
     setSecurityOpen(next === "security");
@@ -2832,7 +2769,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setSubagentOpen(next === "subagents");
     setLocalOpen(next === "local");
     setModelOpen(next === "model");
-    setAppearanceOpen(next === "appearance");
     setConnectOpen(false);
     if (next === "chat") {
       setScreenMode((mode) => mode ?? "view");
@@ -2879,9 +2815,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 ? "local"
                 : modelOpen
                   ? "model"
-                  : appearanceOpen
-                    ? "appearance"
-                    : "chat";
+                  : "chat";
   const workspaceTitle =
     workspace === "memory"
       ? "Memory"
@@ -2899,9 +2833,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   ? "This computer"
                   : workspace === "model"
                     ? "Model & privacy"
-                    : workspace === "appearance"
-                      ? "Appearance"
-                      : (selectedBot?.name ?? "Choose a bot");
+                    : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
   const headerSubtitle = selectedBot
     ? workspace === "chat" && activeRun
@@ -2975,14 +2907,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       onClick: () => void loadInferenceSettings(),
     },
     {
-      id: "appearance",
-      label: "Appearance",
-      tooltip: "Theme & appearance",
-      icon: <Palette className="glyph" aria-hidden="true" />,
-      disabled: false,
-      onClick: () => showWorkspace("appearance"),
-    },
-    {
       id: "local",
       label: "This computer",
       tooltip: "This computer",
@@ -3025,28 +2949,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         showWorkspace("chat");
       },
     })),
-    {
-      id: "theme",
-      label: uiTheme === "contour" ? "Use Minimal theme" : "Use Contour theme",
-      group: "Actions",
-      run: cycleTheme,
-    },
-    { id: "appearance", label: "Appearance settings", group: "Settings", run: () => showWorkspace("appearance") },
-    {
-      id: "run-wrapped",
-      label: "Open Run Wrapped",
-      group: "Chat",
-      run: () => {
-        const remembered = botId ? listRememberedWrapped(botId)[0] : null;
-        const next = wrappedOffer ?? wrappedStats ?? remembered;
-        if (!next) {
-          setNotice("No finished run to wrap yet");
-          return;
-        }
-        setWrappedStats(next);
-        setWrappedOpen(true);
-      },
-    },
+    { id: "theme", label: t("toggleTheme"), group: "Actions", run: cycleTheme },
     ...(botId
       ? [
           {
@@ -3092,20 +2995,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [workspace, signedIn, token, baseUrl]);
 
   return (
-    <div
-      className={`${sidebarCollapsed ? "app-shell is-sidebar-collapsed" : "app-shell"}${activeRun ? " is-agent-running" : ""}`}
-    >
-      <div className="contour-shell-layer" aria-hidden="true">
-        <ContourField variant="backdrop" accent="lavender" seed={2026} animated />
-        <ContourGrain />
-      </div>
-      {wrappedStats && (
-        <RunWrapped
-          stats={wrappedStats}
-          open={wrappedOpen}
-          onClose={() => setWrappedOpen(false)}
-        />
-      )}
+    <div className={sidebarCollapsed ? "app-shell is-sidebar-collapsed" : "app-shell"}>
       <WindowTitlebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
@@ -3619,78 +3509,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-            </section>
-          )}
-          {workspace === "appearance" && (
-            <section className="messages memory-view">
-              <PanelHeader
-                title="Appearance"
-                subtitle="Switch UI themes without reloading. Contour is a warm topographic skin; Minimal is the current look."
-              />
-              <div className="appearance-grid">
-                <button
-                  type="button"
-                  className={`appearance-card${uiTheme === "minimal" ? " is-active" : ""}`}
-                  aria-pressed={uiTheme === "minimal"}
-                  onClick={() => setUiTheme("minimal")}
-                >
-                  <strong>Minimal</strong>
-                  <small>The current AgentOS look — clear, juicy controls, light or dark.</small>
-                  <div className="appearance-card-swatches" aria-hidden="true">
-                    <span style={{ background: "#58cc02" }} />
-                    <span style={{ background: "#ffffff" }} />
-                    <span style={{ background: "#131f24" }} />
-                    <span style={{ background: "#1cb0f6" }} />
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className={`appearance-card${uiTheme === "contour" ? " is-active" : ""}`}
-                  aria-pressed={uiTheme === "contour"}
-                  onClick={() => setUiTheme("contour")}
-                >
-                  <ContourField
-                    variant="card"
-                    accent="lavender"
-                    seed={11}
-                    animated={false}
-                    force
-                  />
-                  <strong>Contour</strong>
-                  <small>
-                    Soft topographic lines on charcoal — coral stop, lime run, aqua focus. Original
-                    artwork, not a third-party brand.
-                  </small>
-                  <div className="appearance-card-swatches" aria-hidden="true">
-                    <span style={{ background: "#c8f169" }} />
-                    <span style={{ background: "#ff6f59" }} />
-                    <span style={{ background: "#6fd6d0" }} />
-                    <span style={{ background: "#b9a7f5" }} />
-                    <span style={{ background: "#8a9a5b" }} />
-                  </div>
-                </button>
-              </div>
-              {uiTheme === "minimal" && (
-                <div className="appearance-mode-row" role="group" aria-label="Minimal color mode">
-                  {(
-                    [
-                      ["light", "Light"],
-                      ["system", "System"],
-                      ["dark", "Dark"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <AppButton
-                      key={value}
-                      type="button"
-                      className={mode === value ? "primary" : ""}
-                      aria-pressed={mode === value}
-                      onClick={() => setMode(value)}
-                    >
-                      {label}
-                    </AppButton>
-                  ))}
-                </div>
-              )}
             </section>
           )}
           {workspace === "local" && (
@@ -5339,44 +5157,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 scrollRef={scrollRef}
                 stickToBottom={!showJumpToLatest}
                 botName={selectedBot?.name ?? "Agent"}
-                workingLabel={activeRun ? agentActivity || "Working" : undefined}
                 onDecide={decide}
                 onError={(err) => setError(err instanceof Error ? err.message : String(err))}
               />
-              {wrappedOffer && !activeRun && (
-                <div className="wrapped-offer" role="status">
-                  <span>Run Wrapped is ready for this run.</span>
-                  <AppButton
-                    type="button"
-                    className="primary"
-                    onClick={() => {
-                      setWrappedStats(wrappedOffer);
-                      setWrappedOpen(true);
-                    }}
-                  >
-                    Open Run Wrapped
-                  </AppButton>
-                  <AppButton type="button" onClick={() => setWrappedOffer(null)}>
-                    Dismiss
-                  </AppButton>
-                  {botId &&
-                    listRememberedWrapped(botId)
-                      .filter((row) => row.runId !== wrappedOffer.runId)
-                      .slice(0, 1)
-                      .map((row) => (
-                        <AppButton
-                          key={row.runId}
-                          type="button"
-                          onClick={() => {
-                            setWrappedStats(row);
-                            setWrappedOpen(true);
-                          }}
-                        >
-                          Earlier run
-                        </AppButton>
-                      ))}
-                </div>
-              )}
             </div>
           ) : null}
           <ToastStack

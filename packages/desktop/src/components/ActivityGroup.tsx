@@ -1,5 +1,5 @@
-import { Check, ChevronRight, Mountain } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useState } from "react";
 import { type TranscriptItem, activityHeadline, summarizeToolContent } from "../chat-transcript.ts";
 
 type ActivityGroupProps = {
@@ -10,31 +10,19 @@ type ActivityGroupProps = {
 export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(showRaw);
-  const [popped, setPopped] = useState(false);
   const headline = activityHeadline(steps);
   const modality = [...steps].reverse().find((step) => step.modality)?.modality;
-  const completed = steps.some((step) => / result$/.test(step.toolName ?? ""));
-
-  useEffect(() => {
-    if (!completed) return;
-    setPopped(true);
-    const timer = window.setTimeout(() => setPopped(false), 420);
-    return () => window.clearTimeout(timer);
-  }, [completed, steps.length]);
-
   return (
-    <article className={`message activity-row${popped ? " is-pop" : ""}${completed ? " is-complete" : ""}`}>
+    <article className="message activity-row">
       <button
         type="button"
         className="activity-summary"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <Mountain size={12} aria-hidden="true" className="activity-contour-glyph" />
         <ChevronRight size={14} aria-hidden="true" className={open ? "is-open" : ""} />
         <span>{headline}</span>
         {modality ? <span className="activity-modality">{modality}</span> : null}
-        {completed ? <Check size={12} aria-hidden="true" className="activity-check" /> : null}
       </button>
       {open && (
         <div className="activity-body">

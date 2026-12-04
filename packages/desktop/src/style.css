@@ -673,13 +673,7 @@ html[data-platform="darwin"] .brand {
 /* ---- Theme toggle ----------------------------------------------------- */
 
 .theme-toggle {
-  display: grid;
-  gap: 8px;
   padding: 0 0 var(--legacy-size-1);
-}
-
-.theme-toggle-track--mode {
-  opacity: 0.92;
 }
 
 .theme-toggle--labelled {

@@ -22,7 +22,6 @@ import {
   useState,
 } from "react";
 import deskImage from "../assets/agent-desk.jpg";
-import { ContourField } from "../design/ContourField.tsx";
 import { t } from "../i18n/index.ts";
 import {
   containRect,
@@ -257,12 +256,6 @@ export function AgentScreen({
       data-fit-width={Math.round(fit.width)}
       data-fit-height={Math.round(fit.height)}
     >
-      <ContourField
-        variant="frame"
-        accent={controlling ? "coral" : phase === "live" && !paused ? "lime" : "aqua"}
-        seed={88}
-        animated={phase === "live" && !paused}
-      />
       {overlay && (
         <button
           type="button"
