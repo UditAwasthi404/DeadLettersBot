@@ -6,6 +6,8 @@ export type TranscriptItem = {
   approval?: { actionId: string; permissionLevel: number };
   /** Base64 JPEG from the computer action, already size-capped by the runner. */
   thumbnail?: string;
+  /** How this step looked at the screen. */
+  modality?: "text" | "screenshot";
 };
 
 export type TranscriptRow<T extends TranscriptItem = TranscriptItem> =

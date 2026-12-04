@@ -33,11 +33,13 @@ describe("ActivityGroup", () => {
             toolName: "Computer",
             content: JSON.stringify({ action: "navigate", url: "https://example.com" }),
             thumbnail: "/9j/4AAQSkZJRgABAQAAAQABAAD/2w==",
+            modality: "text",
           },
         ]}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Opening https://example.com" }));
+    expect(screen.getByText("text")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Opening https:\/\/example.com/ }));
     expect(view.container.querySelector(".activity-shot")).toHaveAttribute(
       "src",
       "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2w==",

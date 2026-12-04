@@ -502,6 +502,7 @@ interface ChatItem {
   approval?: { actionId: string; permissionLevel: number };
   /** Base64 JPEG from the computer action, already size-capped by the runner. */
   thumbnail?: string;
+  modality?: "text" | "screenshot";
 }
 interface ConfirmationDialogState {
   title: string;
@@ -538,6 +539,7 @@ interface Frame {
   label?: string;
   plan?: string;
   thumbnail?: string;
+  modality?: string;
 }
 
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
@@ -789,8 +791,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       } else if (frame.type === "activity") {
         if (typeof frame.step === "number" && typeof frame.stepBudget === "number")
           setStepProgress({ step: frame.step, stepBudget: frame.stepBudget });
-        if (frame.thumbnail && /^[A-Za-z0-9+/=]+$/.test(frame.thumbnail)) {
-          const shot = frame.thumbnail;
+        const shot =
+          frame.thumbnail && /^[A-Za-z0-9+/=]+$/.test(frame.thumbnail) ? frame.thumbnail : "";
+        const modality =
+          frame.modality === "text" || frame.modality === "screenshot" ? frame.modality : "";
+        if (shot || modality) {
           setItems((old) => {
             let index = -1;
             for (let cursor = old.length - 1; cursor >= 0; cursor -= 1) {
@@ -803,7 +808,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             const next = old.slice();
             const row = next[index];
             if (!row) return old;
-            next[index] = { ...row, thumbnail: shot };
+            next[index] = {
+              ...row,
+              ...(shot ? { thumbnail: shot } : {}),
+              ...(modality ? { modality } : {}),
+            };
             return next;
           });
         }

@@ -11,6 +11,7 @@ export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState(showRaw);
   const headline = activityHeadline(steps);
+  const modality = [...steps].reverse().find((step) => step.modality)?.modality;
   return (
     <article className="message activity-row">
       <button
@@ -21,6 +22,7 @@ export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
       >
         <ChevronRight size={14} aria-hidden="true" className={open ? "is-open" : ""} />
         <span>{headline}</span>
+        {modality ? <span className="activity-modality">{modality}</span> : null}
       </button>
       {open && (
         <div className="activity-body">

@@ -1027,6 +1027,17 @@ button.primary,
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
 
+.activity-modality {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border: var(--hairline-width) solid var(--border-subtle);
+  border-radius: var(--r-sm);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+}
+
 .activity-shot {
   display: block;
   width: 168px;

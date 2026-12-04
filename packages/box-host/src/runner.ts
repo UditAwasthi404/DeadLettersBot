@@ -63,10 +63,7 @@ import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import {
-  describeConnectedConnectors,
-  describeSubagentReadOnlyConnectors,
-} from "./connector-availability.ts";
-import {
+  type ToolLogEntry,
   browserFailureMessage,
   countBrowserActions,
   detectFallbacks,
@@ -74,8 +71,11 @@ import {
   filterCatalogForComputerMode,
   isBrowserDisconnectError,
   isComputerModeTask,
-  type ToolLogEntry,
 } from "./computer-mode.ts";
+import {
+  describeConnectedConnectors,
+  describeSubagentReadOnlyConnectors,
+} from "./connector-availability.ts";
 import { DESKTOP_NUDGE_MESSAGE, shouldNudgeDesktopUse } from "./desktop-nudge.ts";
 import { TranscriptAppendAfterCheckpointError } from "./errors.ts";
 import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
@@ -304,8 +304,7 @@ function activityLabelFor(name: string, args: Record<string, unknown>): string {
     if (action === "navigate" || action === "new_tab")
       return url ? `Opening ${url}` : "Opening a page";
     if (action === "switch_tab") return "Switching tab";
-    if (action === "key")
-      return `Pressing ${typeof args.key === "string" ? args.key : "a key"}`;
+    if (action === "key") return `Pressing ${typeof args.key === "string" ? args.key : "a key"}`;
   }
   if (name === "BrowserNavigate") return url ? `Opening ${url}` : "Opening a page";
   if (name === "BrowserClick") return query ? `Clicking “${query}”` : "Clicking";
@@ -313,6 +312,17 @@ function activityLabelFor(name: string, args: Record<string, unknown>): string {
   if (name === "BrowserScreenshot") return "Looking at the screen";
   if (name === "BrowserScroll") return "Scrolling";
   return action;
+}
+
+function toolModality(result: unknown): "text" | "screenshot" | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const row = result as { modality?: unknown; result?: unknown };
+  if (row.modality === "text" || row.modality === "screenshot") return row.modality;
+  if (row.result && typeof row.result === "object") {
+    const inner = (row.result as { modality?: unknown }).modality;
+    if (inner === "text" || inner === "screenshot") return inner;
+  }
+  return undefined;
 }
 
 function toolImages(result: object): ModelMessage["images"] {
@@ -512,10 +522,7 @@ async function compactHistory(
   return { messages: compacted, archiveId };
 }
 
-async function ensureBrowser(
-  ctx: RunContext,
-  opts: { force?: boolean } = {},
-): Promise<void> {
+async function ensureBrowser(ctx: RunContext, opts: { force?: boolean } = {}): Promise<void> {
   if (!opts.force && ctx.browser?.isConnected()) return;
 
   if (ctx.browser) {
@@ -1687,6 +1694,7 @@ ${server.cachedTools
         const shots = toolImages(tr);
         if (BROWSER_TOOLS.has(tc.name)) {
           const thumb = shots?.[0]?.data;
+          const modality = toolModality(tr.result);
           ctx.send({
             type: "activity",
             agentId: ctx.agentId,
@@ -1696,6 +1704,7 @@ ${server.cachedTools
             label: activityLabelFor(tc.name, tc.args),
             ...(livePlan ? { plan: livePlan } : {}),
             ...(thumb && thumb.length <= 48_000 ? { thumbnail: thumb } : {}),
+            ...(modality ? { modality } : {}),
           });
         }
         if (tc.name === "Computer" || tc.name === "BrowserClick" || tc.name === "BrowserType") {
