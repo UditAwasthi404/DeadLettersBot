@@ -76,6 +76,7 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.computer).toContain('action "find"');
     expect(s.computer).toContain('action "read"');
     expect(s.computer).toContain("page:2");
+    expect(s.computer).toContain("cookie/privacy dialog");
     expect(s.computer).toContain("screenshot");
     expect(s.computer.length).toBeGreaterThan(0);
   });

@@ -172,6 +172,45 @@ export function findRefByName(refs: readonly AxRef[], query: string): AxRef | nu
   return byRole.length === 1 ? (byRole[0] ?? null) : null;
 }
 
+/** Prefer Accept/Reject cookie controls so consent walls do not strand an empty or dialog-only tree. */
+const CONSENT_PATTERNS = [
+  /^accept all cookies$/i,
+  /^accept all$/i,
+  /^reject optional cookies$/i,
+  /^reject all$/i,
+  /^only essential cookies$/i,
+  /^only essential$/i,
+  /^agree and (continue|proceed)$/i,
+  /^i agree$/i,
+  /^allow all$/i,
+  /^got it$/i,
+  /^accept$/i,
+];
+
+export function findConsentRef(refs: readonly AxRef[]): AxRef | null {
+  const buttons = refs.filter(
+    (ref) => ref.role === "button" || ref.role === "link" || ref.role === "menuitem",
+  );
+  for (const pattern of CONSENT_PATTERNS) {
+    const hit = buttons.find((ref) => pattern.test(ref.name.trim()));
+    if (hit) return hit;
+  }
+  return (
+    buttons.find((ref) => /accept all|reject optional|only essential|agree/i.test(ref.name)) ?? null
+  );
+}
+
+export function looksLikeConsentWall(snap: AxSnapshot): boolean {
+  if (findConsentRef(snap.refs)) return true;
+  const blob = snap.outline.toLowerCase();
+  return (
+    blob.includes("your privacy") ||
+    blob.includes("accept all cookies") ||
+    blob.includes("reject optional cookies") ||
+    (blob.includes("cookie") && blob.includes("consent"))
+  );
+}
+
 export interface AxMatch {
   role: string;
   name: string;

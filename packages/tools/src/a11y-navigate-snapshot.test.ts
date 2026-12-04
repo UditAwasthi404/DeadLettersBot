@@ -151,6 +151,64 @@ describe("navigate + snapshot regressions (BBC→arXiv sequence)", () => {
   );
 
   test.skipIf(!launched)(
+    "settles empty tree then dismisses a delayed cookie wall before returning headlines",
+    async () => {
+      let hits = 0;
+      const server = createServer((_req, res) => {
+        hits += 1;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        // First paint is empty of controls; consent + articles appear after a short delay via JS.
+        res.end(`<!doctype html><title>News</title><body>
+<main id="root"></main>
+<script>
+setTimeout(() => {
+  root.innerHTML = \`
+  <div role="dialog" aria-label="Your privacy, your choice">
+    <h1>Your privacy, your choice</h1>
+    <button id="accept">Accept all cookies</button>
+  </div>
+  <article><h2>AI chip race heats up</h2><a href="/a">OpenAI launches new model</a></article>
+  \`;
+  document.getElementById('accept').onclick = () => {
+    document.querySelector('[role=dialog]')?.remove();
+  };
+}, 700);
+</script></body>`);
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      const browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      const session = new BrowserSession();
+      await session.attachPageForTests(page);
+      try {
+        const nav = (await session.computer({
+          action: "navigate",
+          url: `http://127.0.0.1:${port}/`,
+        })) as {
+          ok?: boolean;
+          poor?: boolean;
+          modality?: string;
+          outline?: string;
+          refCount?: number;
+        };
+        expect(nav.ok).toBe(true);
+        expect(nav.modality).toBe("text");
+        expect(nav.poor).not.toBe(true);
+        expect(nav.outline ?? "").toContain("AI chip race heats up");
+        expect(nav.refCount ?? 0).toBeGreaterThan(0);
+        expect(hits).toBeGreaterThan(0);
+      } finally {
+        await session.disconnect().catch(() => {});
+        await browser.close();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+    30_000,
+  );
+
+  test.skipIf(!launched)(
     "D/E: paging, find, read, expect miss takes a screenshot and marks poor",
     async () => {
       const server = createServer((_req, res) => {

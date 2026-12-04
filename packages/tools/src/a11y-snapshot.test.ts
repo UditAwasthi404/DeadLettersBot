@@ -7,8 +7,10 @@ import {
   chooseModality,
   diffOutlines,
   estimateTokens,
+  findConsentRef,
   findRefByName,
   fullOutlineText,
+  looksLikeConsentWall,
   parseRef,
   readableFromSnapshot,
   searchSnapshot,
@@ -136,6 +138,20 @@ describe("accessibility snapshots", () => {
     expect(aiAt).toBeGreaterThanOrEqual(0);
     expect(navAt).toBeGreaterThan(aiAt);
     expect(body.indexOf("Home")).toBe(-1);
+  });
+
+  test("finds Nature-style Accept all cookies on a consent wall", () => {
+    const snap = buildSnapshot(
+      [
+        node({ id: "root", role: "RootWebArea", childIds: ["dlg"] }),
+        node({ id: "dlg", role: "dialog", name: "Your privacy, your choice", childIds: ["a", "r"] }),
+        node({ id: "a", role: "button", name: "Accept all cookies", backendNodeId: 1 }),
+        node({ id: "r", role: "button", name: "Reject optional cookies", backendNodeId: 2 }),
+      ],
+      { snapshotId: "sconsent" },
+    );
+    expect(looksLikeConsentWall(snap)).toBe(true);
+    expect(findConsentRef(snap.refs)?.name).toBe("Accept all cookies");
   });
 
   test("find and read search the full tree including later pages", () => {

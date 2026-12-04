@@ -10,8 +10,10 @@ import {
   type AxSnapshot,
   chooseModality,
   diffOutlines,
+  findConsentRef,
   findRefByName,
   fullOutlineText,
+  looksLikeConsentWall,
   parseRef,
   readableFromSnapshot,
   searchSnapshot,
@@ -446,18 +448,59 @@ export class BrowserSession {
   private async attachPerception(page: Page): Promise<Record<string, unknown>> {
     // After navigate/new_tab always snapshot the current tab from scratch — never a stale diff.
     this.invalidateAx();
+    if (this.perception === "tree") {
+      await this.settleAxTree(page);
+    }
     const perceived = await this.perceive(
       page,
       { action: this.perception === "screenshot" ? "look" : "snapshot" },
-      { explicit: true },
+      { explicit: true, settled: true },
     );
     return perceived;
+  }
+
+  /**
+   * Wait for a non-empty accessibility tree and clear cookie/consent walls.
+   * Nature and similar sites paint an empty tree first, then a consent dialog.
+   */
+  private async settleAxTree(page: Page): Promise<AxSnapshot> {
+    let tree = await this.waitForAxContent(page);
+    const consent = findConsentRef(tree.refs);
+    if (consent || looksLikeConsentWall(tree)) {
+      const target = consent ?? findConsentRef(tree.refs);
+      if (target) {
+        try {
+          await actOnRef(page, target, "click");
+          await page.waitForTimeout(450).catch(() => {});
+        } catch {
+          // Consent controls can remount; fall through and re-read the tree.
+        }
+        tree = await this.waitForAxContent(page, 4_000);
+      }
+    }
+    this.axSnapshot = tree;
+    this.axOutline = tree.outline;
+    return tree;
+  }
+
+  private async waitForAxContent(page: Page, budgetMs = 6_000): Promise<AxSnapshot> {
+    const deadline = Date.now() + budgetMs;
+    let tree = await snapshotPage(page);
+    while (Date.now() < deadline) {
+      const hasInteractive = tree.refs.length > 0;
+      const empty = tree.poor && /empty/i.test(tree.poorReason ?? "");
+      if (hasInteractive && !empty) return tree;
+      if (hasInteractive && looksLikeConsentWall(tree)) return tree;
+      await page.waitForTimeout(200).catch(() => {});
+      tree = await snapshotPage(page);
+    }
+    return tree;
   }
 
   private async perceive(
     page: Page,
     request: Pick<ComputerRequest, "action" | "cursor" | "page" | "expand" | "expect">,
-    options: { explicit?: boolean } = {},
+    options: { explicit?: boolean; settled?: boolean } = {},
   ): Promise<Record<string, unknown>> {
     if (
       this.perception === "screenshot" ||
@@ -468,18 +511,59 @@ export class BrowserSession {
       return this.look(page, request.action);
     }
     const pageIndex = this.snapshotPageIndex(request);
-    let tree = await snapshotPage(page, {
-      ...(pageIndex ? { page: pageIndex } : {}),
-      ...(request.expand ? { expandRef: request.expand } : {}),
-    });
+    const explicit = options.explicit === true || request.action === "snapshot";
+    if (explicit && !options.settled && this.perception === "tree") {
+      const settled = await this.settleAxTree(page);
+      // If the caller asked for a later page/expand, rebuild from the settled DOM.
+      if (pageIndex || request.expand) {
+        const rebuilt = await snapshotPage(page, {
+          ...(pageIndex ? { page: pageIndex } : {}),
+          ...(request.expand ? { expandRef: request.expand } : {}),
+        });
+        this.axSnapshot = rebuilt;
+        this.axOutline = rebuilt.outline;
+      } else if (settled) {
+        // keep settled snapshot
+      }
+    }
+    let tree =
+      this.axSnapshot && options.settled && !pageIndex && !request.expand
+        ? this.axSnapshot
+        : await snapshotPage(page, {
+            ...(pageIndex ? { page: pageIndex } : {}),
+            ...(request.expand ? { expandRef: request.expand } : {}),
+          });
+    // Last chance: empty tree on an explicit read — wait once more before declaring poor.
+    if (explicit && tree.refs.length === 0 && /empty/i.test(tree.poorReason ?? "empty")) {
+      tree = await this.waitForAxContent(page, 3_000);
+    }
+    if (explicit && looksLikeConsentWall(tree)) {
+      const consent = findConsentRef(tree.refs);
+      if (consent) {
+        try {
+          await actOnRef(page, consent, "click");
+          await page.waitForTimeout(450).catch(() => {});
+          tree = await this.waitForAxContent(page, 4_000);
+        } catch {
+          // Keep the consent tree so the model can click manually.
+        }
+      }
+    }
     const previous = this.axOutline;
     this.axSnapshot = tree;
     this.axOutline = tree.outline;
-    const explicit = options.explicit === true || request.action === "snapshot";
     const diff = previous ? diffOutlines(previous, tree.outline) : "";
     let matches: ReturnType<typeof searchSnapshot> = [];
     let expected = true;
     let expectation = "";
+    let hint = "";
+    if (tree.poor && /empty/i.test(tree.poorReason ?? "")) {
+      hint =
+        "Accessibility tree was empty after load. Wait, dismiss cookies if shown, snapshot again, then find/read. Do not stop the task.";
+    } else if (looksLikeConsentWall(tree)) {
+      hint =
+        "A cookie/consent dialog is still open. Click Accept/Reject from the snapshot refs, then snapshot again.";
+    }
     if (request.expect) {
       const needle = request.expect.toLowerCase();
       const full = fullOutlineText(tree).toLowerCase();
@@ -539,6 +623,7 @@ export class BrowserSession {
         page: tree.page,
         pages: tree.pages,
         refCount: tree.refs.length,
+        ...(hint ? { hint } : {}),
         ...(request.expect ? { expectation, verified: expected, matches } : {}),
         observationBytes: image.bytes + (explicit ? tree.outline.length : textBody.length),
         observationTokens: Math.ceil(
@@ -561,6 +646,7 @@ export class BrowserSession {
       refCount: tree.refs.length,
       poor: tree.poor,
       ...(tree.poorReason ? { poorReason: tree.poorReason } : {}),
+      ...(hint ? { hint } : {}),
       ...(request.expect ? { expectation, verified: expected, matches } : {}),
       observationBytes: textBody.length,
       observationTokens: Math.ceil(textBody.length / 4),
