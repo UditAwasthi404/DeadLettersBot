@@ -5,12 +5,21 @@ import { existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Download, type Page, chromium } from "playwright";
+import { actOnRef, captureJpeg, snapshotPage } from "./a11y-browser.ts";
+import {
+  type AxSnapshot,
+  chooseModality,
+  diffOutlines,
+  findRefByName,
+  parseRef,
+} from "./a11y-snapshot.ts";
 import {
   type ComputerRuntime,
   emptyRuntime,
   performClick,
   runComputerAction,
 } from "./browser-actions.ts";
+import { credentialWall } from "./computer-recovery.ts";
 import {
   type ComputerRequest,
   cssToScreen,
@@ -22,6 +31,21 @@ import { RECORDING_EVENT_CAP, RECORDING_LIMIT_MS, recordingAccepts } from "./rec
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function targetAction(action: string): boolean {
+  return [
+    "click",
+    "double_click",
+    "right_click",
+    "type",
+    "scroll",
+    "drag",
+    "move",
+    "find",
+    "focus",
+    "select",
+  ].includes(action);
 }
 
 function isDisconnectResult(result: unknown): boolean {
@@ -112,6 +136,23 @@ export class BrowserSession {
   private dpr = 1;
   /** True when this process launched Chromium and may relaunch it after a crash. */
   private localOwned = false;
+  /** Tree-first perception. Screenshot mode is the comparison path. */
+  private perception: "tree" | "screenshot" = "tree";
+  private axSnapshot: AxSnapshot | null = null;
+  private axOutline = "";
+  private axMisses = 0;
+  private pendingBytes = 0;
+
+  setPerception(mode: "tree" | "screenshot"): void {
+    this.perception = mode;
+    this.axSnapshot = null;
+    this.axOutline = "";
+    this.axMisses = 0;
+  }
+
+  get perceptionMode(): "tree" | "screenshot" {
+    return this.perception;
+  }
   private recording: {
     events: BrowserRecordEvent[];
     stopListen: () => void;
@@ -203,6 +244,10 @@ export class BrowserSession {
     this.currentTabId = null;
     this.tabs.clear();
     this.runtime = emptyRuntime();
+    this.axSnapshot = null;
+    this.axOutline = "";
+    this.axMisses = 0;
+    this.pendingBytes = 0;
   }
 
   private requirePage(): Page {
@@ -346,16 +391,271 @@ export class BrowserSession {
         const recovered = await this.recoverPage();
         if (!recovered) throw new Error("browser page not connected");
       }
-      const special = await this.sessionAction(request);
-      if (special) return special;
-      const outcome = await runComputerAction(this.requirePage(), request, this.runtime, {
+      if (request.action === "snapshot" || request.action === "look") {
+        return await this.perceive(this.requirePage(), request);
+      }
+      const bound = await this.bindTreeRef(request);
+      if (this.usesAxRef(bound)) return await this.actByRef(bound);
+      if (this.perception === "screenshot" && targetAction(bound.action)) {
+        const seen = await this.perceive(this.requirePage(), { action: "look" });
+        this.pendingBytes += Number(seen.observationBytes ?? 0);
+      }
+      const special = await this.sessionAction(bound);
+      if (special) return this.withPending(special);
+      const outcome = await runComputerAction(this.requirePage(), bound, this.runtime, {
         movePointer: (point) => this.aim(point.x, point.y),
       });
       this.runtime = outcome.runtime;
-      return outcome.image ? { ...outcome.result, image: outcome.image } : outcome.result;
+      const result = outcome.image ? { ...outcome.result, image: outcome.image } : outcome.result;
+      return this.withPending(result);
     } catch (err) {
       return { error: errMsg(err) };
     }
+  }
+
+  private async look(page: Page, action: string): Promise<Record<string, unknown>> {
+    const image = await captureJpeg(page);
+    return {
+      ok: true,
+      action: action === "look" || action === "screenshot" || action === "zoom" ? action : "look",
+      modality: "screenshot",
+      modalityReason: this.perception === "screenshot" ? "screenshot-only" : "model asked to look",
+      observationBytes: image.bytes,
+      observationTokens: Math.ceil(image.bytes / 4),
+      image: { mediaType: "image/jpeg", data: image.data },
+    };
+  }
+
+  private async attachPerception(page: Page): Promise<Record<string, unknown>> {
+    const perceived = await this.perceive(page, {
+      action: this.perception === "screenshot" ? "look" : "snapshot",
+    });
+    return perceived;
+  }
+
+  private async perceive(
+    page: Page,
+    request: Pick<ComputerRequest, "action" | "cursor" | "expand">,
+  ): Promise<Record<string, unknown>> {
+    if (
+      this.perception === "screenshot" ||
+      request.action === "look" ||
+      request.action === "screenshot" ||
+      request.action === "zoom"
+    ) {
+      return this.look(page, request.action);
+    }
+    const tree = await snapshotPage(page, {
+      ...(request.cursor ? { page: request.cursor } : {}),
+      ...(request.expand ? { expandRef: request.expand } : {}),
+    });
+    // A new reading gets its own id. Reuse the builder id from this call.
+    const previous = this.axOutline;
+    this.axSnapshot = tree;
+    this.axOutline = tree.outline;
+    const decision = chooseModality({
+      action: request.action,
+      poor: tree.poor,
+      ...(tree.poorReason ? { poorReason: tree.poorReason } : {}),
+      verifyMisses: this.axMisses,
+    });
+    const diff = previous ? diffOutlines(previous, tree.outline) : "";
+    const textBody =
+      request.cursor || request.expand || !previous ? tree.outline : diff || tree.outline;
+    if (decision.modality === "screenshot") {
+      const image = await captureJpeg(page);
+      return {
+        ok: true,
+        action: "snapshot",
+        modality: "screenshot",
+        modalityReason: decision.reason,
+        snapshotId: tree.snapshotId,
+        poor: tree.poor,
+        ...(tree.poorReason ? { modalityDetail: tree.poorReason } : {}),
+        observationBytes: image.bytes,
+        observationTokens: Math.ceil(image.bytes / 4),
+        image: { mediaType: "image/jpeg", data: image.data },
+      };
+    }
+    return {
+      ok: true,
+      action: "snapshot",
+      modality: "text",
+      modalityReason: decision.reason,
+      snapshotId: tree.snapshotId,
+      outline: textBody,
+      ...(diff ? { diff } : {}),
+      truncated: tree.truncated,
+      page: tree.page,
+      pages: tree.pages,
+      refCount: tree.refs.length,
+      poor: tree.poor,
+      observationBytes: textBody.length,
+      observationTokens: Math.ceil(textBody.length / 4),
+    };
+  }
+
+  private withPending(result: unknown): unknown {
+    const extra = this.pendingBytes;
+    this.pendingBytes = 0;
+    if (!extra || !result || typeof result !== "object") return result;
+    const row = result as { observationBytes?: number; observationTokens?: number };
+    const bytes = extra + Number(row.observationBytes ?? 0);
+    return {
+      ...row,
+      observationBytes: bytes,
+      observationTokens: Math.ceil(bytes / 4),
+      ...(this.perception === "screenshot"
+        ? {
+            modality: "screenshot",
+            modalityReason: row.observationBytes ? "screenshot" : "screenshot-only",
+          }
+        : {}),
+    };
+  }
+
+  private async bindTreeRef(request: ComputerRequest): Promise<ComputerRequest> {
+    if (this.perception !== "tree" || request.ref || !request.query) return request;
+    if (
+      !["click", "double_click", "right_click", "type", "select", "focus", "scroll"].includes(
+        request.action,
+      )
+    ) {
+      return request;
+    }
+    if (!this.axSnapshot) {
+      const seen = await this.perceive(this.requirePage(), { action: "snapshot" });
+      this.pendingBytes += Number(seen.observationBytes ?? 0);
+    }
+    const found = this.axSnapshot ? findRefByName(this.axSnapshot.refs, request.query) : null;
+    if (!found) return request;
+    return { ...request, ref: found.ref };
+  }
+
+  private usesAxRef(request: ComputerRequest): boolean {
+    return Boolean(request.ref && parseRef(request.ref));
+  }
+
+  private async actByRef(request: ComputerRequest): Promise<Record<string, unknown>> {
+    const parsed = parseRef(request.ref ?? "");
+    const current = this.axSnapshot;
+    if (!parsed || !current) {
+      return {
+        ok: false,
+        action: request.action,
+        error: "STALE_REF: take a new snapshot",
+        modality: "text",
+      };
+    }
+    if (parsed.snapshotId && parsed.snapshotId !== current.snapshotId) {
+      return {
+        ok: false,
+        action: request.action,
+        error: "STALE_REF: that ref belongs to an older snapshot",
+        modality: "text",
+        modalityReason: "stale ref",
+      };
+    }
+    const target = current.refs.find((ref) => ref.ref === parsed.key);
+    if (!target) {
+      return {
+        ok: false,
+        action: request.action,
+        error: "STALE_REF: ref is not in the latest snapshot",
+        modality: "text",
+      };
+    }
+    if (request.action === "type" || request.action === "select") {
+      const wall = credentialWall(
+        this.requirePage().url(),
+        [],
+        `${request.query ?? ""} ${target.name} ${request.text ?? ""}`,
+      );
+      if (wall) {
+        return {
+          ok: false,
+          askUser: true,
+          action: request.action,
+          message: wall,
+          pausedForUser: true,
+          modality: "text",
+        };
+      }
+    }
+    const kind = request.action;
+    if (
+      kind !== "click" &&
+      kind !== "double_click" &&
+      kind !== "right_click" &&
+      kind !== "type" &&
+      kind !== "select" &&
+      kind !== "focus" &&
+      kind !== "scroll"
+    ) {
+      return { ok: false, action: kind, error: "that action has no accessibility ref" };
+    }
+    try {
+      await actOnRef(this.requirePage(), target, kind, request.text ?? "");
+      await this.requirePage()
+        .waitForTimeout(200)
+        .catch(() => {});
+    } catch (err) {
+      this.axMisses += 1;
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        action: kind,
+        error: message.startsWith("STALE_REF") ? message : `STALE_REF: ${message}`,
+        modality: "text",
+        modalityReason: "stale ref",
+      };
+    }
+    const before = this.axOutline;
+    const after = await snapshotPage(this.requirePage());
+    this.axSnapshot = after;
+    this.axOutline = after.outline;
+    const diff = diffOutlines(before, after.outline);
+    const expected = request.expect
+      ? after.outline.toLowerCase().includes(request.expect.toLowerCase())
+      : diff !== "no change";
+    if (expected) this.axMisses = 0;
+    else this.axMisses += 1;
+    if (!expected && this.axMisses >= 2) {
+      const image = await captureJpeg(this.requirePage());
+      return this.withPending({
+        ok: true,
+        action: kind,
+        ref: target.ref,
+        verified: false,
+        changed: diff !== "no change",
+        diff,
+        modality: "screenshot",
+        modalityReason: "verification failed twice",
+        snapshotId: after.snapshotId,
+        observationBytes: diff.length + image.bytes,
+        observationTokens: Math.ceil((diff.length + image.bytes) / 4),
+        image: { mediaType: "image/jpeg", data: image.data },
+        ...(request.expect ? { expectation: `Did not see "${request.expect}".` } : {}),
+      }) as Record<string, unknown>;
+    }
+    return this.withPending({
+      ok: true,
+      action: kind,
+      ref: target.ref,
+      verified: expected,
+      changed: diff !== "no change",
+      diff,
+      modality: "text",
+      modalityReason: `acted on ${target.ref}`,
+      snapshotId: after.snapshotId,
+      observationBytes: diff.length,
+      observationTokens: Math.ceil(diff.length / 4),
+      ...(request.expect
+        ? {
+            expectation: expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`,
+          }
+        : {}),
+    }) as Record<string, unknown>;
   }
 
   /** Open a new page on a live browser, or relaunch Chromium when this session owns it. */
@@ -446,10 +746,7 @@ export class BrowserSession {
       const title = await next.title().catch(() => "");
       const url = next.url();
       const verified = target ? this.urlMatchesTarget(url, target) : Boolean(this.tabs.get(tabId));
-      const shot = await runComputerAction(next, { action: "screenshot" }, this.runtime, {
-        movePointer: (point) => this.aim(point.x, point.y),
-      });
-      this.runtime = shot.runtime;
+      const seen = await this.attachPerception(next);
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "new_tab",
         detail: target ?? url,
@@ -457,6 +754,7 @@ export class BrowserSession {
         evidence: verified ? `Opened tab ${tabId} at ${url}` : "Tab opened but URL mismatch",
       });
       return {
+        ...seen,
         ok: verified,
         action: "new_tab",
         tabId,
@@ -467,10 +765,6 @@ export class BrowserSession {
         tabs: this.tabSnapshot(),
         ...(target ? { navigated: target } : {}),
         progress: this.runtime.memory,
-        ...(shot.image ? { image: shot.image } : {}),
-        ...(shot.result && typeof shot.result === "object"
-          ? { imageBytes: (shot.result as { imageBytes?: number }).imageBytes }
-          : {}),
       };
     }
     if (request.action === "navigate") {
@@ -487,10 +781,7 @@ export class BrowserSession {
       const title = await page.title().catch(() => "");
       const url = page.url();
       const verified = this.urlMatchesTarget(url, target);
-      const shot = await runComputerAction(page, { action: "screenshot" }, this.runtime, {
-        movePointer: (point) => this.aim(point.x, point.y),
-      });
-      this.runtime = shot.runtime;
+      const seen = await this.attachPerception(page);
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "navigate",
         detail: target,
@@ -500,6 +791,7 @@ export class BrowserSession {
           : `Navigate did not confirm ${target} (at ${url})`,
       });
       return {
+        ...seen,
         ok: verified,
         action: "navigate",
         url,
@@ -508,10 +800,6 @@ export class BrowserSession {
         verified,
         tabs: this.tabSnapshot(),
         progress: this.runtime.memory,
-        ...(shot.image ? { image: shot.image } : {}),
-        ...(shot.result && typeof shot.result === "object"
-          ? { imageBytes: (shot.result as { imageBytes?: number }).imageBytes }
-          : {}),
       };
     }
     if (request.action === "close_tab") {
@@ -544,6 +832,8 @@ export class BrowserSession {
         return { ok: false, action: "switch_tab", message: "That tab is not open." };
       this.page = next;
       this.currentTabId = chosen.id;
+      this.axSnapshot = null;
+      this.axOutline = "";
       await next.bringToFront().catch(() => {});
       this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
       return {

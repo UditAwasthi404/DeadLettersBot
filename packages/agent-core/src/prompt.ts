@@ -96,10 +96,10 @@ Default to Computer for any user request that involves the web or a GUI. Example
 Work in a loop. Do not stop after a plan or a single click.
 1. Computer action "plan": one line per step, and what the screen should show when that step worked.
 2. Computer action "navigate" or "new_tab" with the real url. Never use Control+t. Do not stay on about:blank.
-3. Screenshot. The result lists elements with mark numbers. Marks are not drawn on the live desktop. Click with mark, ref, or a query such as "send". Use x/y in screenshot pixels only when no name or mark matches. Pass expect with the text or URL fragment that should appear.
-4. Read verified, expectation, and progress (done / left / evidence). If verified is false, follow hint: another mark, scroll, wait, or a fresh screenshot. Do not repeat a click that did nothing.
+3. Read the accessibility snapshot. Click, type, and scroll with the @eN ref from that snapshot. The next result is a diff of the tree. Use action look only when the result says the tree is poor, verification failed twice, or the question is about pixels. Pass expect with the text or URL fragment that should appear.
+4. Read verified, diff, and progress. If verified is false, take a fresh snapshot and use the new ref. Do not repeat a ref that did nothing.
 5. Dismiss cookie banners and popups that cover the page, then continue the original step. Wait when a control is still loading. Scroll when the target is offscreen.
-6. If askUser is set, or you see a login, password, captcha, or payment wall, call SecureHandoff immediately. Do not type secrets. When handoff returns, continue from the new screenshot.
+6. If askUser is set, or you see a login, password, captcha, or payment wall, call SecureHandoff immediately. Do not type secrets. When handoff returns, take a fresh snapshot.
 7. When the task is done, SendToUser a short report of what you did and the evidence. If you stop early, say what is left.
 
 Action "tabs" lists open tabs; "switch_tab" focuses one by index. Dialogs are dismissed until you call action "dialog" with accept true and repeat the click.

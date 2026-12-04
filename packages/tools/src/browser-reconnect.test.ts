@@ -43,13 +43,15 @@ describe("browser reconnect and fail-loud behavior", () => {
             verified?: boolean;
             title?: string;
             url?: string;
-            image?: unknown;
+            modality?: string;
+            outline?: string;
           };
           expect(second.ok).toBe(true);
           expect(second.verified).toBe(true);
           expect(second.title).toBe("Recovered");
           expect(second.url).toContain(`127.0.0.1:${port}`);
-          expect(second.image).toBeTruthy();
+          expect(second.modality).toBe("text");
+          expect(second.outline).toContain("Recovered");
         } finally {
           await new Promise<void>((resolve) => server.close(() => resolve()));
         }
