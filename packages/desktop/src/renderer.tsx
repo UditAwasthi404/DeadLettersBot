@@ -11,13 +11,19 @@ import {
   TextField,
 } from "@radix-ui/themes";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Bookmark,
   Bot as BotIcon,
   BrainCircuit,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Computer,
+  FileText,
   GitFork,
+  Globe,
   Link2,
   ListChecks,
   LoaderCircle,
@@ -27,6 +33,7 @@ import {
   PanelRight,
   Plug,
   Plus,
+  Search,
   Settings2,
   ShieldCheck,
   Square,
@@ -573,13 +580,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [rightWidth, setRightWidth] = useState(() => {
     try {
       const raw = Number(localStorage.getItem("agentos:right-w"));
-      return Number.isFinite(raw) && raw >= 320 && raw <= 340 ? raw : 332;
+      return Number.isFinite(raw) && raw >= 320 && raw <= 440 ? raw : 360;
     } catch {
-      return 340;
+      return 360;
     }
   });
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
+  const [libraryExpanded, setLibraryExpanded] = useState(false);
+  const [suggestionsHidden, setSuggestionsHidden] = useState(false);
+  const [composerMultiline, setComposerMultiline] = useState(false);
   const [mainScrolled, setMainScrolled] = useState(false);
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
   useEffect(() => {
@@ -726,6 +737,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [notice, setNotice] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerDockRef = useRef<HTMLDivElement>(null);
   const confirmationResolver = useRef<((confirmed: boolean) => void) | null>(null);
   const [localAccess, setLocalAccess] = useState<LocalPolicy>("always_confirm");
   const [pendingLocal, setPendingLocal] = useState<{
@@ -3039,12 +3051,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     screenMode === "handoff" ||
     (screenMode === "view" &&
       (screenPresentation === "fullscreen" || screenPresentation === "expanded"));
-  const progressPct =
-    stepProgress && stepProgress.stepBudget > 0
-      ? (stepProgress.step / stepProgress.stepBudget) * 100
-      : activeRun
-        ? 12
-        : 0;
+
+  useEffect(() => {
+    const dock = composerDockRef.current;
+    const messages = scrollRef.current;
+    if (!dock || !messages) return;
+    const sync = () => {
+      const pad = Math.round(dock.getBoundingClientRect().height) + 24;
+      messages.style.paddingBottom = `${pad}px`;
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [workspace, draft, pendingFiles.length, composerMultiline, computerInMain]);
+
   const startPanelResize = (side: "left" | "right", event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const startX = event.clientX;
@@ -3057,7 +3078,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         if (next <= 72) setSidebarCollapsed(true);
         else setSidebarCollapsed(false);
       } else {
-        setRightWidth(Math.min(340, Math.max(320, start - delta)));
+        setRightWidth(Math.min(440, Math.max(320, start - delta)));
       }
     };
     const onUp = () => {
@@ -5242,125 +5263,136 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               (screenPresentation !== "fullscreen" &&
                 screenMode !== "handoff" &&
                 screenMode !== "control")) && (
-              <form
-                className={`composer${dragOver ? " dragover" : ""}`}
-                onSubmit={(e) => void sendPrompt(e)}
-                onDragEnter={(event) => {
-                  event.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDragOver(false);
-                  void addDroppedFiles(event.dataTransfer.files).catch((err) =>
-                    setError(err instanceof Error ? err.message : String(err)),
-                  );
-                }}
-              >
-                {pendingFiles.length > 0 && (
-                  <div className="attachment-list">
-                    {pendingFiles.map((file) => (
-                      <span className="attachment-chip" key={file.id}>
-                        {file.name}
-                        <AppButton
-                          type="button"
-                          className="attachment-remove"
-                          aria-label={`Remove ${file.name}`}
-                          title="Remove attachment"
-                          onClick={() =>
-                            setPendingFiles((current) =>
-                              current.filter((item) => item.id !== file.id),
-                            )
-                          }
-                        >
-                          <X size={12} aria-hidden="true" />
-                        </AppButton>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="composer-icon"
-                  title="Attach files"
-                  aria-label="Attach files"
-                  disabled={!botId}
-                  onClick={() => fileInputRef.current?.click()}
+              <div className="composer-dock" ref={composerDockRef}>
+                <form
+                  className={[
+                    "composer",
+                    dragOver ? "dragover" : "",
+                    composerMultiline ? "is-multiline" : "",
+                    draft.trim() || pendingFiles.length > 0 ? "is-ready" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onSubmit={(e) => void sendPrompt(e)}
+                  onDragEnter={(event) => {
+                    event.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDragOver(false);
+                    void addDroppedFiles(event.dataTransfer.files).catch((err) =>
+                      setError(err instanceof Error ? err.message : String(err)),
+                    );
+                  }}
                 >
-                  <Plus size={18} aria-hidden="true" />
-                </button>
-                <TextArea
-                  ref={composerRef}
-                  value={draft}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    const node = event.target;
-                    node.style.height = "0px";
-                    node.style.height = `${Math.min(180, node.scrollHeight)}px`;
-                  }}
-                  placeholder={
-                    botId
-                      ? `Message ${selectedBot?.name ?? "your agent"}`
-                      : "Connect and choose a bot"
-                  }
-                  disabled={!botId}
-                  rows={1}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  className="app-textarea"
-                />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    const files = event.target.files;
-                    if (files?.length)
-                      void addDroppedFiles(files).catch((err) =>
-                        setError(err instanceof Error ? err.message : String(err)),
-                      );
-                    event.target.value = "";
-                  }}
-                />
-                <div className="composer-footer">
+                  {pendingFiles.length > 0 && (
+                    <div className="attachment-list">
+                      {pendingFiles.map((file) => (
+                        <span className="attachment-chip" key={file.id}>
+                          {file.name}
+                          <AppButton
+                            type="button"
+                            className="attachment-remove"
+                            aria-label={`Remove ${file.name}`}
+                            title="Remove attachment"
+                            onClick={() =>
+                              setPendingFiles((current) =>
+                                current.filter((item) => item.id !== file.id),
+                              )
+                            }
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </AppButton>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="composer-icon"
-                    aria-label="Voice"
-                    title="Voice input isn't available on this desktop yet"
-                    onClick={() => setNotice("Voice input isn't available on this desktop yet")}
+                    title="Attach files"
+                    aria-label="Attach files"
+                    disabled={!botId}
+                    onClick={() => fileInputRef.current?.click()}
                   >
-                    <Mic size={16} aria-hidden="true" />
+                    <Plus size={18} aria-hidden="true" />
                   </button>
-                  <Button
-                    type="submit"
-                    variant="solid"
-                    className="primary"
-                    disabled={
-                      sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)
+                  <TextArea
+                    ref={composerRef}
+                    value={draft}
+                    onChange={(event) => {
+                      setDraft(event.target.value);
+                      const node = event.target;
+                      node.style.height = "0px";
+                      const next = Math.min(200, node.scrollHeight);
+                      node.style.height = `${next}px`;
+                      setComposerMultiline(next > 40);
+                    }}
+                    placeholder={
+                      botId
+                        ? `Message ${selectedBot?.name ?? "your agent"}`
+                        : "Connect and choose a bot"
                     }
-                    aria-busy={sendingPrompt}
-                    aria-label={sendingPrompt ? "Sending message" : "Send message"}
-                    title="Send · Enter"
-                  >
-                    {sendingPrompt ? (
-                      <LoaderCircle className="glyph spin" aria-hidden="true" />
-                    ) : (
-                      <ArrowUp className="glyph" aria-hidden="true" />
-                    )}
-                  </Button>
-                </div>
-              </form>
+                    disabled={!botId}
+                    rows={1}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                    className="app-textarea"
+                  />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(event) => {
+                      const files = event.target.files;
+                      if (files?.length)
+                        void addDroppedFiles(files).catch((err) =>
+                          setError(err instanceof Error ? err.message : String(err)),
+                        );
+                      event.target.value = "";
+                    }}
+                  />
+                  <div className="composer-footer">
+                    <button
+                      type="button"
+                      className="composer-icon"
+                      aria-label="Voice"
+                      title="Voice input isn't available on this desktop yet"
+                      onClick={() => setNotice("Voice input isn't available on this desktop yet")}
+                    >
+                      <Mic size={16} aria-hidden="true" />
+                    </button>
+                    <Button
+                      type="submit"
+                      variant="solid"
+                      className="primary"
+                      disabled={
+                        sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)
+                      }
+                      aria-busy={sendingPrompt}
+                      aria-label={sendingPrompt ? "Sending message" : "Send message"}
+                      title="Send · Enter"
+                    >
+                      {sendingPrompt ? (
+                        <LoaderCircle className="glyph spin" aria-hidden="true" />
+                      ) : (
+                        <ArrowUp className="glyph" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                </form>
+              </div>
             )}
           <AlertDialog.Root
             open={confirmation !== null}
@@ -5625,15 +5657,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           onPointerDown={(event) => startPanelResize("right", event)}
         />
         <div className="sp-now">
-          <div className="sp-now-head">
-            <AgentAvatar name={selectedBot?.name ?? "Agent"} />
-            <div>
-              <strong>{selectedBot?.name ?? "Choose an agent"}</strong>
-              <div className="sp-player-sub">
-                {agentActivity || (activeRun ? "Working" : "Ready")}
-              </div>
-            </div>
+          <div className="sp-agent-top">
+            {rightTab === "library" ? (
+              <button
+                type="button"
+                className="sp-agent-circle"
+                aria-label="Search library"
+                title="Search"
+                onClick={() => setCommandOpen(true)}
+              >
+                <Search size={18} aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="sp-agent-top-spacer" aria-hidden="true" />
+            )}
+            <span aria-hidden="true" />
+            <button
+              type="button"
+              className="sp-agent-circle"
+              aria-label="Hide agent panel"
+              title="Hide agent panel"
+              onClick={() => setRightCollapsed(true)}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
           </div>
+          <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
           <div className="sp-tabs" role="tablist" aria-label="Agent panel">
             <button
               type="button"
@@ -5654,67 +5703,341 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               Library
             </button>
           </div>
-          <div className="sp-computer-card">
-            <div className="sp-overline">Computer</div>
-            {!computerInMain && screenMode && screenBotId ? (
-              <AgentScreen
-                chrome="stage"
-                presentation="docked"
-                mode={screenMode}
-                phase={screenPhase}
-                botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
-                modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
-                status={agentActivity || screenStatus}
-                error={screenError}
-                reason={handoff?.reason}
-                interactive={false}
-                canvasRef={setScreenCanvas}
-                paused={pausedRun}
-                onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
-                onClose={() => setScreenMode(null)}
-                onSetMode={() => {}}
-                onReturnControl={() => void returnControl()}
-              />
-            ) : !computerInMain ? (
-              <div className="sp-stage" aria-hidden="true" />
-            ) : null}
-            {activeRun && progressPct > 0 ? (
-              <div
-                className="sp-progress"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(progressPct)}
-              >
-                <span style={{ width: `${Math.min(100, progressPct)}%` }} />
-              </div>
-            ) : null}
-            <p className="sp-player-sub">
-              {computerInMain
-                ? "Live view is in the main panel."
-                : agentActivity || "The computer stays here until you take over."}
-            </p>
-            {!computerInMain ? (
-              <AppButton
-                type="button"
-                className="primary"
-                disabled={!botId}
-                onClick={() => {
-                  if (!botId) return;
-                  setScreenMode("control");
-                  setScreenPresentation("fullscreen");
-                }}
-              >
-                Take over
-              </AppButton>
-            ) : null}
+          <div className="sp-agent-scroll">
+            {rightTab === "activity" ? (
+              <>
+                <section className="sp-agent-section">
+                  <div className="sp-agent-label">Tasks</div>
+                  <div className="sp-agent-card">
+                    {(livePlan.length > 0
+                      ? livePlan
+                      : [
+                          {
+                            id: "current",
+                            title:
+                              agentActivity ||
+                              (activeRun ? "Working on your request" : "No active task"),
+                            state: (activeRun
+                              ? "running"
+                              : agentActivity
+                                ? "completed"
+                                : "pending") as PlanStep["state"],
+                          },
+                        ]
+                    ).map((step) => {
+                      const statusLabel =
+                        step.state === "completed"
+                          ? "Finished"
+                          : step.state === "running"
+                            ? "Working"
+                            : step.state === "failed"
+                              ? "Failed"
+                              : "Ready";
+                      return (
+                        <button
+                          type="button"
+                          className="sp-agent-row"
+                          key={step.id}
+                          onClick={() => {
+                            if (!botId) return;
+                            setScreenMode((mode) => mode ?? "view");
+                            setScreenPresentation("fullscreen");
+                            showWorkspace("chat");
+                          }}
+                        >
+                          <span
+                            className={`sp-agent-status${
+                              step.state === "completed"
+                                ? " is-done"
+                                : step.state === "failed"
+                                  ? " is-failed"
+                                  : ""
+                            }`}
+                            aria-hidden="true"
+                          >
+                            {step.state === "running" ? (
+                              <LoaderCircle size={16} className="spin" />
+                            ) : step.state === "completed" ? (
+                              <CheckCircle2 size={16} />
+                            ) : step.state === "failed" ? (
+                              <AlertTriangle size={16} />
+                            ) : (
+                              <CheckCircle2 size={16} />
+                            )}
+                          </span>
+                          <span className="sp-agent-row-copy">
+                            <span className="sp-agent-row-title" title={step.title}>
+                              {step.title}
+                            </span>
+                            <span className="sp-agent-row-sub">{statusLabel}</span>
+                          </span>
+                          <ChevronRight className="sp-agent-chevron" size={18} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+                {!suggestionsHidden ? (
+                  <section className="sp-agent-section">
+                    <div className="sp-agent-label">
+                      Suggested
+                      <button type="button" onClick={() => setSuggestionsHidden(true)}>
+                        Hide
+                      </button>
+                    </div>
+                    <div className="sp-agent-card">
+                      <button
+                        type="button"
+                        className="sp-agent-row"
+                        onClick={() => showWorkspace("automation")}
+                      >
+                        <span className="sp-agent-status" aria-hidden="true">
+                          <ListChecks size={16} />
+                        </span>
+                        <span className="sp-agent-row-copy">
+                          <span className="sp-agent-row-title">Create a routine</span>
+                        </span>
+                        <ChevronRight
+                          className="sp-agent-chevron"
+                          size={18}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
+                  </section>
+                ) : null}
+                <section className="sp-agent-section">
+                  <div className="sp-agent-label">Computer</div>
+                  <div className="sp-agent-card">
+                    <div className="sp-agent-row sp-agent-row--computer">
+                      <button
+                        type="button"
+                        className="sp-agent-computer-hit"
+                        disabled={!botId}
+                        onClick={() => {
+                          if (!botId) return;
+                          setScreenMode((mode) => mode ?? "view");
+                          setScreenPresentation("fullscreen");
+                        }}
+                      >
+                        <span className="sp-agent-row-copy">
+                          <span className="sp-agent-row-title">
+                            {(selectedBot?.name ?? "Agent") + "'s computer"}
+                          </span>
+                          <span className="sp-agent-row-sub">
+                            {computerInMain
+                              ? "Working"
+                              : pausedRun
+                                ? "Asleep"
+                                : screenPhase === "live" || activeRun
+                                  ? "Awake"
+                                  : "Asleep"}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="sp-agent-thumb">
+                        {!computerInMain && screenMode && screenBotId ? (
+                          <AgentScreen
+                            chrome="stage"
+                            presentation="docked"
+                            mode={screenMode}
+                            phase={screenPhase}
+                            botName={
+                              bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"
+                            }
+                            modelLabel={modelLabelFor(
+                              bots.find((bot) => bot.id === screenBotId),
+                            )}
+                            status={agentActivity || screenStatus}
+                            error={screenError}
+                            reason={handoff?.reason}
+                            interactive={false}
+                            canvasRef={setScreenCanvas}
+                            paused={pausedRun}
+                            onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
+                            onClose={() => setScreenMode(null)}
+                            onSetMode={() => {}}
+                            onReturnControl={() => void returnControl()}
+                          />
+                        ) : (
+                          <div className="sp-stage" aria-hidden="true" />
+                        )}
+                        {!computerInMain ? (
+                          <button
+                            type="button"
+                            className="sp-agent-takeover"
+                            disabled={!botId}
+                            aria-label="Take over"
+                            onClick={() => {
+                              if (!botId) return;
+                              setScreenMode("control");
+                              setScreenPresentation("fullscreen");
+                            }}
+                          >
+                            <span>Take over</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+                <section className="sp-agent-section">
+                  <div className="sp-agent-label">Model</div>
+                  <div className="sp-agent-card">
+                    <div className="sp-agent-row" style={{ cursor: "default" }}>
+                      <span className="sp-agent-row-title">Model</span>
+                      <button
+                        type="button"
+                        className="sp-agent-pill"
+                        onClick={() => showWorkspace("model")}
+                        title={
+                          inferenceModel.trim() ||
+                          (inferenceProviderId
+                            ? providerLabel(inferenceProviderId)
+                            : "Default")
+                        }
+                      >
+                        <span>
+                          {inferenceModel.trim() ||
+                            (inferenceProviderId
+                              ? providerLabel(inferenceProviderId)
+                              : "Default")}
+                        </span>
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="sp-agent-row" style={{ cursor: "default" }}>
+                      <span className="sp-agent-row-title">Mode</span>
+                      <button
+                        type="button"
+                        className="sp-agent-pill"
+                        onClick={() => showWorkspace("model")}
+                      >
+                        <span>{retainData ? "Standard" : "Private"}</span>
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </>
+            ) : (
+              <>
+                <div className="sp-agent-filters">
+                  <div className="sp-agent-filters-list" role="tablist" aria-label="Library filters">
+                    {(
+                      [
+                        ["all", "All"],
+                        ["pages", "Pages"],
+                        ["media", "Media"],
+                        ["files", "Files"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        className={`sp-agent-chip${libraryFilter === id ? " is-selected" : ""}`}
+                        aria-selected={libraryFilter === id}
+                        onClick={() => setLibraryFilter(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="sp-agent-circle"
+                    aria-label="Sort library"
+                    title="Sort"
+                    onClick={() => setNotice("Library sort is coming soon")}
+                  >
+                    <MoreHorizontal size={18} aria-hidden="true" />
+                  </button>
+                </div>
+                {(["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {
+                  const libraryItems = memoryEntries
+                    .filter((entry) => {
+                      if (libraryFilter === "all") return true;
+                      if (libraryFilter === "pages")
+                        return /url|page|link|web/i.test(entry.content ?? "");
+                      if (libraryFilter === "media")
+                        return /image|screenshot|photo|media/i.test(entry.content ?? "");
+                      return true;
+                    })
+                    .filter((_, index) => {
+                      if (groupIndex === 0) return index < 3;
+                      if (groupIndex === 1) return index >= 3 && index < 6;
+                      return index >= 6;
+                    });
+                  const visible = libraryExpanded
+                    ? libraryItems
+                    : libraryItems.slice(0, 5);
+                  if (!libraryItems.length && groupIndex > 0) return null;
+                  return (
+                    <section className="sp-agent-section" key={group}>
+                      <div className="sp-agent-label">{group}</div>
+                      <div className="sp-agent-card">
+                        {visible.length ? (
+                          visible.map((entry) => (
+                            <button
+                              type="button"
+                              className="sp-agent-row"
+                              key={entry.id}
+                              onClick={() => showWorkspace("memory")}
+                            >
+                              <span className="sp-agent-file-icon" aria-hidden="true">
+                                {/url|page|link|web/i.test(entry.content ?? "") ? (
+                                  <Globe size={14} />
+                                ) : (
+                                  <FileText size={14} />
+                                )}
+                              </span>
+                              <span className="sp-agent-row-copy">
+                                <span className="sp-agent-row-title" title={entry.content}>
+                                  {entry.content}
+                                </span>
+                              </span>
+                              {/url|page|link|web/i.test(entry.content ?? "") ? (
+                                <Globe
+                                  className="sp-agent-chevron"
+                                  size={16}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </button>
+                          ))
+                        ) : (
+                          <div className="sp-agent-row" style={{ cursor: "default" }}>
+                            <span className="sp-agent-row-copy">
+                              <span className="sp-agent-row-title">
+                                {groupIndex === 0
+                                  ? "Nothing saved from this chat yet"
+                                  : "No items"}
+                              </span>
+                              {groupIndex === 0 ? (
+                                <span className="sp-agent-row-sub">
+                                  Files the agent keeps will show up here
+                                </span>
+                              ) : null}
+                            </span>
+                          </div>
+                        )}
+                        {!libraryExpanded && libraryItems.length > 5 ? (
+                          <button
+                            type="button"
+                            className="sp-agent-show-more"
+                            onClick={() => setLibraryExpanded(true)}
+                          >
+                            Show more
+                          </button>
+                        ) : null}
+                      </div>
+                    </section>
+                  );
+                })}
+              </>
+            )}
           </div>
-          {rightTab === "library" && (
-            <div className="sp-scroll">
-              <p className="sp-overline">Library</p>
-              <p className="sp-player-sub">Saved tools and skills for this agent appear here.</p>
-            </div>
-          )}
         </div>
       </aside>
       </div>

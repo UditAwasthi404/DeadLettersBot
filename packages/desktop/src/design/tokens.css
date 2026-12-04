@@ -34,7 +34,8 @@
   --focus-ring-color: #c7bdf8;
 
   --progress-track: #4d4d4d;
-  --composer-bg: #242424;
+  --composer-bg: #1f1f1f;
+  --composer-max: 760px;
   --scrollbar-thumb: rgba(255, 255, 255, 0.3);
 
   /* Legacy aliases used across existing CSS */
@@ -199,7 +200,7 @@
   --s-7: var(--space-7);
 
   --left-w: 280px;
-  --right-w: 340px;
+  --right-w: 360px;
 }
 
 :root,
