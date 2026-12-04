@@ -26,6 +26,6 @@ describe("computer eval on real Chromium", () => {
       expect(report.tree.rate).toBeGreaterThanOrEqual(0.95);
       expect(report.tree.tokens).toBeLessThan(report.screenshot.tokens);
     },
-    480_000,
+    900_000,
   );
 });

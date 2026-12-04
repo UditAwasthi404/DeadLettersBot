@@ -11,7 +11,10 @@ import {
   chooseModality,
   diffOutlines,
   findRefByName,
+  fullOutlineText,
   parseRef,
+  readableFromSnapshot,
+  searchSnapshot,
 } from "./a11y-snapshot.ts";
 import {
   type ComputerRuntime,
@@ -315,8 +318,8 @@ export class BrowserSession {
 
   async navigate(url: string): Promise<unknown> {
     try {
-      await this.requirePage().goto(url, { waitUntil: "domcontentloaded" });
-      return { ok: true };
+      const landed = await this.navigateUsable(this.requirePage(), url);
+      return { ok: landed.ok, url: landed.url, title: landed.title };
     } catch (err) {
       return { error: errMsg(err) };
     }
@@ -392,12 +395,15 @@ export class BrowserSession {
         if (!recovered) throw new Error("browser page not connected");
       }
       if (request.action === "snapshot" || request.action === "look") {
-        return await this.perceive(this.requirePage(), request);
+        return await this.perceive(this.requirePage(), request, { explicit: true });
+      }
+      if (request.action === "find" || request.action === "read") {
+        return await this.treeQuery(this.requirePage(), request);
       }
       const bound = await this.bindTreeRef(request);
       if (this.usesAxRef(bound)) return await this.actByRef(bound);
       if (this.perception === "screenshot" && targetAction(bound.action)) {
-        const seen = await this.perceive(this.requirePage(), { action: "look" });
+        const seen = await this.perceive(this.requirePage(), { action: "look" }, { explicit: true });
         this.pendingBytes += Number(seen.observationBytes ?? 0);
       }
       const special = await this.sessionAction(bound);
@@ -426,16 +432,32 @@ export class BrowserSession {
     };
   }
 
+  private invalidateAx(): void {
+    this.axSnapshot = null;
+    this.axOutline = "";
+  }
+
+  private snapshotPageIndex(
+    request: Pick<ComputerRequest, "cursor" | "page">,
+  ): number | undefined {
+    return request.page ?? request.cursor;
+  }
+
   private async attachPerception(page: Page): Promise<Record<string, unknown>> {
-    const perceived = await this.perceive(page, {
-      action: this.perception === "screenshot" ? "look" : "snapshot",
-    });
+    // After navigate/new_tab always snapshot the current tab from scratch — never a stale diff.
+    this.invalidateAx();
+    const perceived = await this.perceive(
+      page,
+      { action: this.perception === "screenshot" ? "look" : "snapshot" },
+      { explicit: true },
+    );
     return perceived;
   }
 
   private async perceive(
     page: Page,
-    request: Pick<ComputerRequest, "action" | "cursor" | "expand">,
+    request: Pick<ComputerRequest, "action" | "cursor" | "page" | "expand" | "expect">,
+    options: { explicit?: boolean } = {},
   ): Promise<Record<string, unknown>> {
     if (
       this.perception === "screenshot" ||
@@ -445,23 +467,62 @@ export class BrowserSession {
     ) {
       return this.look(page, request.action);
     }
-    const tree = await snapshotPage(page, {
-      ...(request.cursor ? { page: request.cursor } : {}),
+    const pageIndex = this.snapshotPageIndex(request);
+    let tree = await snapshotPage(page, {
+      ...(pageIndex ? { page: pageIndex } : {}),
       ...(request.expand ? { expandRef: request.expand } : {}),
     });
-    // A new reading gets its own id. Reuse the builder id from this call.
     const previous = this.axOutline;
     this.axSnapshot = tree;
     this.axOutline = tree.outline;
+    const explicit = options.explicit === true || request.action === "snapshot";
+    const diff = previous ? diffOutlines(previous, tree.outline) : "";
+    let matches: ReturnType<typeof searchSnapshot> = [];
+    let expected = true;
+    let expectation = "";
+    if (request.expect) {
+      const needle = request.expect.toLowerCase();
+      const full = fullOutlineText(tree).toLowerCase();
+      matches = searchSnapshot(tree, { text: request.expect });
+      expected = full.includes(needle) || matches.length > 0;
+      if (!expected) {
+        await this.autoScrollLazy(page);
+        tree = await snapshotPage(page, {
+          ...(pageIndex ? { page: pageIndex } : {}),
+          ...(request.expand ? { expandRef: request.expand } : {}),
+        });
+        this.axSnapshot = tree;
+        this.axOutline = tree.outline;
+        matches = searchSnapshot(tree, { text: request.expect });
+        expected =
+          fullOutlineText(tree).toLowerCase().includes(needle) || matches.length > 0;
+      }
+      expectation = expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`;
+      if (!expected) {
+        tree = {
+          ...tree,
+          poor: true,
+          poorReason: tree.poorReason ?? `expectation missed: ${request.expect}`,
+        };
+        this.axMisses += 1;
+      } else {
+        this.axMisses = 0;
+      }
+    }
     const decision = chooseModality({
       action: request.action,
       poor: tree.poor,
       ...(tree.poorReason ? { poorReason: tree.poorReason } : {}),
       verifyMisses: this.axMisses,
+      forceScreenshot: Boolean(request.expect && !expected),
     });
-    const diff = previous ? diffOutlines(previous, tree.outline) : "";
-    const textBody =
-      request.cursor || request.expand || !previous ? tree.outline : diff || tree.outline;
+    // Explicit snapshot: always the full current view (or requested page) plus diff.
+    // Automatic post-action observations may return the diff alone.
+    const textBody = explicit
+      ? tree.outline
+      : previous
+        ? diff
+        : tree.outline;
     if (decision.modality === "screenshot") {
       const image = await captureJpeg(page);
       return {
@@ -470,10 +531,19 @@ export class BrowserSession {
         modality: "screenshot",
         modalityReason: decision.reason,
         snapshotId: tree.snapshotId,
+        outline: explicit ? tree.outline : textBody,
+        ...(diff ? { diff } : {}),
         poor: tree.poor,
-        ...(tree.poorReason ? { modalityDetail: tree.poorReason } : {}),
-        observationBytes: image.bytes,
-        observationTokens: Math.ceil(image.bytes / 4),
+        ...(tree.poorReason ? { modalityDetail: tree.poorReason, poorReason: tree.poorReason } : {}),
+        truncated: tree.truncated,
+        page: tree.page,
+        pages: tree.pages,
+        refCount: tree.refs.length,
+        ...(request.expect ? { expectation, verified: expected, matches } : {}),
+        observationBytes: image.bytes + (explicit ? tree.outline.length : textBody.length),
+        observationTokens: Math.ceil(
+          (image.bytes + (explicit ? tree.outline.length : textBody.length)) / 4,
+        ),
         image: { mediaType: "image/jpeg", data: image.data },
       };
     }
@@ -490,9 +560,172 @@ export class BrowserSession {
       pages: tree.pages,
       refCount: tree.refs.length,
       poor: tree.poor,
+      ...(tree.poorReason ? { poorReason: tree.poorReason } : {}),
+      ...(request.expect ? { expectation, verified: expected, matches } : {}),
       observationBytes: textBody.length,
       observationTokens: Math.ceil(textBody.length / 4),
     };
+  }
+
+  /** Scroll the page a few times so lazy headline lists populate the accessibility tree. */
+  private async autoScrollLazy(page: Page): Promise<void> {
+    for (let i = 0; i < 3; i += 1) {
+      await page.mouse.wheel(0, 900).catch(() => {});
+      await page.waitForTimeout(180).catch(() => {});
+    }
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+    await page.waitForTimeout(120).catch(() => {});
+  }
+
+  private async treeQuery(
+    page: Page,
+    request: ComputerRequest,
+  ): Promise<Record<string, unknown>> {
+    if (!this.axSnapshot) {
+      await this.perceive(page, { action: "snapshot" }, { explicit: true });
+    }
+    let snap = this.axSnapshot;
+    if (!snap) {
+      return { ok: false, action: request.action, error: "no accessibility snapshot" };
+    }
+    if (request.action === "find") {
+      const matches = searchSnapshot(snap, {
+        ...(request.text ? { text: request.text } : {}),
+        ...(request.role ? { role: request.role } : {}),
+        ...(request.query ? { query: request.query } : {}),
+      });
+      const outline = matches.length
+        ? matches
+            .slice(0, 40)
+            .map(
+              (match) =>
+                `${match.ref ? `${match.ref} ` : ""}${match.role}${match.name ? ` "${match.name}"` : ""}`,
+            )
+            .join("\n")
+        : "no matches";
+      return {
+        ok: true,
+        action: "find",
+        modality: "text",
+        snapshotId: snap.snapshotId,
+        matches,
+        matchCount: matches.length,
+        outline,
+        observationBytes: outline.length,
+        observationTokens: Math.ceil(outline.length / 4),
+      };
+    }
+    // read: article text from the tree (not FetchURL)
+    const target = request.ref || request.query || request.text || "main";
+    let text = readableFromSnapshot(snap, target);
+    let expected = true;
+    let expectation = "";
+    if (request.expect) {
+      expected = text.toLowerCase().includes(request.expect.toLowerCase());
+      if (!expected) {
+        await this.autoScrollLazy(page);
+        await this.perceive(page, { action: "snapshot" }, { explicit: true });
+        snap = this.axSnapshot ?? snap;
+        text = readableFromSnapshot(snap, target);
+        expected = text.toLowerCase().includes(request.expect.toLowerCase());
+      }
+      expectation = expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`;
+    }
+    if (request.expect && !expected) {
+      const image = await captureJpeg(page);
+      return {
+        ok: true,
+        action: "read",
+        modality: "screenshot",
+        modalityReason: "expectation missed after text read",
+        snapshotId: snap.snapshotId,
+        target,
+        text,
+        poor: true,
+        poorReason: expectation || "readable text missing expected content",
+        verified: false,
+        expectation,
+        observationBytes: text.length + image.bytes,
+        observationTokens: Math.ceil((text.length + image.bytes) / 4),
+        image: { mediaType: "image/jpeg", data: image.data },
+      };
+    }
+    return {
+      ok: true,
+      action: "read",
+      modality: "text",
+      snapshotId: snap.snapshotId,
+      target,
+      text,
+      poor: text.trim().length === 0,
+      ...(text.trim().length === 0 ? { poorReason: "no readable main content in tree" } : {}),
+      ...(request.expect ? { verified: expected, expectation } : {}),
+      observationBytes: text.length,
+      observationTokens: Math.ceil(text.length / 4),
+    };
+  }
+
+  /**
+   * Navigate with waitUntil "commit", then poll for title + main content.
+   * Returns ok:true whenever the page is usable — never ok:false solely because
+   * domcontentloaded timed out after the document already loaded.
+   */
+  private async navigateUsable(
+    page: Page,
+    target: string,
+    timeoutMs = 25_000,
+  ): Promise<{ ok: boolean; url: string; title: string; usable: boolean }> {
+    let navigationError: string | null = null;
+    try {
+      await page.goto(target, { waitUntil: "commit", timeout: timeoutMs });
+    } catch (err) {
+      navigationError = errMsg(err);
+    }
+    const pollMs = Math.min(8_000, timeoutMs);
+    const deadline = Date.now() + pollMs;
+    let title = "";
+    let usable = false;
+    while (Date.now() < deadline) {
+      const url = page.url();
+      title = await page.title().catch(() => "");
+      const matched = this.urlMatchesTarget(url, target);
+      usable = await page
+        .evaluate(() => {
+          const body = document.body;
+          if (!body) return false;
+          const text = (body.innerText || "").replace(/\s+/g, " ").trim();
+          const main = document.querySelector(
+            "main, article, [role='main'], #main-content, #main, #content",
+          );
+          return (
+            text.length > 20 ||
+            Boolean(main) ||
+            document.links.length > 0 ||
+            document.querySelectorAll("button, input, textarea").length > 0
+          );
+        })
+        .catch(() => false);
+      // Title + matching URL is enough once the document committed.
+      if (matched && (title || usable)) {
+        usable = true;
+        break;
+      }
+      if (usable && url && url !== "about:blank") break;
+      await page.waitForTimeout(100).catch(() => {});
+    }
+    const url = page.url();
+    const matched = this.urlMatchesTarget(url, target);
+    // Loaded + usable wins even when Playwright's load event raced the timeout.
+    if (usable && url && url !== "about:blank") {
+      return { ok: true, url, title, usable: true };
+    }
+    if (matched && (title || usable)) {
+      return { ok: true, url, title, usable: true };
+    }
+    if (navigationError && (!url || url === "about:blank")) {
+      throw new Error(navigationError);
+    }
+    return { ok: Boolean(matched || usable), url, title, usable };
   }
 
   private withPending(result: unknown): unknown {
@@ -524,7 +757,11 @@ export class BrowserSession {
       return request;
     }
     if (!this.axSnapshot) {
-      const seen = await this.perceive(this.requirePage(), { action: "snapshot" });
+      const seen = await this.perceive(
+        this.requirePage(),
+        { action: "snapshot" },
+        { explicit: true },
+      );
       this.pendingBytes += Number(seen.observationBytes ?? 0);
     }
     const found = this.axSnapshot ? findRefByName(this.axSnapshot.refs, request.query) : null;
@@ -738,14 +975,19 @@ export class BrowserSession {
       this.currentTabId = tabId;
       await next.bringToFront().catch(() => {});
       this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
+      this.invalidateAx();
       const target = normalizeNavigateUrl(request.url);
+      let title = "";
+      let url = next.url();
+      let verified = Boolean(this.tabs.get(tabId));
       if (target) {
-        await next.goto(target, { waitUntil: "domcontentloaded" });
-        await next.waitForLoadState("domcontentloaded").catch(() => {});
+        const landed = await this.navigateUsable(next, target);
+        title = landed.title;
+        url = landed.url;
+        verified = landed.ok;
+      } else {
+        title = await next.title().catch(() => "");
       }
-      const title = await next.title().catch(() => "");
-      const url = next.url();
-      const verified = target ? this.urlMatchesTarget(url, target) : Boolean(this.tabs.get(tabId));
       const seen = await this.attachPerception(next);
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "new_tab",
@@ -776,11 +1018,11 @@ export class BrowserSession {
           message: "navigate requires a url such as https://chatgpt.com/",
         };
       const page = this.requirePage();
-      await page.goto(target, { waitUntil: "domcontentloaded" });
-      await page.waitForLoadState("domcontentloaded").catch(() => {});
-      const title = await page.title().catch(() => "");
-      const url = page.url();
-      const verified = this.urlMatchesTarget(url, target);
+      this.invalidateAx();
+      const landed = await this.navigateUsable(page, target);
+      const title = landed.title;
+      const url = landed.url;
+      const verified = landed.ok;
       const seen = await this.attachPerception(page);
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "navigate",
@@ -792,6 +1034,7 @@ export class BrowserSession {
       });
       return {
         ...seen,
+        // Usable pages are success even when load events raced the timeout.
         ok: verified,
         action: "navigate",
         url,
@@ -832,11 +1075,12 @@ export class BrowserSession {
         return { ok: false, action: "switch_tab", message: "That tab is not open." };
       this.page = next;
       this.currentTabId = chosen.id;
-      this.axSnapshot = null;
-      this.axOutline = "";
+      this.invalidateAx();
       await next.bringToFront().catch(() => {});
       this.runtime = { ...this.runtime, elements: [], lastShotAt: 0 };
+      const seen = await this.attachPerception(next);
       return {
+        ...seen,
         ok: true,
         action: "switch_tab",
         index: chosen.index,

@@ -8,7 +8,10 @@ import {
   diffOutlines,
   estimateTokens,
   findRefByName,
+  fullOutlineText,
   parseRef,
+  readableFromSnapshot,
+  searchSnapshot,
 } from "./a11y-snapshot.ts";
 
 function node(partial: Partial<AxInput> & Pick<AxInput, "id" | "role">): AxInput {
@@ -107,6 +110,51 @@ describe("accessibility snapshots", () => {
     expect(parseRef("e12")).toBeNull();
     expect(AX_TOKEN_BUDGET).toBeGreaterThan(100);
   });
+
+  test("puts main content before collapsed header/nav chrome", () => {
+    const snap = buildSnapshot(
+      [
+        node({ id: "root", role: "RootWebArea", name: "News", childIds: ["nav", "main"] }),
+        node({
+          id: "nav",
+          role: "navigation",
+          name: "Sections",
+          childIds: ["n1", "n2", "n3"],
+        }),
+        node({ id: "n1", role: "link", name: "Home", backendNodeId: 1 }),
+        node({ id: "n2", role: "link", name: "Sport", backendNodeId: 2 }),
+        node({ id: "n3", role: "link", name: "Weather", backendNodeId: 3 }),
+        node({ id: "main", role: "main", name: "Technology", childIds: ["h1", "a1"] }),
+        node({ id: "h1", role: "heading", name: "AI chip race heats up" }),
+        node({ id: "a1", role: "link", name: "OpenAI launches new model", backendNodeId: 4 }),
+      ],
+      { snapshotId: "smain", tokenBudget: 200 },
+    );
+    const body = snap.outline.split("\n").slice(1).join("\n");
+    const aiAt = body.indexOf("AI chip race heats up");
+    const navAt = body.indexOf("header/nav/footer");
+    expect(aiAt).toBeGreaterThanOrEqual(0);
+    expect(navAt).toBeGreaterThan(aiAt);
+    expect(body.indexOf("Home")).toBe(-1);
+  });
+
+  test("find and read search the full tree including later pages", () => {
+    const children = Array.from({ length: 40 }, (_, index) => `b${index}`);
+    const nodes = [
+      node({ id: "root", role: "RootWebArea", name: "List", childIds: ["main", ...children] }),
+      node({ id: "main", role: "main", childIds: ["story"] }),
+      node({ id: "story", role: "heading", name: "Hidden AI briefing" }),
+      ...children.map((id, index) =>
+        node({ id, role: "link", name: `Nav ${index + 1}`, backendNodeId: index + 1 }),
+      ),
+    ];
+    const snap = buildSnapshot(nodes, { snapshotId: "sfind", page: 1, tokenBudget: 120 });
+    expect(snap.truncated).toBe(true);
+    const matches = searchSnapshot(snap, { text: "Hidden AI briefing" });
+    expect(matches.some((match) => match.name.includes("Hidden AI briefing"))).toBe(true);
+    expect(fullOutlineText(snap)).toContain("Hidden AI briefing");
+    expect(readableFromSnapshot(snap, "main")).toContain("Hidden AI briefing");
+  });
 });
 
 describe("desktop accessibility probe", () => {
@@ -118,10 +166,9 @@ describe("desktop accessibility probe", () => {
     expect(desktopAccessibilityPlan("darwin")).toMatchObject({ api: "AX", available: false });
   });
 
-  test("reports the live AT-SPI bus honestly", async () => {
+  test("reports the live desktop accessibility probe honestly", async () => {
     const probe = await probeAtspi();
-    expect(probe.api).toBe("AT-SPI");
+    expect(["AT-SPI", "UI Automation", "AX"]).toContain(probe.api);
     expect(probe.reason.length).toBeGreaterThan(0);
-    expect(probe.available).toBe(false);
   });
 });

@@ -112,8 +112,18 @@ export async function runComputerAction(
     if (actionRequest.action === "zoom") return await zoom(page, actionRequest, runtime, started);
     if (actionRequest.action === "wait")
       return await waitQuiet(page, actionRequest, runtime, started);
-    if (actionRequest.action === "screenshot" || actionRequest.action === "find")
+    if (actionRequest.action === "screenshot")
       return await look(page, actionRequest, runtime, started);
+    if (actionRequest.action === "find" || actionRequest.action === "read") {
+      return {
+        runtime,
+        result: {
+          ok: false,
+          action: actionRequest.action,
+          message: "This action is handled by the browser session tree path.",
+        },
+      };
+    }
     if (actionRequest.action === "key")
       return await pressKey(page, actionRequest, runtime, started);
     if (actionRequest.action === "type")

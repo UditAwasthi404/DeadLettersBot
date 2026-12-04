@@ -73,6 +73,10 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.base).toContain("not a chatbot");
     expect(s.base).toContain("Computer");
     expect(s.computer).toContain("Default to Computer");
+    expect(s.computer).toContain('action "find"');
+    expect(s.computer).toContain('action "read"');
+    expect(s.computer).toContain("page:2");
+    expect(s.computer).toContain("screenshot");
     expect(s.computer.length).toBeGreaterThan(0);
   });
 

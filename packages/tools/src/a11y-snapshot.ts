@@ -35,6 +35,18 @@ const TEXT = new Set(["statictext", "heading", "label", "paragraph", "listitem",
 
 const POOR_ROLES = new Set(["canvas", "video", "image", "graphics-document", "graphics-symbol"]);
 
+/** Landmark / region roles that hold the article body. */
+const MAIN_ROLES = new Set(["main", "article", "document"]);
+
+/** Chrome that should collapse behind one expandable line. */
+const CHROME_ROLES = new Set([
+  "banner",
+  "navigation",
+  "contentinfo",
+  "complementary",
+  "search",
+]);
+
 export interface AxInput {
   id: string;
   role: string;
@@ -160,6 +172,135 @@ export function findRefByName(refs: readonly AxRef[], query: string): AxRef | nu
   return byRole.length === 1 ? (byRole[0] ?? null) : null;
 }
 
+export interface AxMatch {
+  role: string;
+  name: string;
+  value: string;
+  ref?: string;
+  path: string;
+}
+
+/** Search the whole built tree (every page) for text, a role, or a free-form query. */
+export function searchSnapshot(
+  snap: AxSnapshot,
+  query: { text?: string; role?: string; query?: string },
+): AxMatch[] {
+  const needle = (query.text ?? query.query ?? "").trim().toLowerCase();
+  const roleNeedle = (query.role ?? "").trim().toLowerCase();
+  const roles = roleNeedle ? roleAliases(roleNeedle) : [];
+  const matches: AxMatch[] = [];
+  const root = snapRootCache.get(snap.snapshotId);
+  if (!root) {
+    for (const ref of snap.refs) {
+      const hay = `${ref.role} ${ref.name} ${ref.value}`.toLowerCase();
+      const roleOk = roles.length ? roles.includes(ref.role) : true;
+      const textOk = needle ? hay.includes(needle) : Boolean(roleNeedle);
+      if (roleOk && textOk) {
+        matches.push({
+          role: ref.role,
+          name: ref.name,
+          value: ref.value,
+          ref: ref.ref,
+          path: ref.role,
+        });
+      }
+    }
+    return matches;
+  }
+  const counter = { n: 1 };
+  const visit = (node: Built, path: string): void => {
+    const ref = node.interactive ? `@e${counter.n++}` : undefined;
+    const hay = `${node.role} ${node.name} ${node.value}`.toLowerCase();
+    const roleOk = roles.length ? roles.includes(node.role) : true;
+    const textOk = needle ? hay.includes(needle) : Boolean(roleNeedle);
+    if (roleOk && textOk && (node.name || node.value || node.interactive)) {
+      matches.push({
+        role: node.role,
+        name: node.name,
+        value: node.value,
+        ...(ref ? { ref } : {}),
+        path: path || node.role || "root",
+      });
+    }
+    const nextPath = path ? `${path}/${node.role || "node"}` : node.role || "root";
+    for (const child of node.children) visit(child, nextPath);
+  };
+  visit(root, "");
+  return matches;
+}
+
+/** Readable article text from a stored tree: main landmark, a ref, or the whole outline body. */
+export function readableFromSnapshot(snap: AxSnapshot, target: string | undefined): string {
+  const root = snapRootCache.get(snap.snapshotId);
+  if (!root) {
+    return snap.outline
+      .split("\n")
+      .slice(1)
+      .map((line) =>
+        line
+          .replace(/^\s*@e\d+\s+/, "")
+          .replace(/^(?:link|heading|statictext|paragraph|listitem)\s+/, "")
+          .replace(/^"(.+)"$/, "$1"),
+      )
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+  }
+  const want = (target ?? "main").trim();
+  const wantLower = want.toLowerCase();
+  const chunks: string[] = [];
+  const pushText = (node: Built): void => {
+    if (
+      (TEXT.has(node.role) || node.role === "heading" || node.role === "link" || node.role === "article") &&
+      node.name
+    ) {
+      chunks.push(node.name);
+    }
+    if (node.value) chunks.push(node.value);
+    for (const child of node.children) pushText(child);
+  };
+  if (wantLower === "main" || wantLower === "") {
+    let foundMain = false;
+    const walkMain = (node: Built): void => {
+      if (MAIN_ROLES.has(node.role) || isNamedMain(node)) {
+        foundMain = true;
+        pushText(node);
+        return;
+      }
+      for (const child of node.children) walkMain(child);
+    };
+    walkMain(root);
+    if (!foundMain) pushText(root);
+    return chunks.join("\n").trim();
+  }
+  const parsed = parseRef(want);
+  if (parsed?.key) {
+    const counter = { n: 1 };
+    const walk = (node: Built): boolean => {
+      const ref = node.interactive ? `@e${counter.n++}` : "";
+      if (ref === parsed.key) {
+        pushText(node);
+        return true;
+      }
+      for (const child of node.children) {
+        if (walk(child)) return true;
+      }
+      return false;
+    };
+    walk(root);
+    return chunks.join("\n").trim();
+  }
+  const walkNamed = (node: Built): void => {
+    if (`${node.role} ${node.name}`.toLowerCase().includes(wantLower)) pushText(node);
+    else for (const child of node.children) walkNamed(child);
+  };
+  walkNamed(root);
+  return chunks.join("\n").trim();
+}
+
+/** Keep the assembled root so find/read/expect can search every page of the same snapshot. */
+const snapRootCache = new Map<string, Built>();
+
 export function buildSnapshot(
   nodes: readonly AxInput[],
   options: {
@@ -172,7 +313,9 @@ export function buildSnapshot(
 ): AxSnapshot {
   const snapshotId = options.snapshotId ?? newSnapshotId();
   const budget = options.tokenBudget ?? AX_TOKEN_BUDGET;
-  const built = assemble(nodes);
+  const assembled = assemble(nodes);
+  const built = assembled ? prioritizeMainContent(assembled) : null;
+  if (built) snapRootCache.set(snapshotId, built);
   const poor = assess(nodes, built, options.signals);
   const lines = built ? render(built, snapshotId, options.expandRef) : [];
   const pages = paginate(lines, Math.max(120, budget * 4 - 64));
@@ -196,6 +339,15 @@ export function buildSnapshot(
   };
 }
 
+/** Full outline text across every page — used when expect/find must not stop at page 1. */
+export function fullOutlineText(snap: AxSnapshot, tokenBudget = AX_TOKEN_BUDGET): string {
+  const root = snapRootCache.get(snap.snapshotId);
+  if (!root) return snap.outline;
+  const lines = render(root, snap.snapshotId, undefined);
+  const pages = paginate(lines, Math.max(120, tokenBudget * 4 - 64));
+  return pages.flat().join("\n");
+}
+
 function newSnapshotId(): string {
   return `s${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -207,6 +359,82 @@ function roleAliases(query: string): string[] {
   if (query === "link") return ["link"];
   if (query === "select" || query === "combobox") return ["combobox", "listbox"];
   return [query];
+}
+
+/**
+ * Main content first: main/article/landmarks and their headings/links, then a single
+ * collapsed chrome line for banner/nav/footer that expand can open.
+ */
+function prioritizeMainContent(root: Built): Built {
+  const flatten = (node: Built): Built[] => {
+    if (node.role === "group" && !node.name && !node.interactive) {
+      return node.children.flatMap((child) => flatten(child));
+    }
+    return [node];
+  };
+  const top = flatten(root);
+  if (top.length <= 1 && root.children.length === 0) return root;
+  const nodes = top.length > 1 ? top : root.children.length ? root.children : [root];
+  const main: Built[] = [];
+  const chrome: Built[] = [];
+  const other: Built[] = [];
+  for (const node of nodes) {
+    if (MAIN_ROLES.has(node.role) || isNamedMain(node)) main.push(promoteMainLinks(node));
+    else if (CHROME_ROLES.has(node.role) || isChromeName(node)) chrome.push(node);
+    else other.push(node);
+  }
+  const body = main.length ? [...main, ...other] : other.length ? other : nodes;
+  const collapsedChrome =
+    chrome.length > 0
+      ? [
+          {
+            role: "disclosure",
+            name: `header/nav/footer (${chrome.length} regions — pass expand to open)`,
+            value: "",
+            states: [],
+            frameIndex: chrome[0]?.frameIndex ?? 0,
+            interactive: true,
+            children: chrome,
+          } satisfies Built,
+        ]
+      : [];
+  // Prefer article body before chrome so page 1 shows headlines, not site nav.
+  const ordered = [...body, ...collapsedChrome];
+  if (ordered.length === 1) return ordered[0] ?? root;
+  return group(ordered);
+}
+
+function isNamedMain(node: Built): boolean {
+  const name = node.name.toLowerCase();
+  return (
+    node.role === "region" &&
+    (name.includes("main") || name.includes("content") || name.includes("article"))
+  );
+}
+
+function isChromeName(node: Built): boolean {
+  const name = node.name.toLowerCase();
+  return (
+    name.includes("header") ||
+    name.includes("footer") ||
+    name.includes("navigation") ||
+    name === "nav" ||
+    name.includes("cookie") ||
+    name.includes("subscribe")
+  );
+}
+
+/** Keep headings and links under main; drop empty wrappers inside the landmark. */
+function promoteMainLinks(node: Built): Built {
+  return {
+    ...node,
+    children: node.children.map((child) => {
+      if (!child.interactive && !child.name && child.children.length) {
+        return { ...child, children: child.children };
+      }
+      return child;
+    }),
+  };
 }
 
 function assemble(nodes: readonly AxInput[]): Built | null {
@@ -329,7 +557,10 @@ function render(root: Built, _snapshotId: string, expandRef: string | undefined)
       );
     }
     const nextDepth = node.role === "group" || !show ? depth : depth + 1;
-    for (const child of node.children) walk(child, nextDepth, show);
+    // Collapsed header/nav/footer stays one line unless expand targets it.
+    const childEmit =
+      node.role === "disclosure" && !enter && !target ? false : show;
+    for (const child of node.children) walk(child, nextDepth, childEmit);
   };
   walk(root, 0, !target);
   if (missing) return [`missing ${expandRef}`];
