@@ -28,6 +28,8 @@ const pages: Record<string, string> = {
   "/feed": `<!doctype html><title>Feed</title><p id="more"></p><script>addEventListener("scroll",()=>{if(scrollY>200)more.textContent="Loaded item 40"})</script><div style="height:2000px"></div>`,
   "/upload": `<!doctype html><title>Upload</title><input id="file" type="file"><p id="out"></p><script>file.onchange=()=>{out.textContent="uploaded "+file.files[0].name}</script>`,
   "/overlay": `<!doctype html><title>Overlay</title><div role="dialog"><button id="close">Close</button></div><button id="go">Continue</button><p id="out" hidden>Continued</p><script>close.onclick=()=>document.querySelector("[role=dialog]").remove();go.onclick=()=>{out.hidden=false}</script>`,
+  "/canvas": `<!doctype html><title>Canvas</title><canvas id="c" width="400" height="200"></canvas><script>const g=c.getContext("2d");g.fillText("secret drawing",20,40)</script>`,
+  "/large": `<!doctype html><title>Large</title>${Array.from({ length: 200 }, (_, index) => `<button id="item-${index + 1}">Item ${index + 1}</button>`).join("")}<p id="out"></p><script>document.body.addEventListener("click",(event)=>{if(event.target instanceof HTMLButtonElement)out.textContent="Opened "+event.target.textContent.replace("Item ","")})</script>`,
 };
 
 for (const n of [1, 2, 3, 4, 5]) {
@@ -279,6 +281,41 @@ const scenarios: Array<(session: BrowserSession, base: string) => Promise<string
     await act(session, { action: "click", query: "Continue", expect: "Continued" });
     return "dialog dismissed";
   },
+  async function canvasOnly(session, base) {
+    await reset(session, `${base}/canvas`);
+    const snap = (await session.computer({ action: "snapshot" })) as {
+      modality?: string;
+      modalityReason?: string;
+      image?: unknown;
+    };
+    if (snap.modality !== "screenshot") {
+      throw new Error(`expected an image fallback, got ${snap.modality ?? "none"}`);
+    }
+    if (!snap.image) throw new Error("image fallback did not include a screenshot");
+    return snap.modalityReason ?? "screenshot";
+  },
+  async function largePage(session, base) {
+    await reset(session, `${base}/large`);
+    if (session.perceptionMode === "screenshot") {
+      await act(session, { action: "click", query: "#item-180", expect: "Opened 180" });
+      return "screenshot page";
+    }
+    let found = false;
+    for (let cursor = 1; cursor <= 8; cursor += 1) {
+      const snap = (await session.computer({ action: "snapshot", cursor })) as {
+        outline?: string;
+        truncated?: boolean;
+      };
+      if (String(snap.outline ?? "").includes("Item 180")) {
+        found = true;
+        break;
+      }
+      if (!snap.truncated) break;
+    }
+    if (!found) throw new Error("pagination did not reach Item 180");
+    await act(session, { action: "click", query: "Item 180", expect: "Opened 180" });
+    return "paged";
+  },
   async function planChecklist(session, base) {
     await reset(session, `${base}/`);
     const result = await act(session, {
@@ -290,27 +327,50 @@ const scenarios: Array<(session: BrowserSession, base: string) => Promise<string
   },
 ];
 
-export async function runLocalComputerEval(repeats = 2): Promise<{
+export interface ModeReport {
+  mode: "tree" | "screenshot";
   passed: number;
   failed: number;
   rate: number;
+  steps: number;
+  ms: number;
+  bytes: number;
+  tokens: number;
   results: Result[];
-}> {
-  const fixture = await startFixture();
+}
+
+async function runMode(
+  mode: "tree" | "screenshot",
+  repeats: number,
+  base: string,
+): Promise<ModeReport> {
   const session = new BrowserSession();
   await session.launchLocal();
+  session.setPerception(mode);
   const results: Result[] = [];
+  let steps = 0;
+  let bytes = 0;
+  let tokens = 0;
+  const original = session.computer.bind(session);
+  session.computer = async (args) => {
+    steps += 1;
+    const result = (await original(args)) as Record<string, unknown>;
+    bytes += Number(result.observationBytes ?? 0);
+    tokens += Number(result.observationTokens ?? 0);
+    return result;
+  };
+  const started = performance.now();
   try {
     for (let pass = 1; pass <= repeats; pass += 1) {
       for (const scenario of scenarios) {
-        const started = performance.now();
+        const one = performance.now();
         try {
-          const detail = await scenario(session, fixture.base);
+          const detail = await scenario(session, base);
           results.push({
             id: scenario.name,
             pass,
             ok: true,
-            ms: Math.round(performance.now() - started),
+            ms: Math.round(performance.now() - one),
             detail,
           });
         } catch (err) {
@@ -318,7 +378,7 @@ export async function runLocalComputerEval(repeats = 2): Promise<{
             id: scenario.name,
             pass,
             ok: false,
-            ms: Math.round(performance.now() - started),
+            ms: Math.round(performance.now() - one),
             detail: err instanceof Error ? err.message : String(err),
           });
         }
@@ -326,11 +386,32 @@ export async function runLocalComputerEval(repeats = 2): Promise<{
     }
   } finally {
     await session.disconnect();
-    await fixture.close();
   }
   const passed = results.filter((row) => row.ok).length;
-  const failed = results.length - passed;
-  return { passed, failed, rate: results.length ? passed / results.length : 0, results };
+  return {
+    mode,
+    passed,
+    failed: results.length - passed,
+    rate: results.length ? passed / results.length : 0,
+    steps,
+    ms: Math.round(performance.now() - started),
+    bytes,
+    tokens,
+    results,
+  };
+}
+
+export async function runLocalComputerEval(
+  repeats = 2,
+): Promise<ModeReport & { tree: ModeReport; screenshot: ModeReport }> {
+  const fixture = await startFixture();
+  try {
+    const tree = await runMode("tree", repeats, fixture.base);
+    const screenshot = await runMode("screenshot", repeats, fixture.base);
+    return { ...tree, tree, screenshot };
+  } finally {
+    await fixture.close();
+  }
 }
 
 export async function runPublicSmoke(): Promise<Result[]> {

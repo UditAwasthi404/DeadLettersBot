@@ -225,14 +225,27 @@ async function clickOnce(
   hooks: ComputerHooks,
   started: number,
 ): Promise<ComputerOutcome> {
-  const interpreted = input.selector ? interpretClickSelector(input.selector) : {};
-  const query = input.query ?? interpreted.query ?? queryFromSelector(input.selector);
+  const fromQuery = input.query ? interpretClickSelector(input.query) : {};
+  const interpreted = input.selector
+    ? interpretClickSelector(input.selector)
+    : fromQuery.selector
+      ? fromQuery
+      : {};
+  const query =
+    interpreted.query ??
+    (fromQuery.selector ? undefined : input.query) ??
+    queryFromSelector(input.selector);
   const trace: string[] = [];
   if (!interpreted.selector) {
     const dismissed = await dismissBlocker(page, hooks, query, input.ref);
     if (dismissed) trace.push(`dismissed ${dismissed}`);
   }
   if (interpreted.selector) {
+    await page
+      .locator(interpreted.selector)
+      .first()
+      .scrollIntoViewIfNeeded({ timeout: 2_000 })
+      .catch(() => {});
     const box = await boxOf(page, interpreted.selector);
     if (box) {
       const before = screenFingerprint(page.url(), runtime.elements);
