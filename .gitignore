@@ -17,3 +17,5 @@ tmp/
 .kiro/
 target/
 /target/
+vendor/OpenMausBot/
+vendor/OpenMausBot-incomplete*/
