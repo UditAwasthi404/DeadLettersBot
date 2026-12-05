@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Validation</title>
+<label>Work email <input id="email" type="email"></label>
+<p id="err"></p>
+<script>
+  email.addEventListener("blur", () => {
+    if (email.value && !email.value.includes("@")) {
+      err.textContent = "Enter a valid email";
+      email.value = "";
+    } else err.textContent = "";
+  });
+</script>

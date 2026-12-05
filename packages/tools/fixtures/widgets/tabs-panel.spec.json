@@ -1,0 +1,5 @@
+{
+  "implementation": "tabs",
+  "prepare": ["Details"],
+  "targets": { "Nickname": "Kitty" }
+}

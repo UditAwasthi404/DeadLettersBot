@@ -1,0 +1,5 @@
+{
+  "implementation": "accordion",
+  "prepare": ["Notes"],
+  "targets": { "Project": "Kitty browses and fills forms." }
+}

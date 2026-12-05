@@ -33,6 +33,7 @@ type Spec = {
   implementation: string;
   targets: Record<string, string>;
   steps?: string[];
+  prepare?: string[];
 };
 
 type Cell = { kind: string; implementation: string; ok: boolean; detail?: string };
@@ -85,6 +86,10 @@ describe("interaction harness widget corpus", () => {
       await withHtml(item.html, async (page, _session) => {
         const results: Array<{ label: string; ok: boolean; kind?: FieldKind; finalValue: string; reason?: string }> =
           [];
+        for (const name of item.spec.prepare ?? []) {
+          await page.getByRole("button", { name }).click().catch(() => {});
+          await page.waitForTimeout(80);
+        }
         if (item.spec.steps?.length) {
           const labels = Object.keys(item.spec.targets);
           for (let i = 0; i < labels.length; i += 1) {

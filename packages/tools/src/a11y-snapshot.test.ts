@@ -6,6 +6,7 @@ import {
   buildSnapshot,
   chooseModality,
   diffOutlines,
+  freshInteractive,
   estimateTokens,
   findConsentRef,
   findRefByName,
@@ -79,6 +80,10 @@ describe("accessibility snapshots", () => {
     const before = '[text] snapshot s1 page 1/1\n@e1 button "Send"';
     const after = '[text] snapshot s2 page 1/1\n@e1 button "Send"\nstatictext "Thanks"';
     expect(diffOutlines(before, after)).toBe('+ statictext "Thanks"');
+    expect(freshInteractive(diffOutlines(before, after))).toEqual([]);
+    expect(freshInteractive('+ @e9 button "Later"\n+ statictext "Thanks"')).toEqual([
+      '@e9 button "Later"',
+    ]);
     expect(diffOutlines(before, before.replace("s1", "s9"))).toBe("no change");
   });
 

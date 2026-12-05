@@ -16,6 +16,8 @@ export type ToolLogEntry = {
   args?: Record<string, unknown>;
   ok: boolean;
   error?: string;
+  /** Observed page text from the tool result, used to check final claims. */
+  result?: string;
 };
 
 export function isComputerModeTask(prompt: string): boolean {
@@ -149,6 +151,25 @@ export function honestReportNotes(summary: string, log: readonly ToolLogEntry[])
     notes.push(
       browserFailureMessage(browserErrors[browserErrors.length - 1]?.error ?? "browser error"),
     );
+  }
+  const evidence = log
+    .map((entry) => entry.result ?? "")
+    .filter(Boolean)
+    .join("\n");
+  if (evidence) {
+    const evidenceLower = evidence.toLowerCase();
+    for (const match of summary.matchAll(/"([^"]{4,160})"/g)) {
+      const quote = match[1] ?? "";
+      if (!evidenceLower.includes(quote.toLowerCase())) {
+        notes.push(`Claimed "${quote}" but it was not in the observed page state`);
+      }
+    }
+    if (
+      /\b(submitted the form|purchase complete|order placed|email sent)\b/i.test(summary) &&
+      !/\b(submitted|thanks|confirmation|sent)\b/i.test(evidence)
+    ) {
+      notes.push("Claimed an irreversible result that the page observations do not show");
+    }
   }
   return [...new Set(notes)];
 }

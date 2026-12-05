@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Wizard</title>
+<div id="a"><label>First name <input id="first"></label><button type="button" id="next">Next</button></div>
+<div id="b" hidden><label>Email <input id="email" type="email"></label></div>
+<script>
+  next.onclick = () => {
+    a.hidden = true;
+    b.hidden = false;
+  };
+</script>

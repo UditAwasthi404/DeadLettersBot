@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Accordion</title>
+<button type="button" id="open" aria-expanded="false">Notes</button>
+<div id="panel" hidden><label>Project <textarea id="project"></textarea></label></div>
+<script>
+  const toggle = document.getElementById("open");
+  const notes = document.getElementById("panel");
+  toggle.addEventListener("click", () => {
+    notes.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+  });
+</script>

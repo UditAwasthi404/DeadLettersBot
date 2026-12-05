@@ -74,6 +74,10 @@ describe("computer mode policy", () => {
     expect(notes.some((note) => note.includes("Fallback used: FetchURL"))).toBe(true);
     expect(notes.some((note) => note.includes("WriteFile"))).toBe(true);
     expect(notes.some((note) => /couldn't connect|Claimed browser/i.test(note))).toBe(true);
+    const quoted = honestReportNotes('The headline was "AI story 1".', [
+      { name: "Computer", args: { action: "read" }, ok: true, result: "AI story 2" },
+    ]);
+    expect(quoted.some((note) => note.includes("was not in the observed page state"))).toBe(true);
 
     const enforced = enforceHonestSummary("All done!", log, {
       computerMode: true,

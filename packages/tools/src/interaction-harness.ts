@@ -41,12 +41,23 @@ export interface FieldModel {
   options?: string[];
   required: boolean;
   disabled: boolean;
+  /** True when the control's box intersects the viewport. */
+  inViewport?: boolean;
+  /** Set when the control lives in a child frame. */
+  frameUrl?: string;
   group?: string;
   selector?: string;
 }
 
+export interface PageRegion {
+  id: string;
+  role: "nav" | "main" | "dialog" | "form" | "table" | "list" | "banner";
+  label: string;
+}
+
 export interface FormModel {
   fields: FieldModel[];
+  regions: PageRegion[];
   url: string;
   title: string;
 }
@@ -252,6 +263,7 @@ export async function buildFormModel(page: Page): Promise<FormModel> {
       options?: string[];
       required: boolean;
       disabled: boolean;
+      inViewport?: boolean;
       group?: string;
       selector?: string;
     };
@@ -351,6 +363,12 @@ export async function buildFormModel(page: Page): Promise<FormModel> {
       group?: string;
       el: Element;
     }) => {
+      const rect = partial.el.getBoundingClientRect();
+      const inViewport =
+        rect.bottom > 0 &&
+        rect.right > 0 &&
+        rect.top < window.innerHeight &&
+        rect.left < window.innerWidth;
       fields.push({
         id: `f${fields.length + 1}`,
         label: partial.label.replace(/\s+/g, " ").trim(),
@@ -359,6 +377,7 @@ export async function buildFormModel(page: Page): Promise<FormModel> {
         ...(partial.options ? { options: partial.options } : {}),
         required: partial.required,
         disabled: partial.disabled,
+        inViewport,
         ...(partial.group ? { group: partial.group } : {}),
         selector: cssPath(partial.el),
       });
@@ -722,19 +741,139 @@ export async function buildFormModel(page: Page): Promise<FormModel> {
       });
     }
 
-    return { fields, url: location.href, title: document.title };
+    const regions: Array<{ id: string; role: string; label: string }> = [];
+    const regionQueries: Array<[string, string]> = [
+      ["nav", "nav, [role='navigation']"],
+      ["main", "main, [role='main']"],
+      ["dialog", "[role='dialog'], [aria-modal='true']"],
+      ["form", "form"],
+      ["table", "table, [role='grid'], [role='table']"],
+      ["list", "ul, ol, [role='list']"],
+      ["banner", "[role='banner'], [id='banner'], [class*='cookie'], [class*='consent']"],
+    ];
+    for (const [role, query] of regionQueries) {
+      const el = document.querySelector(query);
+      if (!(el instanceof HTMLElement) || !visible(el)) continue;
+      const label = (
+        el.getAttribute("aria-label") ||
+        el.querySelector("h1,h2,h3,legend")?.textContent ||
+        role
+      )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80);
+      regions.push({ id: `r${regions.length + 1}`, role, label });
+    }
+
+    return { fields, regions, url: location.href, title: document.title };
   });
 
+  const iframeFields = await fieldsFromChildFrames(page);
   return {
-    fields: payload.fields.map((f) => ({ ...f, kind: f.kind as FieldKind })),
+    fields: [
+      ...payload.fields.map((f) => ({ ...f, kind: f.kind as FieldKind })),
+      ...iframeFields,
+    ],
+    regions: (payload.regions ?? []).map((region) => ({
+      ...region,
+      role: region.role as PageRegion["role"],
+    })),
     url: payload.url,
     title: payload.title,
   };
 }
 
+async function fieldsFromChildFrames(page: Page): Promise<FieldModel[]> {
+  const out: FieldModel[] = [];
+  let frames = page.frames().filter((frame) => frame !== page.mainFrame());
+  if (frames.length === 0) {
+    await page.waitForTimeout(300);
+    frames = page.frames().filter((frame) => frame !== page.mainFrame());
+  }
+  for (const frame of frames) {
+    await frame.waitForLoadState("domcontentloaded", { timeout: 1_500 }).catch(() => {});
+    const rows = await frame
+      .evaluate(() => {
+        const fields: Array<{
+          label: string;
+          kind: string;
+          value: string;
+          required: boolean;
+          disabled: boolean;
+          selector: string;
+        }> = [];
+        for (const el of Array.from(document.querySelectorAll("input, textarea, select"))) {
+          if (el instanceof HTMLInputElement) {
+            const type = (el.type || "text").toLowerCase();
+            if (["hidden", "submit", "button", "image", "reset", "radio"].includes(type)) continue;
+          }
+          const labelEl =
+            (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null) ||
+            el.closest("label");
+          const label = (labelEl?.textContent || el.getAttribute("aria-label") || "unlabeled")
+            .replace(/\s+/g, " ")
+            .trim();
+          const kind =
+            el instanceof HTMLTextAreaElement
+              ? "textarea"
+              : el instanceof HTMLSelectElement
+                ? "select"
+                : el instanceof HTMLInputElement && el.type === "email"
+                  ? "email"
+                  : "text";
+          const value =
+            el instanceof HTMLInputElement ||
+            el instanceof HTMLTextAreaElement ||
+            el instanceof HTMLSelectElement
+              ? el.value
+              : "";
+          const required =
+            (el instanceof HTMLInputElement ||
+              el instanceof HTMLTextAreaElement ||
+              el instanceof HTMLSelectElement) &&
+            el.required;
+          const disabled =
+            (el instanceof HTMLInputElement ||
+              el instanceof HTMLTextAreaElement ||
+              el instanceof HTMLSelectElement) &&
+            el.disabled;
+          fields.push({
+            label,
+            kind,
+            value,
+            required,
+            disabled,
+            selector: el.id ? `#${CSS.escape(el.id)}` : el.tagName.toLowerCase(),
+          });
+        }
+        return fields;
+      })
+      .catch(() => []);
+    for (const row of rows) {
+      out.push({
+        id: `i${out.length + 1}`,
+        label: row.label,
+        kind: row.kind as FieldKind,
+        value: row.value,
+        required: row.required,
+        disabled: row.disabled,
+        inViewport: true,
+        frameUrl: frame.url(),
+        selector: row.selector,
+      });
+    }
+  }
+  return out;
+}
+
 export function formatFormModelLines(model: FormModel): string {
-  if (!model.fields.length) return "";
-  const lines = ["fields:"];
+  const lines: string[] = [];
+  if (model.regions.length) {
+    lines.push("regions:");
+    for (const region of model.regions) lines.push(`  ${region.id} ${region.role} "${region.label}"`);
+  }
+  if (!model.fields.length) return lines.join("\n");
+  lines.push("fields:");
   for (const field of model.fields) {
     const bits = [
       field.id,
@@ -744,6 +883,8 @@ export function formatFormModelLines(model: FormModel): string {
     ];
     if (field.required) bits.push("required");
     if (field.disabled) bits.push("disabled");
+    if (field.inViewport === false) bits.push("offscreen");
+    if (field.frameUrl) bits.push("frame");
     if (field.options?.length) bits.push(`options=${field.options.slice(0, 8).join("|")}`);
     lines.push(`  ${bits.join(" ")}`);
   }
@@ -764,13 +905,16 @@ export function attachRefsToModel(
 }
 
 async function resolveLocator(page: Page, field: FieldModel) {
+  const root = field.frameUrl
+    ? (page.frames().find((frame) => frame.url() === field.frameUrl) ?? page)
+    : page;
   if (field.selector) {
-    const loc = page.locator(field.selector).first();
+    const loc = root.locator(field.selector).first();
     if ((await loc.count()) > 0) return loc;
   }
-  const byLabel = page.getByLabel(field.label, { exact: false }).first();
+  const byLabel = root.getByLabel(field.label, { exact: false }).first();
   if ((await byLabel.count()) > 0) return byLabel;
-  return page.locator(`[aria-label="${field.label}"]`).first();
+  return root.locator(`[aria-label="${field.label}"]`).first();
 }
 
 async function setNativeValue(
@@ -1215,7 +1359,9 @@ export async function setField(
   const before = snapshotMap(model);
   const previous = field.value;
   const attempts: StrategyAttempt[] = [];
-  const strategies = [setNativeValue, setPlaywright, setKeyboard, setOpenChoose, setCoordinate];
+  const strategies = field.frameUrl
+    ? [setPlaywright, setOpenChoose]
+    : [setNativeValue, setPlaywright, setKeyboard, setOpenChoose, setCoordinate];
 
   for (const strategy of strategies) {
     model = await buildFormModel(page);

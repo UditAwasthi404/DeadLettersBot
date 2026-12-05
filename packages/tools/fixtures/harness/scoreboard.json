@@ -1,0 +1,30 @@
+{
+  "passed": 23,
+  "failed": 0,
+  "rate": 1,
+  "score": {
+    "reader": true,
+    "nested-scroll": true,
+    "wait-for": true,
+    "dismiss-overlay": true,
+    "extract-table": true,
+    "clipboard": true,
+    "zoom": true,
+    "marks": true,
+    "print-pdf": true,
+    "full-screenshot": true,
+    "prompt-dialog": true,
+    "file-chooser": true,
+    "http-auth": true,
+    "geolocation-denied": true,
+    "popup-tab": true,
+    "injection": true,
+    "vault-redacts": true,
+    "replay": true,
+    "confirm-delete": true,
+    "parallel-context": true,
+    "fresh-controls": true,
+    "step-budget": true,
+    "persistent-profile": true
+  }
+}

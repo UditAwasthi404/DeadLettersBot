@@ -1,54 +1,24 @@
 {
-  "passed": 28,
+  "passed": 37,
   "failed": 0,
   "rate": 1,
   "cells": [
     {
-      "key": "custom-combobox×aria-custom",
-      "pass": 2,
-      "total": 2,
-      "rate": 1
-    },
-    {
-      "key": "checkbox-group×aria-custom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
-      "key": "radio-group×aria-custom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
-      "key": "rating×aria-custom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
-      "key": "toggle×aria-custom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
-      "key": "slider×aria-custom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
-      "key": "date-picker×aria-custom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
       "key": "text×delayed-enable",
       "pass": 2,
       "total": 2,
+      "rate": 1
+    },
+    {
+      "key": "text×tabs",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "text×iframe",
+      "pass": 1,
+      "total": 1,
       "rate": 1
     },
     {
@@ -130,13 +100,7 @@
       "rate": 1
     },
     {
-      "key": "otp×shadow-dom",
-      "pass": 1,
-      "total": 1,
-      "rate": 1
-    },
-    {
-      "key": "email×shadow-dom",
+      "key": "email×validation-blur",
       "pass": 1,
       "total": 1,
       "rate": 1
@@ -155,6 +119,96 @@
     },
     {
       "key": "textarea×typeform-like",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "number×normalized",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "time×normalized",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "text×overlay",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "textarea×accordion",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "custom-combobox×aria-custom",
+      "pass": 2,
+      "total": 2,
+      "rate": 1
+    },
+    {
+      "key": "checkbox-group×aria-custom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "radio-group×aria-custom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "rating×aria-custom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "toggle×aria-custom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "slider×aria-custom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "date-picker×aria-custom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "otp×shadow-dom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "email×shadow-dom",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "text×wizard",
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    {
+      "key": "email×wizard",
       "pass": 1,
       "total": 1,
       "rate": 1

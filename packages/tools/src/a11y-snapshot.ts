@@ -161,6 +161,19 @@ export function diffOutlines(before: string, after: string): string {
   return [...removed.map((line) => `- ${line}`), ...added.map((line) => `+ ${line}`)].join("\n");
 }
 
+/** Interactive controls that appeared since the previous outline. Same idea as browser-use's leading `*` on a new id. */
+const FRESH_ROLES =
+  /(?:^|\s)(button|link|textbox|searchbox|combobox|checkbox|radio|switch|slider|tab|menuitem|option)\b/i;
+
+export function freshInteractive(diff: string): string[] {
+  if (!diff || diff === "no change") return [];
+  return diff
+    .split("\n")
+    .filter((line) => line.startsWith("+ "))
+    .map((line) => line.slice(2).trim())
+    .filter((line) => FRESH_ROLES.test(line));
+}
+
 export function findRefByName(refs: readonly AxRef[], query: string): AxRef | null {
   const needle = query.trim().toLowerCase();
   if (!needle) return null;

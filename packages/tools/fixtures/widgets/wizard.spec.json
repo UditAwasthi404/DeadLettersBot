@@ -1,0 +1,5 @@
+{
+  "implementation": "wizard",
+  "targets": { "First name": "Udit", "Email": "uditawasthi19jan@gmail.com" },
+  "steps": ["Next"]
+}

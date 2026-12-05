@@ -1,0 +1,4 @@
+{
+  "implementation": "validation-blur",
+  "targets": { "Work email": "ada@example.com" }
+}

@@ -1,4 +1,4 @@
-/** Live fill of the public AgentOS Google Form in headless Chromium. */
+/** Live fill of the public AgentOS Google Form. Verifies values and does not submit. */
 
 import { chromium } from "playwright";
 import { BrowserSession } from "./browser-tools.ts";
@@ -154,14 +154,11 @@ async function main(): Promise<void> {
     if (!beforeSubmit.project.includes("AgentOS")) missing.push("project");
     if (missing.length) throw new Error(`fields incomplete: ${missing.join(", ")}`);
 
-    await session.computer({ action: "click", query: "Submit" });
-    await page.waitForTimeout(2000);
-    const confirmation = await page.evaluate(() => document.body?.innerText?.slice(0, 800) ?? "");
-    console.log("confirmation text:\n", confirmation);
-    if (!/your response has been recorded/i.test(confirmation)) {
-      throw new Error("did not see confirmation");
-    }
-    console.log("LIVE_GFORM_OK");
+    const stillOpen = await page.evaluate(
+      () => !/your response has been recorded/i.test(document.body?.innerText || ""),
+    );
+    if (!stillOpen) throw new Error("form was submitted; this check must not send the response");
+    console.log("LIVE_GFORM_OK filled, not submitted");
   } finally {
     await session.disconnect().catch(() => {});
     await browser.close();

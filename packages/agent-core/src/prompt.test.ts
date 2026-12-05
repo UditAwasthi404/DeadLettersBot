@@ -84,6 +84,8 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.computer).toContain("fill_form");
     expect(s.computer).toContain("set_field");
     expect(s.computer).toContain("allowSubmitMismatch");
+    expect(s.computer).toContain("vault_fill");
+    expect(s.computer).toContain("dismiss_overlays");
     expect(s.computer.length).toBeGreaterThan(0);
   });
 
