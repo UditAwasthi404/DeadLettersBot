@@ -555,6 +555,7 @@ interface Frame {
   stepBudget?: number;
   label?: string;
   plan?: string;
+  checklist?: Array<{ title: string; state: string }>;
   thumbnail?: string;
   modality?: string;
 }
@@ -869,7 +870,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           });
         }
         if (frame.label) setAgentActivity(frame.label);
-        if (typeof frame.plan === "string" && frame.plan.trim()) {
+        if (frame.checklist && frame.checklist.length > 0) {
+          const allowed = new Set(["pending", "running", "completed", "failed", "skipped"]);
+          setLivePlan(
+            frame.checklist.slice(0, 12).map((step, index) => ({
+              id: `plan-${index}`,
+              title: step.title,
+              state: (allowed.has(step.state) ? step.state : "pending") as PlanStep["state"],
+            })),
+          );
+        } else if (typeof frame.plan === "string" && frame.plan.trim()) {
           setLivePlan(planStringToSteps(frame.plan, frame.step));
         }
         if (frame.label) {

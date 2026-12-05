@@ -54,6 +54,7 @@ import {
 } from "@agentos/shared";
 import {
   X11_POINTER_SCRIPT,
+  checklistFromMemory,
   compactOlderComputerResults,
   detachImage,
   presentToolResult,
@@ -84,6 +85,8 @@ import { withSpan, withTraceParent } from "./telemetry.ts";
 import { deliverWebhookEvent } from "./webhooks.ts";
 
 const BOT_STEP_BUDGET = Number(process.env.BOT_STEP_BUDGET ?? 50);
+const BOT_TOKEN_BUDGET = Number(process.env.BOT_TOKEN_BUDGET ?? 200_000);
+const BOT_TIME_BUDGET_MS = Number(process.env.BOT_TIME_BUDGET_MS ?? 900_000);
 
 const BROWSER_TOOLS = new Set([
   "Computer",
@@ -942,6 +945,10 @@ ${server.cachedTools
   const toolLog: ToolLogEntry[] = [];
   let browserConnectFailed: string | null = null;
   let livePlan = "";
+  let liveChecklist: Array<{
+    title: string;
+    state: "pending" | "running" | "completed" | "failed";
+  }> = [];
   let skillFailureNotice: string | null = null;
   let skillFailureNoticePersisted = false;
   const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -1038,6 +1045,23 @@ ${server.cachedTools
     }
 
     while (stepIndex < stepBudget) {
+      const elapsed = Date.now() - startedAt;
+      if (usage.totalTokens >= BOT_TOKEN_BUDGET || elapsed >= BOT_TIME_BUDGET_MS) {
+        const why = usage.totalTokens >= BOT_TOKEN_BUDGET ? "token" : "time";
+        const note =
+          why === "token"
+            ? `Stopped after ${usage.totalTokens} tokens (limit ${BOT_TOKEN_BUDGET}). Ask me to continue and I will resume from the current screen.`
+            : `Stopped after ${Math.round(elapsed / 1000)}s (limit ${Math.round(BOT_TIME_BUDGET_MS / 1000)}s). Ask me to continue and I will resume from the current screen.`;
+        exchangeMessages.push({ role: "assistant", content: note });
+        ctx.send({
+          type: "message",
+          agentId: ctx.agentId,
+          runId: ctx.runId,
+          content: note,
+          endTurn: true,
+        });
+        break;
+      }
       const stepStartedAt = performance.now();
       if ((await waitIfPaused(ctx)) === "cancelled") {
         await ctx.db.update(turns).set({ state: "cancelled" }).where(eq(turns.id, ctx.turnId));
@@ -1058,6 +1082,7 @@ ${server.cachedTools
         stepBudget,
         label: livePlan ? "Following the plan" : "Working",
         ...(livePlan ? { plan: livePlan } : {}),
+        ...(liveChecklist.length ? { checklist: liveChecklist } : {}),
       });
       if (activeSkill && skillProgressIndex >= activeSkill.steps.length) break;
       if (await isCancelled(ctx.redis, ctx.runId)) {
@@ -1689,8 +1714,22 @@ ${server.cachedTools
           },
         );
         observeMillis("tool_duration_ms", performance.now() - toolStartedAt, { tool: tc.name });
-        if (typeof tc.args.plan === "string" && tc.args.plan.trim())
+        if (typeof tc.args.plan === "string" && tc.args.plan.trim()) {
           livePlan = tc.args.plan.trim().slice(0, 400);
+          const lines = livePlan
+            .split(/\n+|;\s+/)
+            .map((line) => line.replace(/^\s*(?:\d+[\).\]]\s*|[-*]\s+)/, "").trim())
+            .filter(Boolean)
+            .slice(0, 12);
+          if (lines.length) liveChecklist = checklistFromMemory({ remaining: lines });
+        }
+        const progress =
+          tr.result && typeof tr.result === "object" && "progress" in tr.result
+            ? (tr.result as { progress?: { done?: string[]; remaining?: string[] } }).progress
+            : undefined;
+        if (progress && (progress.done?.length || progress.remaining?.length)) {
+          liveChecklist = checklistFromMemory(progress);
+        }
         const shots = toolImages(tr);
         if (BROWSER_TOOLS.has(tc.name)) {
           const thumb = shots?.[0]?.data;
@@ -1703,6 +1742,7 @@ ${server.cachedTools
             stepBudget,
             label: activityLabelFor(tc.name, tc.args),
             ...(livePlan ? { plan: livePlan } : {}),
+            ...(liveChecklist.length ? { checklist: liveChecklist } : {}),
             ...(thumb && thumb.length <= 48_000 ? { thumbnail: thumb } : {}),
             ...(modality ? { modality } : {}),
           });

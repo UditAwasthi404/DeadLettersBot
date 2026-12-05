@@ -91,6 +91,8 @@ export interface ActivityFrame {
   stepBudget: number;
   label: string;
   plan?: string;
+  /** Live checklist. Completed rows stay visible as the agent finishes steps. */
+  checklist?: Array<{ title: string; state: "pending" | "running" | "completed" | "failed" }>;
   /** Small JPEG, base64, only when it is already under the UI budget. */
   thumbnail?: string;
 }
