@@ -1,0 +1,18 @@
+{
+  "implementation": "plain-html",
+  "targets": {
+    "Full name": "Udit Awasthi",
+    "Email": "uditawasthi19jan@gmail.com",
+    "Age": "19",
+    "Bio": "Builds agents.",
+    "Preferred demo date": "2026-12-15",
+    "Preferred time": "18:30",
+    "Experience level": "Intermediate",
+    "Agree to terms": "yes",
+    "Language": "TypeScript",
+    "Tools": "Cursor, Git, Docker",
+    "Volume": "4",
+    "OTP": "1234",
+    "Notes": "Harness fill ok"
+  }
+}

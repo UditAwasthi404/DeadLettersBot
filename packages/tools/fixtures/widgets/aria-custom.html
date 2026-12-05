@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ARIA custom widgets</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; }
+      .item { margin: 20px 0; }
+      [role="listbox"], [role="combobox"] {
+        border: 1px solid #ccc; padding: 8px 12px; width: 220px; cursor: pointer; position: relative;
+      }
+      .options { display: none; position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #ccc; z-index: 2; }
+      [aria-expanded="true"] .options { display: block; }
+      [role="option"], [role="radio"], [role="checkbox"], [role="switch"] {
+        display: block; padding: 6px 8px; cursor: pointer;
+      }
+      [aria-selected="true"], [aria-checked="true"] { background: #e8f0fe; }
+      .scale { display: flex; gap: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>ARIA custom</h1>
+    <div class="item">
+      <h3>Experience level</h3>
+      <div id="level" role="listbox" aria-label="Experience level" aria-expanded="false" tabindex="0">
+        <span id="level-label">Choose</span>
+        <div class="options">
+          <div role="option">Beginner</div>
+          <div role="option">Intermediate</div>
+          <div role="option">Expert</div>
+        </div>
+      </div>
+    </div>
+    <div class="item">
+      <h3>Framework</h3>
+      <div id="framework" role="combobox" aria-label="Framework" aria-expanded="false" tabindex="0">
+        Pick one
+        <div class="options">
+          <div role="option">React</div>
+          <div role="option">Vue</div>
+          <div role="option">Svelte</div>
+        </div>
+      </div>
+    </div>
+    <div class="item">
+      <h3>Tools</h3>
+      <div role="group" aria-label="Tools">
+        <div role="checkbox" aria-checked="false" aria-label="Cursor">Cursor</div>
+        <div role="checkbox" aria-checked="false" aria-label="Git">Git</div>
+        <div role="checkbox" aria-checked="false" aria-label="Docker">Docker</div>
+      </div>
+    </div>
+    <div class="item">
+      <h3>Language</h3>
+      <div role="radiogroup" aria-label="Language">
+        <div role="radio" aria-checked="false" aria-label="TypeScript">TypeScript</div>
+        <div role="radio" aria-checked="false" aria-label="Python">Python</div>
+      </div>
+    </div>
+    <div class="item">
+      <h3>Rating</h3>
+      <div role="radiogroup" aria-label="Rating" class="scale">
+        <div role="radio" aria-checked="false" aria-label="1">1</div>
+        <div role="radio" aria-checked="false" aria-label="2">2</div>
+        <div role="radio" aria-checked="false" aria-label="3">3</div>
+        <div role="radio" aria-checked="false" aria-label="4">4</div>
+        <div role="radio" aria-checked="false" aria-label="5">5</div>
+      </div>
+    </div>
+    <div class="item">
+      <h3>Notifications</h3>
+      <div role="switch" aria-checked="false" aria-label="Notifications" tabindex="0">Notifications</div>
+    </div>
+    <div class="item">
+      <h3>Intensity</h3>
+      <div role="slider" aria-label="Intensity" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" tabindex="0"></div>
+    </div>
+    <div class="item">
+      <button type="button" class="date-picker-trigger" aria-label="Pick a date" aria-haspopup="dialog" data-value="">Pick a date</button>
+      <div id="cal" hidden role="dialog" aria-label="Calendar">
+        <div role="grid">
+          <div role="gridcell" data-day="2026-12-15">15</div>
+          <div role="gridcell" data-day="2026-12-16">16</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const toggle = (box) => {
+        box.addEventListener("click", () => {
+          const open = box.getAttribute("aria-expanded") === "true";
+          box.setAttribute("aria-expanded", open ? "false" : "true");
+        });
+        box.querySelectorAll('[role="option"]').forEach((opt) => {
+          opt.addEventListener("click", (event) => {
+            event.stopPropagation();
+            box.querySelectorAll('[role="option"]').forEach((o) => o.setAttribute("aria-selected", "false"));
+            opt.setAttribute("aria-selected", "true");
+            const label = box.querySelector("#level-label") || box.childNodes[0];
+            if (label && label.nodeType === Node.ELEMENT_NODE) label.textContent = opt.textContent;
+            else box.childNodes[0].textContent = opt.textContent + " ";
+            box.setAttribute("aria-expanded", "false");
+          });
+        });
+      };
+      toggle(document.getElementById("level"));
+      toggle(document.getElementById("framework"));
+      document.querySelectorAll('[role="checkbox"], [role="switch"]').forEach((el) => {
+        el.addEventListener("click", () => {
+          el.setAttribute("aria-checked", el.getAttribute("aria-checked") === "true" ? "false" : "true");
+        });
+      });
+      document.querySelectorAll('[role="radiogroup"]').forEach((group) => {
+        group.querySelectorAll('[role="radio"]').forEach((radio) => {
+          radio.addEventListener("click", () => {
+            group.querySelectorAll('[role="radio"]').forEach((r) => r.setAttribute("aria-checked", "false"));
+            radio.setAttribute("aria-checked", "true");
+          });
+        });
+      });
+      const slider = document.querySelector('[role="slider"]');
+      slider.addEventListener("click", () => {
+        const next = Math.min(10, Number(slider.getAttribute("aria-valuenow") || 0) + 1);
+        slider.setAttribute("aria-valuenow", String(next));
+      });
+      const trigger = document.querySelector(".date-picker-trigger");
+      const cal = document.getElementById("cal");
+      trigger.addEventListener("click", () => { cal.hidden = !cal.hidden; });
+      cal.querySelectorAll("[data-day]").forEach((cell) => {
+        cell.addEventListener("click", () => {
+          trigger.setAttribute("data-value", cell.getAttribute("data-day"));
+          trigger.textContent = cell.getAttribute("data-day");
+          cal.hidden = true;
+        });
+      });
+    </script>
+  </body>
+</html>

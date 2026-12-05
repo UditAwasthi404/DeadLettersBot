@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Typeform-like</title>
+    <style>
+      .step { display: none; margin: 40px auto; max-width: 480px; font-family: system-ui, sans-serif; }
+      .step.active { display: block; }
+    </style>
+  </head>
+  <body>
+    <form id="wizard">
+      <div class="step active" data-step="0">
+        <label for="q1">What is your name?</label>
+        <input id="q1" name="name" />
+        <button type="button" id="next1">OK</button>
+      </div>
+      <div class="step" data-step="1">
+        <label for="q2">What is your email?</label>
+        <input id="q2" name="email" type="email" />
+        <button type="button" id="next2">OK</button>
+      </div>
+      <div class="step" data-step="2">
+        <label for="q3">One project line</label>
+        <textarea id="q3" name="project"></textarea>
+        <button type="submit">Submit</button>
+      </div>
+    </form>
+    <script>
+      const steps = [...document.querySelectorAll(".step")];
+      let i = 0;
+      const show = (n) => {
+        steps.forEach((s, idx) => s.classList.toggle("active", idx === n));
+        i = n;
+      };
+      document.getElementById("next1").onclick = () => show(1);
+      document.getElementById("next2").onclick = () => show(2);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "implementation": "typeform-like",
+  "targets": {
+    "What is your name?": "Udit Awasthi",
+    "What is your email?": "uditawasthi19jan@gmail.com",
+    "One project line": "Kitty interaction harness"
+  },
+  "steps": ["OK", "OK"]
+}

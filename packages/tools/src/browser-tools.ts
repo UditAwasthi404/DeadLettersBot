@@ -39,6 +39,15 @@ import {
   noteProgress,
   parseComputerRequest,
 } from "./computer-use.ts";
+import {
+  attachRefsToModel,
+  buildFormModel,
+  fillForm,
+  formatFormModelLines,
+  looksLikeSubmitName,
+  setField,
+  submitMismatch,
+} from "./interaction-harness.ts";
 import { RECORDING_EVENT_CAP, RECORDING_LIMIT_MS, recordingAccepts } from "./recording.ts";
 
 function errMsg(err: unknown): string {
@@ -154,6 +163,8 @@ export class BrowserSession {
   private axOutline = "";
   private axMisses = 0;
   private pendingBytes = 0;
+  /** Last fill_form/set_field intent for submit mismatch guard. */
+  private formIntent: Record<string, string> = {};
 
   setPerception(mode: "tree" | "screenshot"): void {
     this.perception = mode;
@@ -409,6 +420,13 @@ export class BrowserSession {
       if (request.action === "find" || request.action === "read") {
         return await this.treeQuery(this.requirePage(), request);
       }
+      if (
+        request.action === "form_model" ||
+        request.action === "set_field" ||
+        request.action === "fill_form"
+      ) {
+        return await this.runFormHarness(request);
+      }
       const bound = await this.bindTreeRef(request);
       if (this.usesAxRef(bound)) return await this.actByRef(bound);
       if (this.perception === "screenshot" && targetAction(bound.action)) {
@@ -629,11 +647,19 @@ export class BrowserSession {
     });
     // Explicit snapshot: always the full current view (or requested page) plus diff.
     // Automatic post-action observations may return the diff alone.
-    const textBody = explicit
-      ? tree.outline
-      : previous
-        ? diff
-        : tree.outline;
+    let formLines = "";
+    if (explicit && this.perception === "tree") {
+      try {
+        const model = attachRefsToModel(await buildFormModel(page), tree.refs);
+        formLines = formatFormModelLines(model);
+      } catch {
+        formLines = "";
+      }
+    }
+    const withFields = (body: string) => (formLines ? `${body}\n${formLines}` : body);
+    const textBody = withFields(
+      explicit ? tree.outline : previous ? diff : tree.outline,
+    );
     if (decision.modality === "screenshot") {
       const image = await captureJpeg(page);
       return {
@@ -642,7 +668,7 @@ export class BrowserSession {
         modality: "screenshot",
         modalityReason: decision.reason,
         snapshotId: tree.snapshotId,
-        outline: explicit ? tree.outline : textBody,
+        outline: explicit ? withFields(tree.outline) : textBody,
         ...(diff ? { diff } : {}),
         poor: tree.poor,
         ...(tree.poorReason ? { modalityDetail: tree.poorReason, poorReason: tree.poorReason } : {}),
@@ -652,10 +678,8 @@ export class BrowserSession {
         refCount: tree.refs.length,
         ...(hint ? { hint } : {}),
         ...(request.expect ? { expectation, verified: expected, matches } : {}),
-        observationBytes: image.bytes + (explicit ? tree.outline.length : textBody.length),
-        observationTokens: Math.ceil(
-          (image.bytes + (explicit ? tree.outline.length : textBody.length)) / 4,
-        ),
+        observationBytes: image.bytes + textBody.length,
+        observationTokens: Math.ceil((image.bytes + textBody.length) / 4),
         image: { mediaType: "image/jpeg", data: image.data },
       };
     }
@@ -873,6 +897,7 @@ export class BrowserSession {
         "set_checked",
         "set_date",
         "set_time",
+        "set_field",
         "focus",
         "scroll",
       ].includes(request.action)
@@ -969,6 +994,27 @@ export class BrowserSession {
     }
     let formDetail = "";
     try {
+      if (
+        kind === "click" &&
+        looksLikeSubmitName(`${request.query ?? ""} ${target.name}`) &&
+        Object.keys(this.formIntent).length > 0 &&
+        !request.allowSubmitMismatch
+      ) {
+        const model = await buildFormModel(this.requirePage());
+        const mismatches = submitMismatch(model, this.formIntent);
+        if (mismatches.length) {
+          return {
+            ok: false,
+            action: kind,
+            error: `submit blocked: form values mismatch (${mismatches
+              .map((m) => `${m.label}: want ${JSON.stringify(m.expected)} got ${JSON.stringify(m.actual)}`)
+              .join("; ")}). Fix with set_field/fill_form or pass allowSubmitMismatch:true.`,
+            mismatches,
+            modality: "text",
+            modalityReason: "submit mismatch",
+          };
+        }
+      }
       // Never refuse solely because the tree said disabled — try once, then verify.
       if (formActions.has(kind as FormAction)) {
         const result = await actFormOnRef(this.requirePage(), target, kind as FormAction, request.text ?? "", {
@@ -1266,6 +1312,84 @@ export class BrowserSession {
     if (request.action === "upload") return this.uploadFiles(request.paths ?? []);
     if (request.action === "download") return this.collectDownload();
     return null;
+  }
+
+  private async runFormHarness(request: ComputerRequest): Promise<unknown> {
+    const page = this.requirePage();
+    if (request.action === "form_model") {
+      let model = await buildFormModel(page);
+      if (this.axSnapshot) model = attachRefsToModel(model, this.axSnapshot.refs);
+      return {
+        ok: true,
+        action: "form_model",
+        fields: model.fields,
+        outline: formatFormModelLines(model),
+        url: model.url,
+        title: model.title,
+        modality: "text",
+      };
+    }
+    if (request.action === "set_field") {
+      const label = request.query || request.ref || "";
+      const value = request.text ?? "";
+      const result = await setField(page, {
+        ...(request.ref ? { ref: request.ref } : {}),
+        ...(label ? { label } : {}),
+        value,
+      });
+      if (result.ok) this.formIntent[result.label || label] = value;
+      this.invalidateAx();
+      const seen = await this.perceive(page, { action: "snapshot" }, { explicit: true });
+      return {
+        ...seen,
+        ok: result.ok,
+        action: "set_field",
+        label: result.label,
+        kind: result.kind,
+        finalValue: result.finalValue,
+        attempts: result.attempts,
+        ...(result.reason ? { error: result.reason } : {}),
+        modality: "text",
+      };
+    }
+    const mapping = request.mapping ?? {};
+    if (!Object.keys(mapping).length) {
+      return {
+        ok: false,
+        action: "fill_form",
+        error: "fill_form requires mapping: { label: value, ... }",
+        modality: "text",
+      };
+    }
+    const filled = await fillForm(page, mapping);
+    for (const row of filled.results) {
+      if (row.ok) this.formIntent[row.label] = row.finalValue;
+    }
+    this.invalidateAx();
+    const seen = await this.perceive(page, { action: "snapshot" }, { explicit: true });
+    return {
+      ...seen,
+      ok: filled.ok,
+      action: "fill_form",
+      results: filled.results.map((row) => ({
+        ok: row.ok,
+        label: row.label,
+        kind: row.kind,
+        finalValue: row.finalValue,
+        ...(row.reason ? { reason: row.reason } : {}),
+        attempts: row.attempts,
+      })),
+      fields: filled.finalModel.fields,
+      modality: "text",
+      ...(filled.ok
+        ? {}
+        : {
+            error: filled.results
+              .filter((row) => !row.ok)
+              .map((row) => row.reason || row.label)
+              .join(" | "),
+          }),
+    };
   }
 
   private async uploadFiles(paths: string[]): Promise<unknown> {

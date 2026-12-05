@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Delayed enable</title>
+  </head>
+  <body>
+    <h1>Hydration</h1>
+    <label for="name">Full name</label>
+    <input id="name" disabled />
+    <label for="city">City</label>
+    <input id="city" disabled />
+    <script>
+      setTimeout(() => {
+        document.getElementById("name").disabled = false;
+        document.getElementById("city").disabled = false;
+      }, 700);
+    </script>
+  </body>
+</html>

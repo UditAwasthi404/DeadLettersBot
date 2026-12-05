@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shadow DOM OTP</title>
+  </head>
+  <body>
+    <h1>Shadow host</h1>
+    <div id="host"></div>
+    <script>
+      const host = document.getElementById("host");
+      const root = host.attachShadow({ mode: "open" });
+      root.innerHTML = `
+        <div class="otp" role="group" aria-label="Security code">
+          <input data-otp maxlength="1" aria-label="Digit 1" />
+          <input data-otp maxlength="1" aria-label="Digit 2" />
+          <input data-otp maxlength="1" aria-label="Digit 3" />
+          <input data-otp maxlength="1" aria-label="Digit 4" />
+          <input data-otp maxlength="1" aria-label="Digit 5" />
+          <input data-otp maxlength="1" aria-label="Digit 6" />
+        </div>
+        <label for="email">Recovery email</label>
+        <input id="email" type="email" />
+      `;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "implementation": "aria-custom",
+  "targets": {
+    "Experience level": "Intermediate",
+    "Framework": "React",
+    "Tools": "Cursor, Git, Docker",
+    "Language": "TypeScript",
+    "Rating": "4",
+    "Notifications": "yes",
+    "Intensity": "4",
+    "Pick a date": "2026-12-15"
+  }
+}

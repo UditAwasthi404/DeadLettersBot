@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Plain HTML widgets</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; }
+      .item { margin: 16px 0; }
+      label { display: block; font-weight: 600; margin-bottom: 4px; }
+      .row { display: flex; gap: 8px; }
+      .otp input { width: 2rem; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <h1>Plain HTML</h1>
+    <form id="form">
+      <div class="item">
+        <label for="full-name">Full name</label>
+        <input id="full-name" name="full-name" type="text" />
+      </div>
+      <div class="item">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" />
+      </div>
+      <div class="item">
+        <label for="age">Age</label>
+        <input id="age" name="age" type="number" />
+      </div>
+      <div class="item">
+        <label for="secret">Password</label>
+        <input id="secret" name="secret" type="password" />
+      </div>
+      <div class="item">
+        <label for="bio">Bio</label>
+        <textarea id="bio" name="bio" rows="3"></textarea>
+      </div>
+      <div class="item">
+        <label for="demo-date">Preferred demo date</label>
+        <input id="demo-date" name="demo-date" type="date" />
+      </div>
+      <div class="item">
+        <label for="demo-time">Preferred time</label>
+        <input id="demo-time" name="demo-time" type="time" />
+      </div>
+      <div class="item">
+        <label for="month">Start month</label>
+        <input id="month" name="month" type="month" />
+      </div>
+      <div class="item">
+        <label for="when">Appointment</label>
+        <input id="when" name="when" type="datetime-local" />
+      </div>
+      <div class="item">
+        <label for="level">Experience level</label>
+        <select id="level" name="level">
+          <option value="">Choose</option>
+          <option>Beginner</option>
+          <option>Intermediate</option>
+          <option>Expert</option>
+        </select>
+      </div>
+      <div class="item">
+        <label for="color">Favorite color</label>
+        <input id="color" name="color" type="color" value="#000000" />
+      </div>
+      <div class="item">
+        <label for="volume">Volume</label>
+        <input id="volume" name="volume" type="range" min="0" max="10" value="0" />
+      </div>
+      <div class="item">
+        <label><input id="agree" name="agree" type="checkbox" /> Agree to terms</label>
+      </div>
+      <fieldset class="item" aria-label="Tools">
+        <legend>Tools</legend>
+        <label><input type="checkbox" name="tools" value="Cursor" /> Cursor</label>
+        <label><input type="checkbox" name="tools" value="Git" /> Git</label>
+        <label><input type="checkbox" name="tools" value="Docker" /> Docker</label>
+      </fieldset>
+      <fieldset class="item">
+        <legend>Language</legend>
+        <label><input type="radio" name="lang" value="TypeScript" /> TypeScript</label>
+        <label><input type="radio" name="lang" value="Python" /> Python</label>
+      </fieldset>
+      <div class="item" aria-label="Split date">
+        <label>Split date</label>
+        <div class="row">
+          <input aria-label="Day" name="day" placeholder="DD" />
+          <input aria-label="Month" name="month-part" placeholder="MM" />
+          <input aria-label="Year" name="year" placeholder="YYYY" />
+        </div>
+      </div>
+      <div class="item otp" aria-label="OTP">
+        <label>OTP</label>
+        <input data-otp maxlength="1" />
+        <input data-otp maxlength="1" />
+        <input data-otp maxlength="1" />
+        <input data-otp maxlength="1" />
+      </div>
+      <div class="item">
+        <label for="notes">Notes</label>
+        <div id="notes" role="textbox" contenteditable="true" aria-label="Notes"></div>
+      </div>
+      <button type="submit">Submit</button>
+    </form>
+  </body>
+</html>

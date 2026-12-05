@@ -78,6 +78,12 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.computer).toContain("page:2");
     expect(s.computer).toContain("cookie/privacy dialog");
     expect(s.computer).toContain("screenshot");
+    expect(s.computer).toContain("Never type into date or time widgets");
+    expect(s.computer).toContain("set_date");
+    expect(s.computer).toContain("form_model");
+    expect(s.computer).toContain("fill_form");
+    expect(s.computer).toContain("set_field");
+    expect(s.computer).toContain("allowSubmitMismatch");
     expect(s.computer.length).toBeGreaterThan(0);
   });
 

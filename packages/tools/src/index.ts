@@ -6,6 +6,16 @@ export {
   detachImage,
   presentToolResult,
 } from "./computer-use.ts";
+export {
+  attachRefsToModel,
+  buildFormModel,
+  fillForm,
+  formatFormModelLines,
+  normalizeValue,
+  setField,
+  submitMismatch,
+} from "./interaction-harness.ts";
+
 export { X11_POINTER_SCRIPT } from "./x11-pointer.ts";
 export {
   appendFile,
