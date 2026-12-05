@@ -118,7 +118,7 @@
 }
 
 .duo-sb-icon-btn--accent {
-  color: var(--info, #1cb0f6);
+  color: var(--info, rgb(28, 176, 246));
 }
 
 .duo-sb-nav {
@@ -229,7 +229,7 @@
   height: 22px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--duo-sea, #d7ffb8);
+  background: var(--duo-sea, rgb(215, 255, 184));
   color: var(--accent-lip);
   font-style: normal;
   font-size: 11px;
@@ -349,9 +349,9 @@
 }
 
 .duo-sb-bot-delete:hover {
-  color: #ea2b2b;
-  border-color: color-mix(in srgb, #ea2b2b 35%, var(--border-subtle));
-  background: color-mix(in srgb, #ea2b2b 8%, var(--bg-surface));
+  color: rgb(234, 43, 43);
+  border-color: color-mix(in srgb, rgb(234, 43, 43) 35%, var(--border-subtle));
+  background: color-mix(in srgb, rgb(234, 43, 43) 8%, var(--bg-surface));
 }
 
 .duo-sb-bot-delete:active {
@@ -511,8 +511,8 @@
   width: 36px;
   height: 36px;
   border-radius: 12px;
-  background: var(--duo-iguana, #ddf4ff);
-  color: var(--info, #1cb0f6);
+  background: var(--duo-iguana, rgb(221, 244, 255));
+  color: var(--info, rgb(28, 176, 246));
   font-size: 12px;
   font-weight: 800;
   flex-shrink: 0;
@@ -545,7 +545,7 @@
   margin-left: auto;
   flex-shrink: 0;
   border-radius: 999px;
-  background: var(--duo-hare, #afafaf);
+  background: var(--duo-hare, rgb(175, 175, 175));
   box-shadow: 0 0 0 2px var(--bg-surface);
 }
 

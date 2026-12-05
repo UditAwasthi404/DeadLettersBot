@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { PetBridgeEvent, PetSettings } from "./pet/types";
 
 contextBridge.exposeInMainWorld("agentOS", {
   platform: process.platform,
@@ -66,5 +67,45 @@ contextBridge.exposeInMainWorld("agentOS", {
     const listener = (_event: Electron.IpcRendererEvent, status: string) => handler(status);
     ipcRenderer.on("gateway:status", listener);
     return () => ipcRenderer.removeListener("gateway:status", listener);
+  },
+  pet: {
+    getSettings: () => ipcRenderer.invoke("pet:get-settings") as Promise<PetSettings>,
+    updateSettings: (patch: Partial<PetSettings>) => ipcRenderer.invoke("pet:update-settings", patch) as Promise<PetSettings>,
+    setContext: (agentId: string) => ipcRenderer.invoke("pet:set-context", agentId) as Promise<void>,
+    submit: (request: { prompt: string; attachments: Array<{ id: string; name: string; mimeType: string; sizeBytes: number; uri: string }> }) => ipcRenderer.invoke("pet:submit", request) as Promise<boolean>,
+    addAttachment: (file: { name: string; mimeType: string; dataBase64: string }) => ipcRenderer.invoke("pet:add-attachment", file),
+    decide: (request: { agentId: string; runId: string; actionId: string; decision: "allow_once" | "deny" }) => ipcRenderer.invoke("pet:decision", request) as Promise<boolean>,
+    localDecision: (choice: "allow" | "deny" | "allow_session", frame: { runId: string; actionId: string }) => ipcRenderer.invoke("pet:local-decision", choice, frame) as Promise<void>,
+    updateRecentPrompt: (prompt: string) => ipcRenderer.invoke("pet:recent-prompt", prompt) as Promise<PetSettings>,
+    setExpanded: (expanded: boolean) => ipcRenderer.invoke("pet:set-expanded", expanded) as Promise<void>,
+    setInteractive: (interactive: boolean) => ipcRenderer.invoke("pet:set-interactive", interactive) as Promise<void>,
+    dragStart: (point: { x: number; y: number }) => ipcRenderer.invoke("pet:drag-start", point) as Promise<void>,
+    dragMove: (point: { x: number; y: number }) => ipcRenderer.invoke("pet:drag-move", point) as Promise<void>,
+    dragEnd: () => ipcRenderer.invoke("pet:drag-end") as Promise<void>,
+    focusMain: () => ipcRenderer.invoke("pet:focus-main") as Promise<void>,
+    focusTask: (task: { agentId?: string; runId?: string }) => ipcRenderer.invoke("pet:focus-task", task) as Promise<void>,
+    resetPosition: () => ipcRenderer.invoke("pet:reset-position") as Promise<void>,
+    openSettings: () => ipcRenderer.send("pet:open-settings"),
+    onEvent: (handler: (event: PetBridgeEvent) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: PetBridgeEvent) => handler(event);
+      ipcRenderer.on("pet:event", listener);
+      return () => ipcRenderer.removeListener("pet:event", listener);
+    },
+    onSettings: (handler: (settings: PetSettings) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, settings: PetSettings) => handler(settings);
+      ipcRenderer.on("pet:settings", listener);
+      return () => ipcRenderer.removeListener("pet:settings", listener);
+    },
+    onOpenSettings: (handler: () => void) => {
+      const listener = () => handler();
+      ipcRenderer.on("pet:open-settings", listener);
+      return () => ipcRenderer.removeListener("pet:open-settings", listener);
+    },
+    onFocusTask: (handler: (task: { agentId?: string; runId?: string }) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, task: { agentId?: string; runId?: string }) => handler(task);
+      ipcRenderer.on("pet:focus-task", listener);
+      return () => ipcRenderer.removeListener("pet:focus-task", listener);
+    },
+    settingsOpened: () => ipcRenderer.send("pet:main-settings-opened"),
   },
 });

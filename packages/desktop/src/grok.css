@@ -754,7 +754,7 @@ button.primary.rt-Button,
 }
 
 .agent-screen--fullscreen {
-  background: #0a0a0a;
+  background: rgb(10, 10, 10);
 }
 
 .rt-DialogContent,

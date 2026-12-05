@@ -7,7 +7,7 @@ export default defineConfig({
   envDir: "../..",
   envPrefix: ["VITE_", "CLERK_PUBLISHABLE_KEY", "CLERK_MOCK"],
   base: "./",
-  build: { outDir: "dist", emptyOutDir: true },
+  build: { outDir: "dist", emptyOutDir: true, rollupOptions: { input: ["index.html", "pet.html"] } },
   server: { port: 5173, strictPort: true },
   plugins: [
     react(),

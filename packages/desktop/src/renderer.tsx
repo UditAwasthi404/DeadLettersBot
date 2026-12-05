@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Computer,
   FileText,
   GitFork,
@@ -72,6 +73,8 @@ import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
+import type { PetSettings } from "./pet/types.ts";
+import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
@@ -81,6 +84,7 @@ import "./grok.css";
 import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
+import "./pet/pet-settings.css";
 
 function agentAccent(name: string): string {
   let hash = 2166136261;
@@ -601,6 +605,29 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       localStorage.setItem("agentos:right-w", String(rightWidth));
     } catch {}
   }, [sidebarCollapsed, leftWidth, rightWidth]);
+  const [petOpen, setPetOpen] = useState(false);
+  const [petSettings, setPetSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
+  const [petShortcutDraft, setPetShortcutDraft] = useState(DEFAULT_PET_SETTINGS.shortcut);
+  useEffect(() => {
+    let active = true;
+    void window.agentOS.pet.getSettings().then((settings) => {
+      if (!active) return;
+      setPetSettings(settings);
+      setPetShortcutDraft(settings.shortcut);
+    });
+    const stopSettings = window.agentOS.pet.onSettings((settings) => {
+      setPetSettings(settings);
+      setPetShortcutDraft(settings.shortcut);
+    });
+    const stopOpen = window.agentOS.pet.onOpenSettings(() => showWorkspace("pet"));
+    const stopTask = window.agentOS.pet.onFocusTask(({ agentId, runId }) => {
+      if (agentId) setBotId(agentId);
+      if (runId) setActiveRun(runId);
+      setItems([]);
+      showWorkspace("chat");
+    });
+    return () => { active = false; stopSettings(); stopOpen(); stopTask(); };
+  }, []);
   useEffect(() => {
     const onResize = () => {
       if (window.innerWidth < 1100) setRightCollapsed(true);
@@ -615,6 +642,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [status, setStatus] = useState("disconnected");
   const [bots, setBots] = useState<Bot[]>([]);
   const [botId, setBotId] = useState("");
+  useEffect(() => {
+    void window.agentOS.pet.setContext(botId);
+  }, [botId]);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [draft, setDraft] = useState("");
   const [activeRun, setActiveRun] = useState("");
@@ -1637,6 +1667,26 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         },
       });
       setNotice("Model settings saved. They apply to new runs.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function savePetSettings(patch: Partial<PetSettings>) {
+    try {
+      const next = await window.agentOS.pet.updateSettings(patch);
+      setPetSettings(next);
+      setPetShortcutDraft(next.shortcut);
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function resetPetPosition() {
+    try {
+      await window.agentOS.pet.resetPosition();
+      setNotice("Nimbus Kitty returned to the bottom-right corner.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -2821,7 +2871,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       | "webhooks"
       | "subagents"
       | "local"
-      | "model",
+      | "model"
+      | "pet",
   ) {
     setMemoryOpen(next === "memory");
     setSecurityOpen(next === "security");
@@ -2831,6 +2882,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setSubagentOpen(next === "subagents");
     setLocalOpen(next === "local");
     setModelOpen(next === "model");
+    setPetOpen(next === "pet");
     setConnectOpen(false);
     if (next === "chat") {
       setScreenMode((mode) => mode ?? "view");
@@ -2875,9 +2927,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ? "memory"
               : localOpen
                 ? "local"
-                : modelOpen
-                  ? "model"
-                  : "chat";
+                : petOpen
+                  ? "pet"
+                  : modelOpen
+                    ? "model"
+                    : "chat";
   const workspaceTitle =
     workspace === "memory"
       ? "Memory"
@@ -2895,7 +2949,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   ? "This computer"
                   : workspace === "model"
                     ? "Model & privacy"
-                    : (selectedBot?.name ?? "Choose a bot");
+                    : workspace === "pet"
+                      ? "Nimbus Kitty"
+                      : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
 
   const navItems = [
@@ -2970,6 +3026,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       icon: <Computer className="glyph" aria-hidden="true" />,
       disabled: !botId,
       onClick: () => void openLocalSettings(),
+    },
+    {
+      id: "pet",
+      label: "Nimbus Kitty",
+      tooltip: "Nimbus Kitty settings",
+      icon: <Cloud className="glyph" aria-hidden="true" />,
+      disabled: false,
+      onClick: () => showWorkspace("pet"),
     },
   ];
 
@@ -3545,6 +3609,67 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </form>
             </Dialog.Content>
           </Dialog.Root>
+          {workspace === "pet" && (
+            <section className="messages memory-view">
+              <PanelHeader title="Nimbus Kitty" subtitle="A small companion for quick tasks and agent updates." />
+              <article className="memory-entry">
+                <h3>Companion</h3>
+                <label className="skill-approval-toggle">
+                  <input type="checkbox" checked={petSettings.enabled} onChange={(event) => void savePetSettings({ enabled: event.target.checked })} />
+                  Show Nimbus Kitty when Kitty starts
+                </label>
+                <div className="form-field">
+                  <span>Size</span>
+                  <AppSelect aria-label="Nimbus Kitty size" value={petSettings.size} onChange={(event) => void savePetSettings({ size: event.target.value as PetSettings["size"] })}>
+                    <option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option>
+                  </AppSelect>
+                </div>
+                <label htmlFor="nimbus-kitty-shortcut">
+                  Open input shortcut
+                  <TextField.Root id="nimbus-kitty-shortcut" value={petShortcutDraft} onChange={(event) => setPetShortcutDraft(event.target.value)} onBlur={() => { if (petShortcutDraft.trim() !== petSettings.shortcut) void savePetSettings({ shortcut: petShortcutDraft.trim() }); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} placeholder="Ctrl+Shift+Space" className="app-field" />
+                </label>
+                <div className="memory-actions">
+                  <AppButton type="button" onClick={() => void resetPetPosition()}>Reset position</AppButton>
+                </div>
+              </article>
+              <article className="memory-entry">
+                <h3>Quiet hours and sound</h3>
+                <label className="skill-approval-toggle">
+                  <input type="checkbox" checked={petSettings.doNotDisturb} onChange={(event) => void savePetSettings({ doNotDisturb: event.target.checked })} />
+                  Do Not Disturb
+                </label>
+                <label className="skill-approval-toggle">
+                  <input type="checkbox" checked={petSettings.dndScheduleEnabled} onChange={(event) => void savePetSettings({ dndScheduleEnabled: event.target.checked })} />
+                  Use a daily Do Not Disturb schedule
+                </label>
+                {petSettings.dndScheduleEnabled && (
+                  <div className="pet-schedule-fields">
+                    <label>From <input type="time" value={petSettings.dndStart} onChange={(event) => void savePetSettings({ dndStart: event.target.value })} /></label>
+                    <label>Until <input type="time" value={petSettings.dndEnd} onChange={(event) => void savePetSettings({ dndEnd: event.target.value })} /></label>
+                  </div>
+                )}
+                <label className="skill-approval-toggle">
+                  <input type="checkbox" checked={petSettings.sound} onChange={(event) => void savePetSettings({ sound: event.target.checked })} />
+                  Play the soft mew chime
+                </label>
+              </article>
+              <article className="memory-entry">
+                <h3>Events to show</h3>
+                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifySteps} onChange={(event) => void savePetSettings({ notifySteps: event.target.checked })} />Agent step updates</label>
+                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyDone} onChange={(event) => void savePetSettings({ notifyDone: event.target.checked })} />Task completed</label>
+                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyFailed} onChange={(event) => void savePetSettings({ notifyFailed: event.target.checked })} />Task failed</label>
+                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyApprovals} onChange={(event) => void savePetSettings({ notifyApprovals: event.target.checked })} />Approvals and local command requests</label>
+                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyInput} onChange={(event) => void savePetSettings({ notifyInput: event.target.checked })} />Input requests and takeovers</label>
+              </article>
+              <article className="memory-entry">
+                <h3>Start with Kitty</h3>
+                <label className="skill-approval-toggle">
+                  <input type="checkbox" checked={petSettings.launchOnLogin} onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })} />
+                  Launch Kitty when I sign in
+                </label>
+              </article>
+            </section>
+          )}
           {workspace === "security" && (
             <section className="messages memory-view security-view">
               <PanelHeader

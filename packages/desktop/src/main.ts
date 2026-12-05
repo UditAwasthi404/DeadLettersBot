@@ -5,6 +5,8 @@ import { BrowserWindow, app, ipcMain, nativeTheme, screen, session, shell } from
 import WebSocket from "ws";
 import { nativeWindowTokens } from "./design/tokens";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
+import { createNimbusKittyIcon } from "./pet/icon";
+import { PetWindow } from "./pet/PetWindow";
 import { parseWindowState, type WindowState } from "./window-state";
 
 const SESSION_URL = "https://session.agentos.desktop";
@@ -43,6 +45,7 @@ const localPolicy = new Map<string, LocalMachineAccess>();
 const sessionAllow = new Set<string>();
 const pendingLocal = new Map<string, (decision: "allow" | "deny" | "allow_session") => void>();
 let installUpdate: (() => void) | null = null;
+let petWindowRef: PetWindow | null = null;
 
 function sendGateway(frame: unknown): void {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
@@ -61,6 +64,7 @@ function localResult(
 
 function createWindow(): void {
   const darwin = process.platform === "darwin";
+  const appIcon = createNimbusKittyIcon();
   const statePath = join(app.getPath("userData"), "window-state.json");
   let saved: WindowState | null = null;
   try {
@@ -70,6 +74,7 @@ function createWindow(): void {
   }
   windowRef = new BrowserWindow({
     title: "Kitty",
+    icon: appIcon,
     width: nativeWindowTokens.size.width,
     height: nativeWindowTokens.size.height,
     ...saved?.bounds,
@@ -89,13 +94,19 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  if (process.platform === "darwin") app.dock?.setIcon(appIcon);
   if (saved?.maximized) windowRef.maximize();
   const currentWindow = windowRef;
-  currentWindow.on("close", () => {
+  currentWindow.on("close", (event) => {
     try {
       writeFileSync(statePath, JSON.stringify({ bounds: currentWindow.getNormalBounds(), maximized: currentWindow.isMaximized() }));
     } catch (error) {
       console.warn("[desktop] could not save window state", error);
+    }
+    if (!quitting) {
+      // Keep the tray companion alive when the main Kitty window is dismissed.
+      event.preventDefault();
+      currentWindow.hide();
     }
   });
   const devUrl =
@@ -263,6 +274,7 @@ function openSocket(generation: number): void {
         enqueueLocalExec(frame as LocalExecRequest);
         return;
       }
+      petWindowRef?.publishAgentFrame(frame as Record<string, unknown>);
       windowRef?.webContents.send("gateway:frame", frame);
     } catch {
       sendStatus("Received an unreadable gateway frame");
@@ -305,6 +317,7 @@ async function handleLocalExecRequest(frame: LocalExecRequest): Promise<void> {
         clearTimeout(timer);
         resolve(choice);
       });
+      petWindowRef?.publishLocalApproval(frame);
       windowRef?.webContents.send("local:execRequest", frame);
     });
     if (decision === "deny") {
@@ -588,7 +601,44 @@ ipcMain.handle(
 );
 
 app.whenReady().then(async () => {
+  if (process.platform === "win32") app.setAppUserModelId("com.agentos.kitty");
   createWindow();
+  petWindowRef = new PetWindow({
+    getMainWindow: () => windowRef,
+    devUrl: process.env.VITE_DEV_SERVER_URL,
+    sendPrompt: (agentId, prompt, attachments, nonce) => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error("gateway is not connected");
+      socket.send(JSON.stringify({ type: "sendPrompt", agentId, prompt, attachments, nonce }));
+    },
+    sendFrame: (frame) => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error("gateway is not connected");
+      socket.send(JSON.stringify(frame));
+    },
+    addAttachment: async (agentId, file) => {
+      if (!gatewayBase || !bearerToken) throw new Error("gateway is not connected");
+      const response = await fetch(new URL(`/v1/bots/${encodeURIComponent(agentId)}/attachments`, gatewayBase), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearerToken}` },
+        body: JSON.stringify(file),
+      });
+      const body = await response.text();
+      let result: unknown;
+      try { result = body ? JSON.parse(body) : null; }
+      catch { throw new Error(`invalid attachment response: HTTP ${response.status}`); }
+      if (!response.ok) {
+        const error = typeof result === "object" && result !== null && "error" in result
+          ? String((result as { error: unknown }).error)
+          : `HTTP ${response.status}`;
+        throw new Error(error);
+      }
+      return result as { id: string; name: string; mimeType: string; sizeBytes: number; uri: string };
+    },
+    localDecision: (decision, frame) => {
+      const resolve = pendingLocal.get(`${frame.runId}:${frame.actionId}`);
+      pendingLocal.delete(`${frame.runId}:${frame.actionId}`);
+      resolve?.(decision);
+    },
+  });
   // Updates are published by the tag-triggered workflow for the configured GitHub repository.
   if (!app.isPackaged) return;
   const { autoUpdater } = await import("electron-updater");
@@ -604,7 +654,11 @@ app.whenReady().then(async () => {
   });
 });
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (!windowRef || windowRef.isDestroyed()) createWindow();
+  else {
+    windowRef.show();
+    windowRef.focus();
+  }
 });
 app.on("before-quit", () => {
   quitting = true;
@@ -614,6 +668,8 @@ app.on("before-quit", () => {
   for (const resolve of pendingLocal.values()) resolve("deny");
   pendingLocal.clear();
   socket?.close();
+  petWindowRef?.destroy();
+  petWindowRef = null;
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

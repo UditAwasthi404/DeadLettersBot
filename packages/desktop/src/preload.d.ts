@@ -1,4 +1,4 @@
-export {};
+import type { PetBridgeEvent, PetSettings } from "./pet/types";
 
 declare global {
   interface Window {
@@ -40,6 +40,30 @@ declare global {
       restartToUpdate(): Promise<void>;
       onFrame(handler: (frame: unknown) => void): () => void;
       onStatus(handler: (status: string) => void): () => void;
+      pet: {
+        getSettings(): Promise<PetSettings>;
+        updateSettings(patch: Partial<PetSettings>): Promise<PetSettings>;
+        setContext(agentId: string): Promise<void>;
+        submit(request: { prompt: string; attachments: Array<{ id: string; name: string; mimeType: string; sizeBytes: number; uri: string }> }): Promise<boolean>;
+        addAttachment(file: { name: string; mimeType: string; dataBase64: string }): Promise<{ id: string; name: string; mimeType: string; sizeBytes: number; uri: string }>;
+        decide(request: { agentId: string; runId: string; actionId: string; decision: "allow_once" | "deny" }): Promise<boolean>;
+        localDecision(choice: "allow" | "deny" | "allow_session", frame: { runId: string; actionId: string }): Promise<void>;
+        updateRecentPrompt(prompt: string): Promise<PetSettings>;
+        setExpanded(expanded: boolean): Promise<void>;
+        setInteractive(interactive: boolean): Promise<void>;
+        dragStart(point: { x: number; y: number }): Promise<void>;
+        dragMove(point: { x: number; y: number }): Promise<void>;
+        dragEnd(): Promise<void>;
+        focusMain(): Promise<void>;
+        focusTask(task: { agentId?: string; runId?: string }): Promise<void>;
+        resetPosition(): Promise<void>;
+        openSettings(): void;
+        onEvent(handler: (event: PetBridgeEvent) => void): () => void;
+        onSettings(handler: (settings: PetSettings) => void): () => void;
+        onOpenSettings(handler: () => void): () => void;
+        onFocusTask(handler: (task: { agentId?: string; runId?: string }) => void): () => void;
+        settingsOpened(): void;
+      };
     };
   }
 }

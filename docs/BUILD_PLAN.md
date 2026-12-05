@@ -355,6 +355,7 @@ agentOS/
 - [x] **Account settings** — per-bot provider/model selection and a retain-data preference are in the desktop and API. Disabling retention does not delete stored memory.
 - [x] **Local computer execution settings** — Always Require Approval / Always Allow / Never Allow toggle.
 - [x] **Auto-update** — packaged builds check electron-updater and show a restart banner. The owner/repo now match the configured GitHub remote; signed installer and update acceptance remain open.
+- [x] **Nimbus Kitty companion** — transparent desktop pet, shared task event flow, quick prompt and approval actions, tray controls, settings, and state gallery screenshots are in the desktop. Runtime acceptance remains.
 
 ---
 
