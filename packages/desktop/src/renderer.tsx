@@ -2967,6 +2967,41 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (!botId || screenMode === "handoff") return;
     setScreenMode((mode) => (mode === "view" || mode === "control" ? null : "view"));
   };
+
+  async function clearChat() {
+    if (!items.length && !draft.trim() && pendingFiles.length === 0) {
+      setNotice("Chat is already empty");
+      return;
+    }
+    const confirmed = await requestConfirmation(
+      "Clear chat?",
+      "This removes the messages on screen for this bot. It does not delete memory or skills.",
+      "Clear chat",
+      true,
+    );
+    if (!confirmed) return;
+    if (activeRun && botId) {
+      void window.agentOS.send({
+        type: "interrupt",
+        agentId: botId,
+        runId: activeRun,
+      });
+    }
+    setItems([]);
+    setDraft("");
+    setPendingFiles([]);
+    setLivePlan([]);
+    setActionTimeline([]);
+    setAgentPointer(null);
+    setAgentActivity("");
+    setStepProgress(null);
+    setError("");
+    setShowJumpToLatest(false);
+    setComposerMultiline(false);
+    if (composerRef.current) composerRef.current.style.height = "";
+    showWorkspace("chat");
+  }
+
   shortcutActionsRef.current = Object.fromEntries(
     navItems.map((item, index) => [
       String(index + 1),
@@ -3001,6 +3036,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       label: rightCollapsed ? "Show agent panel" : "Hide agent panel",
       group: "Actions",
       run: () => setRightCollapsed((value) => !value),
+    },
+    {
+      id: "clear-chat",
+      label: "Clear chat",
+      group: "Actions",
+      run: () => {
+        void clearChat();
+      },
     },
     ...(botId
       ? [
@@ -3403,6 +3446,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ) : null}
             </div>
             <div className="header-actions">
+              {workspace === "chat" && (
+                <AppButton
+                  type="button"
+                  aria-label="Clear chat"
+                  title="Clear chat"
+                  disabled={!items.length && !draft.trim() && pendingFiles.length === 0}
+                  onClick={() => void clearChat()}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </AppButton>
+              )}
               <AppButton
                 type="button"
                 aria-label={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
