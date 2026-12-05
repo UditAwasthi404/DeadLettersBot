@@ -35,6 +35,7 @@ import {
   noteStuck,
   rememberPlan,
   resolveElement,
+  sameRef,
   screenFingerprint,
   summarizeElements,
   visualHash,
@@ -132,6 +133,8 @@ export async function runComputerAction(
       return await scrollWheel(page, actionRequest, runtime, hooks, started);
     if (actionRequest.action === "drag")
       return await dragPointer(page, actionRequest, runtime, hooks, started);
+    if (actionRequest.action === "hover")
+      return await hoverPointer(page, actionRequest, runtime, hooks, started);
     if (actionRequest.action === "move")
       return await movePointer(page, actionRequest, runtime, hooks, started);
     if (
@@ -618,6 +621,24 @@ async function dragPointer(
 ): Promise<ComputerOutcome> {
   const viewport = await viewportOf(page);
   const geo = geometryOf(runtime, viewport);
+  if (request.query && request.text) {
+    const source = page.getByText(request.query, { exact: false }).first();
+    const target = page.getByText(request.text, { exact: false }).first();
+    const dropped = await source
+      .dragTo(target, { timeout: 2_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (dropped) {
+      return finish(
+        page,
+        { ...runtime, geometry: geo },
+        request,
+        screenFingerprint(page.url(), runtime.elements),
+        { action: "drag", via: "dom", from: request.query, to: request.text },
+        started,
+      );
+    }
+  }
   if (
     request.x === undefined ||
     request.y === undefined ||
@@ -649,6 +670,46 @@ async function dragPointer(
     { action: "drag", from: roundPoint(from), to: roundPoint(to) },
     started,
   );
+}
+
+async function hoverPointer(
+  page: Page,
+  request: ComputerRequest,
+  runtime: ComputerRuntime,
+  hooks: ComputerHooks,
+  started: number,
+): Promise<ComputerOutcome> {
+  const viewport = await viewportOf(page);
+  const geo = geometryOf(runtime, viewport);
+  const elements = await elementsFor(page, runtime, request);
+  const resolved = resolvePoint(request, elements, geo, runtime.elements, "button");
+  if (resolved.kind === "point") {
+    await pointerTo(page, resolved.x, resolved.y, hooks);
+    await page.mouse.move(resolved.x, resolved.y);
+    return finish(
+      page,
+      { ...runtime, geometry: geo },
+      request,
+      screenFingerprint(page.url(), runtime.elements),
+      { action: "hover", ...roundPoint({ x: resolved.x, y: resolved.y }) },
+      started,
+    );
+  }
+  if (request.query) {
+    await page.getByText(request.query, { exact: false }).first().hover({ timeout: 2_000 });
+    return finish(
+      page,
+      { ...runtime, geometry: geo },
+      request,
+      screenFingerprint(page.url(), runtime.elements),
+      { action: "hover", query: request.query },
+      started,
+    );
+  }
+  return {
+    runtime,
+    result: { ok: false, action: "hover", message: "hover requires a ref, query, or x/y" },
+  };
 }
 
 async function movePointer(
@@ -848,7 +909,7 @@ async function elementsFor(
   if (
     request.ref &&
     !request.query &&
-    runtime.elements.some((element) => element.ref === request.ref)
+    runtime.elements.some((element) => sameRef(element.ref, request.ref ?? ""))
   )
     return runtime.elements;
   return readElements(page);
@@ -1378,7 +1439,8 @@ async function clearMarks(page: Page): Promise<void> {
 }
 
 function markNumber(ref: string): number {
-  const value = Number(ref.slice(1));
+  const match = /(\d+)$/.exec(ref.trim());
+  const value = match ? Number(match[1]) : 0;
   return Number.isInteger(value) && value > 0 ? value : 0;
 }
 

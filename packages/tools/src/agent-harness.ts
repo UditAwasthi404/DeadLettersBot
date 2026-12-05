@@ -17,6 +17,17 @@ export function recipeKey(domain: string, intent: string): string {
   return `${domain.trim().toLowerCase()}::${intent.trim().toLowerCase()}`;
 }
 
+/** A recipe is stored under a sentence, never a sorted list of field labels. */
+export function recipeIntent(sentence: string | undefined, labels: readonly string[]): string {
+  const text = sentence?.replace(/\s+/g, " ").trim() ?? "";
+  if (text.split(" ").filter(Boolean).length >= 3) return text.slice(0, 240);
+  const names = labels.map((label) => label.trim()).filter(Boolean);
+  if (names.length === 0) return text || "Fill the form on this page.";
+  if (names.length === 1) return `Fill ${names[0]} on this page.`;
+  const head = names.slice(0, -1).join(", ");
+  return `Fill ${head} and ${names[names.length - 1]} on this page.`;
+}
+
 export class RecipeBook {
   private readonly recipes = new Map<string, FlowRecipe>();
 
@@ -25,7 +36,22 @@ export class RecipeBook {
   }
 
   lookup(domain: string, intent: string): FlowRecipe | null {
-    return this.recipes.get(recipeKey(domain, intent)) ?? null;
+    const exact = this.recipes.get(recipeKey(domain, intent));
+    if (exact) return exact;
+    const host = domain.trim().toLowerCase();
+    const want = intent.trim().toLowerCase();
+    if (!want) return null;
+    const rows = [...this.recipes.values()].filter(
+      (recipe) => recipe.domain.trim().toLowerCase() === host,
+    );
+    return (
+      rows.find((recipe) => recipe.intent.toLowerCase() === want) ??
+      rows.find((recipe) => {
+        const stored = recipe.intent.toLowerCase();
+        return stored.includes(want) || want.includes(stored);
+      }) ??
+      null
+    );
   }
 }
 
@@ -97,6 +123,45 @@ export function readPdfLiterals(bytes: Uint8Array | Buffer): string {
 
 export function stepBudget(used: number, max: number): { ok: boolean; used: number; max: number } {
   return { ok: used <= max, used, max };
+}
+
+export interface TaskBudgetLimits {
+  steps: number;
+  tokens: number;
+  ms: number;
+}
+
+export interface TaskBudgetUsage {
+  steps: number;
+  tokens: number;
+  ms: number;
+}
+
+/** Stop when any of the step, token, or wall-clock limits is reached. */
+export function taskBudget(
+  used: TaskBudgetUsage,
+  max: TaskBudgetLimits,
+): { ok: boolean; reason: "steps" | "tokens" | "time" | null; summary: string } {
+  const reason =
+    used.steps > max.steps
+      ? "steps"
+      : used.tokens >= max.tokens
+        ? "tokens"
+        : used.ms >= max.ms
+          ? "time"
+          : null;
+  if (!reason) return { ok: true, reason: null, summary: "" };
+  const summary =
+    reason === "steps"
+      ? `Stopped after ${used.steps} steps (limit ${max.steps}). The page is unchanged by this stop.`
+      : reason === "tokens"
+        ? `Stopped after about ${used.tokens} observation tokens (limit ${max.tokens}).`
+        : `Stopped after ${Math.round(used.ms / 1000)}s (limit ${Math.round(max.ms / 1000)}s).`;
+  return {
+    ok: false,
+    reason,
+    summary: `${summary} Ask to continue and the next turn resumes from the current screen.`,
+  };
 }
 
 export function retryPauseMs(attempt: number): number {

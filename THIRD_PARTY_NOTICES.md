@@ -32,3 +32,5 @@ The browser harness in `packages/tools` reimplements ideas after reading the pro
 | [OpenMuse](https://github.com/CelestoAI/open-muse) | `06b4ecc` | Apache-2.0 | No code taken. |
 
 Checkouts were shallow clones used for reading. They are not submodules and they are not distributed with Kitty.
+
+`pdfjs-dist` 4.10.38 (Apache-2.0, Mozilla) is an npm dependency of `@agentos/tools`, used by `packages/tools/src/pdf-text.ts` to read PDF text including compressed streams. Its source is not copied into this repository.

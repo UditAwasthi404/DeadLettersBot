@@ -2,6 +2,7 @@ export { recordingAccepts } from "./recording.ts";
 export {
   COMPUTER_DESCRIPTION,
   COMPUTER_PARAMETERS,
+  checklistFromMemory,
   compactOlderComputerResults,
   detachImage,
   presentToolResult,

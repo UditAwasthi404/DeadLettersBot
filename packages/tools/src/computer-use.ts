@@ -18,6 +18,7 @@ export const COMPUTER_PARAMETERS = z.object({
     "read",
     "wait",
     "move",
+    "hover",
     "click",
     "double_click",
     "right_click",
@@ -43,6 +44,8 @@ export const COMPUTER_PARAMETERS = z.object({
     "marks",
     "replay",
     "vault_fill",
+    "read_pdf",
+    "desktop",
     "key",
     "navigate",
     "new_tab",
@@ -58,7 +61,7 @@ export const COMPUTER_PARAMETERS = z.object({
   toX: z.number().optional(),
   toY: z.number().optional(),
   ref: z.string().max(80).optional(),
-  /** Number painted on the element in the latest screenshot. */
+  /** N in the @eN badge painted on the accessibility ref with that id. */
   mark: z.number().int().min(1).max(100).optional(),
   query: z.string().max(200).optional(),
   text: z.string().max(8000).optional(),
@@ -400,20 +403,42 @@ export function elementKey(element: Pick<TargetElement, "role" | "name" | "selec
   return `${element.role}|${element.name.trim().toLowerCase()}|${element.selector}`;
 }
 
-/** Keep a mark pointed at the same control after the DOM order changes. */
+/** @e12 and e12 name the same control. */
+export function sameRef(left: string, right: string): boolean {
+  const key = (value: string) => value.trim().toLowerCase().replace(/^@/, "");
+  return key(left) === key(right);
+}
+
 export function resolveElement(
   elements: TargetElement[],
   previous: TargetElement[],
   ref: string | undefined,
 ): TargetElement | undefined {
   if (!ref) return undefined;
-  const prior = previous.find((element) => element.ref === ref);
+  const prior = previous.find((element) => sameRef(element.ref, ref));
   if (prior) {
     const key = elementKey(prior);
     const stable = elements.find((element) => elementKey(element) === key && !element.disabled);
     if (stable) return stable;
   }
-  return elements.find((element) => element.ref === ref && !element.disabled);
+  return elements.find((element) => sameRef(element.ref, ref) && !element.disabled);
+}
+
+export function checklistFromMemory(
+  memory: {
+    done?: readonly string[];
+    remaining?: readonly string[];
+  } | null,
+): Array<{ title: string; state: "completed" | "running" | "pending" }> {
+  const done = memory?.done ?? [];
+  const remaining = memory?.remaining ?? [];
+  return [
+    ...done.map((title) => ({ title, state: "completed" as const })),
+    ...remaining.map((title, index) => ({
+      title,
+      state: (index === 0 ? "running" : "pending") as "running" | "pending",
+    })),
+  ];
 }
 
 const LEGACY_ROLES = new Set(["link", "button", "textbox", "searchbox", "combobox", "tab"]);

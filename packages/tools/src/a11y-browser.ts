@@ -67,6 +67,69 @@ export async function readPageTree(
   return { nodes, signals };
 }
 
+export interface RefBox {
+  ref: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Viewport boxes for accessibility refs. The ref string is the set-of-marks id. */
+export async function refBoxes(page: Page, refs: readonly AxRef[]): Promise<RefBox[]> {
+  const boxes: RefBox[] = [];
+  const frames = page.frames();
+  const grouped = new Map<number, AxRef[]>();
+  for (const ref of refs) {
+    if (ref.backendNodeId === undefined) continue;
+    const list = grouped.get(ref.frameIndex) ?? [];
+    list.push(ref);
+    grouped.set(ref.frameIndex, list);
+  }
+  for (const [index, list] of grouped) {
+    const frame = frames[index];
+    if (!frame) continue;
+    const client = await page
+      .context()
+      .newCDPSession(frame)
+      .catch(() => null);
+    if (!client) continue;
+    try {
+      await client.send("DOM.enable").catch(() => {});
+      for (const ref of list) {
+        if (boxes.length >= 40) break;
+        const resolved = (await client
+          .send("DOM.resolveNode", { backendNodeId: ref.backendNodeId })
+          .catch(() => null)) as { object?: { objectId?: string } } | null;
+        const objectId = resolved?.object?.objectId;
+        if (!objectId) continue;
+        const evaluated = (await client
+          .send("Runtime.callFunctionOn", {
+            objectId,
+            functionDeclaration: `function() {
+              const rect = this.getBoundingClientRect();
+              return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+            }`,
+            returnByValue: true,
+          })
+          .catch(() => null)) as { result?: { value?: RefBox } } | null;
+        const value = evaluated?.result?.value;
+        if (!value || value.width < 2 || value.height < 2) continue;
+        boxes.push({
+          ref: ref.ref,
+          x: value.x,
+          y: value.y,
+          width: value.width,
+          height: value.height,
+        });
+      }
+    } finally {
+      await client.detach().catch(() => {});
+    }
+  }
+  return boxes;
+}
+
 export async function snapshotPage(
   page: Page,
   options: { page?: number; expandRef?: string; snapshotId?: string } = {},
@@ -219,9 +282,11 @@ export async function actFormOnRef(
           "function() { if (this instanceof HTMLElement) this.scrollIntoView({ block: 'center' }); }",
       });
       await page.waitForTimeout(100).catch(() => {});
-      const model = (await client.send("DOM.getBoxModel", {
-        backendNodeId: ref.backendNodeId,
-      }).catch(() => null)) as { model?: { content?: number[] } } | null;
+      const model = (await client
+        .send("DOM.getBoxModel", {
+          backendNodeId: ref.backendNodeId,
+        })
+        .catch(() => null)) as { model?: { content?: number[] } } | null;
       const quad = model?.model?.content;
       let listboxBox: { x: number; y: number } | null = null;
       if (quad && quad.length >= 8) {
@@ -291,21 +356,17 @@ export async function actFormOnRef(
       const values = options.values?.length
         ? options.values
         : text
-          ? text.split(",").map((part) => part.trim()).filter(Boolean)
+          ? text
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean)
           : [];
       const wanted =
-        options.checked === undefined
-          ? values.length
-            ? null
-            : true
-          : options.checked;
+        options.checked === undefined ? (values.length ? null : true) : options.checked;
       const result = (await client.send("Runtime.callFunctionOn", {
         objectId,
         functionDeclaration: setCheckedFn(),
-        arguments: [
-          { value: wanted },
-          { value: values },
-        ],
+        arguments: [{ value: wanted }, { value: values }],
         returnByValue: true,
       })) as { result?: { value?: { ok?: boolean; detail?: string } } };
       return {
@@ -344,9 +405,9 @@ export async function actFormOnRef(
         el.dispatchEvent(new Event("change", { bubbles: true }));
       };
       const scope =
-        document.querySelector('[aria-label*="time" i], [role="group"]')?.closest(
-          '[role="listitem"], .Qr7Oae, .item, form, div',
-        ) || document;
+        document
+          .querySelector('[aria-label*="time" i], [role="group"]')
+          ?.closest('[role="listitem"], .Qr7Oae, .item, form, div') || document;
       const hour =
         document.querySelector('input[aria-label="Hour"], [role="combobox"][aria-label="Hour"]') ||
         scope.querySelector('input[aria-label*="Hour" i]');
@@ -405,12 +466,18 @@ export async function actFormOnRef(
         'input[aria-label="Minute"], [role="combobox"][aria-label="Minute"]',
       );
       if (await hour.count()) {
-        await hour.first().click({ timeout: 2_000 }).catch(() => {});
+        await hour
+          .first()
+          .click({ timeout: 2_000 })
+          .catch(() => {});
         await page.keyboard.press("Control+A").catch(() => {});
         await page.keyboard.insertText(parsed.hour24);
       }
       if (await minute.count()) {
-        await minute.first().click({ timeout: 2_000 }).catch(() => {});
+        await minute
+          .first()
+          .click({ timeout: 2_000 })
+          .catch(() => {});
         await page.keyboard.press("Control+A").catch(() => {});
         await page.keyboard.insertText(parsed.minute);
       }

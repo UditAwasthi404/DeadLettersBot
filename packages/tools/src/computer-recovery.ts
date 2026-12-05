@@ -89,9 +89,10 @@ export function zoomClip(
   };
 }
 
+/** The painted badge @eN is the same id as the accessibility-tree ref. */
 export function markRef(mark: number | undefined): string | undefined {
   if (mark === undefined || !Number.isInteger(mark) || mark < 1 || mark > 100) return undefined;
-  return `e${mark}`;
+  return `@e${mark}`;
 }
 
 const DISMISS =

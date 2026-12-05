@@ -79,7 +79,7 @@ describe("computer recovery", () => {
   });
 
   test("maps a set-of-marks index onto an element ref", () => {
-    expect(markRef(3)).toBe("e3");
+    expect(markRef(3)).toBe("@e3");
     expect(markRef(0)).toBeUndefined();
     expect(markRef(1.5)).toBeUndefined();
   });
