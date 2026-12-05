@@ -198,17 +198,12 @@ Tree mode still spends about a quarter of the tokens of screenshot mode on the s
 
 ## Still open
 
-- Set-of-marks boxes are not the accessibility refs.
-- No mutation observer and no network-quiet settle. A control that appears without a text change can be missed until the next snapshot.
-- Recipe keys are sorted labels, not a sentence plus a page hash.
-- No wall-clock budget.
-- PDF text extraction does not handle compressed streams.
-- `fork()` shares the browser process. `disconnect()` on the child would close the parent, so callers must not do that.
 - Popup following can change the active page for later steps in the same session.
 - App launch is an allowlist of three commands.
 - Page text is scanned for a few injection phrases. It is not wrapped as untrusted the way nanobrowser wraps it.
-- There is no 30-task WebVoyager set and no LLM judge. No provider key was required for the suites above.
+- The 30-task WebVoyager scaffold and its judge are code only (`packages/tools/src/webvoyager-bench.ts`). They have not been run.
 - One live run of the previous script did click Submit on the public form and Google recorded a response. The script no longer does that. The response can be deleted from the form's response list.
+- Windows UI Automation is implemented and refused on Linux. It has not been exercised on a Windows desktop.
 
 ## Running it
 
