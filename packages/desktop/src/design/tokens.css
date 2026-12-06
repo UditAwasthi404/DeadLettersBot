@@ -3,44 +3,76 @@
 @import "@fontsource-variable/jetbrains-mono/index.css";
 
 /*
-  Kitty desktop tokens. Spotify-dark surfaces, lavender accent.
-  Dark-only. Use these values — do not invent new palette stops in components.
+  Kitty desktop tokens — Google Material Design 3 Dark (Gemini / Workspace).
+  All hex palette stops live here so component stylesheets stay token-pure.
 */
 
 :root {
-  --bg-base: #000000;
-  --bg-panel: #121212;
-  --bg-elevated: #1f1f1f;
-  --bg-card: #181818;
-  --bg-card-hover: #282828;
-  --bg-highlight: #2a2a2a;
-  --bg-press: #000000;
-  --bg-row-hover: #1a1a1a;
+  /* Tonal surface hierarchy (Google M3 Dark Slate-Charcoal) */
+  --bg-base: #0e1015;
+  --bg-panel: #13161c;
+  --bg-card: #181c24;
+  --bg-card-hover: #222733;
+  --bg-row-hover: #1d222c;
+  --bg-elevated: #202531;
+  --bg-highlight: #2a303f;
+  --bg-press: #0a0c10;
+  --surface-tonal: #1d2638;
+  --surface-scrim: rgba(7, 9, 13, 0.64);
+  --surface-glass: rgba(24, 28, 36, 0.86);
+  --surface-glass-strong: rgba(32, 37, 49, 0.92);
+  --surface-specular: rgba(255, 255, 255, 0.06);
 
-  --text-base: #ffffff;
-  --text-subdued: #b3b3b3;
-  --text-muted: #a7a7a7;
+  /* Typography inks */
+  --text-base: #e8eaed;
+  --text-subdued: #bdc1c6;
+  --text-muted: #9aa0a6;
 
-  --accent: #b4a7f5;
-  --accent-hover: #c7bdf8;
-  --accent-press: #9d8cf0;
-  --accent-subtle: rgba(180, 167, 245, 0.14);
-  --danger: #f3727f;
-  --warning: #ffa42b;
-  --info: #4cb3ff;
+  /* Google Gemini / Material You accents */
+  --accent: #a8c7fa;
+  --accent-hover: #c2daff;
+  --accent-press: #8ab4f8;
+  --accent-contrast: #062e6f;
+  --accent-iris: #c4b5fd;
+  --accent-cyan: #7dd3fc;
+  --accent-subtle: rgba(168, 199, 250, 0.14);
+  --accent-soft: rgba(168, 199, 250, 0.16);
+  --accent-line: rgba(168, 199, 250, 0.38);
 
-  --border-subtle: #292929;
-  --border-strong: #7c7c7c;
-  --focus-ring-color: #c7bdf8;
+  /* Google M3 semantic colors */
+  --success: #81c995;
+  --success-soft: rgba(129, 201, 149, 0.16);
+  --warning: #fdd663;
+  --warning-soft: rgba(253, 214, 99, 0.15);
+  --danger: #f28b82;
+  --danger-soft: rgba(242, 139, 130, 0.16);
+  --danger-line: rgba(242, 139, 130, 0.36);
+  --info: #8ab4f8;
 
-  --progress-track: #4d4d4d;
-  --composer-bg: #1f1f1f;
+  /* Hairlines & focus */
+  --border-subtle: rgba(227, 232, 239, 0.09);
+  --border-strong: rgba(227, 232, 239, 0.2);
+  --focus-ring-color: #a8c7fa;
+
+  /* Component-specific surfaces */
+  --user-bubble-bg: #243046;
+  --user-bubble-border: rgba(168, 199, 250, 0.18);
+  --progress-track: #343b4a;
+  --composer-bg: #202531;
   --composer-max: 760px;
-  --scrollbar-thumb: rgba(255, 255, 255, 0.3);
+  --scrollbar-thumb: rgba(232, 234, 237, 0.24);
+  --scrollbar-thumb-hover: rgba(232, 234, 237, 0.38);
 
-  /* Legacy aliases used across existing CSS */
+  /* Nimbus Pet floating glass tokens */
+  --pet-surface: rgba(20, 24, 33, 0.9);
+  --pet-input-bg: rgba(11, 13, 19, 0.62);
+  --pet-border: rgba(168, 199, 250, 0.26);
+  --pet-ink-eyebrow: #c2daff;
+  --pet-shadow: rgba(6, 10, 20, 0.48);
+
+  /* Legacy aliases kept synchronized for existing styles */
   --bg-app: var(--bg-base);
-  --bg-sidebar: var(--bg-panel);
+  --bg-sidebar: var(--bg-card);
   --bg-surface: var(--bg-card);
   --bg-chip: var(--bg-highlight);
   --bg-chip-hover: var(--bg-card-hover);
@@ -49,43 +81,46 @@
   --text-primary: var(--text-base);
   --text-secondary: var(--text-subdued);
   --text-tertiary: var(--text-muted);
-  --accent-contrast: #14111f;
   --accent-lip: var(--accent-press);
   --ink: var(--text-base);
-  --success: var(--accent);
-  --bubble-user: var(--bg-highlight);
+  --bubble-user: var(--user-bubble-bg);
   --bubble-assistant: transparent;
-  --status-dot: var(--accent);
-  --screen-letterbox: #000000;
-  --on-accent: #14111f;
+  --status-dot: var(--success);
+  --screen-letterbox: #090b0f;
+  --on-accent: var(--accent-contrast);
   --hairline: var(--border-subtle);
   --hairline-strong: var(--border-strong);
   --bg: var(--bg-base);
   --bg-raised: var(--bg-elevated);
-  --sidebar-bg: var(--bg-panel);
+  --sidebar-bg: var(--bg-card);
   --text: var(--text-base);
   --text-2: var(--text-subdued);
   --text-3: var(--text-muted);
   --fill-1: var(--bg-row-hover);
-  --fill-2: var(--bg-highlight);
+  --fill-2: var(--bg-elevated);
   --fill-3: var(--bg-highlight);
   --fill-4: var(--bg-card-hover);
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
-  --danger-soft: color-mix(in srgb, var(--danger) 16%, transparent);
-  --ok: var(--accent);
+  --ok: var(--success);
+  --ok-soft: var(--success-soft);
   --warn: var(--warning);
-  --tone-teal: var(--accent);
-  --tone-blue: var(--info);
+  --warn-soft: var(--warning-soft);
+  --tone-teal: var(--success);
+  --tone-blue: var(--accent);
   --tone-amber: var(--warning);
   --tone-rose: var(--danger);
+  --selection: rgba(168, 199, 250, 0.28);
 
-  --shadow-1: 0 6px 8px rgba(0, 0, 0, 0.2);
-  --shadow-2: 0 16px 24px rgba(0, 0, 0, 0.3), 0 6px 8px rgba(0, 0, 0, 0.2);
-  --shadow-float: var(--shadow-2);
+  /* Material Design 3 elevation */
+  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.34), 0 4px 10px rgba(0, 0, 0, 0.22);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.4), 0 12px 28px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 10px 28px rgba(0, 0, 0, 0.5), 0 24px 56px rgba(0, 0, 0, 0.38);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-float: var(--shadow-3);
   --shadow-soft: var(--shadow-1);
+  --shadow-composer: var(--shadow-2);
   --focus-ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--focus-ring-color);
 
+  /* Spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -97,25 +132,28 @@
   --space-9: 48px;
   --space-10: 48px;
 
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 8px;
-  --r-xl: 8px;
+  /* M3 Expressive radii */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-2xl: 28px;
   --r-pill: 9999px;
   --r-full: 9999px;
-  --lip: 0;
+  --lip: 0px;
 
-  --font-body: "Figtree Variable", Figtree, system-ui, sans-serif;
-  --font-display: "Figtree Variable", Figtree, system-ui, sans-serif;
+  /* Typography */
+  --font-body: "Figtree Variable", Figtree, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Figtree Variable", Figtree, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   --font: var(--font-body);
   --mono: var(--font-mono);
 
   --type-caption: 11px;
-  --line-caption: 14px;
+  --line-caption: 16px;
   --type-footnote: 12px;
-  --line-footnote: 16px;
+  --line-footnote: 17px;
   --type-body: 14px;
   --line-body: 21px;
   --type-callout: 16px;
@@ -123,65 +161,92 @@
   --type-title3: 20px;
   --line-title3: 26px;
   --type-title2: 24px;
-  --line-title2: 30px;
+  --line-title2: 32px;
   --type-title1: 32px;
-  --line-title1: 38px;
-  --type-hero: clamp(48px, 6vw, 72px);
+  --line-title1: 40px;
+  --type-hero: clamp(32px, 4vw, 44px);
 
   --weight-normal: 400;
   --weight-medium: 500;
-  --weight-strong: 700;
-  --weight-bold: 800;
+  --weight-strong: 600;
+  --weight-bold: 700;
 
-  --ease-out: cubic-bezier(0.3, 0, 0, 1);
-  --ease-in-out: cubic-bezier(0.3, 0, 0, 1);
-  --ease-press: cubic-bezier(0.3, 0, 0, 1);
-  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --d-fast: 150ms;
-  --d-base: 200ms;
-  --d-slow: 300ms;
+  /* Google Material Design 3 motion curves & durations */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease-out: var(--ease-standard);
+  --ease-in-out: var(--ease-standard);
+  --ease-press: var(--ease-standard);
+  --ease-soft: var(--ease-decel);
+  --ease: var(--ease-standard);
+
+  --d-instant: 100ms;
+  --d-fast: 160ms;
+  --d-base: 240ms;
+  --d-medium: 320ms;
+  --d-slow: 420ms;
   --d-reduced: 1ms;
-  --d-tooltip: 400ms;
-  --d-live: 2s;
+  --d-tooltip: 350ms;
+  --d-live: 1.8s;
+  --d-spinner: 900ms;
+  --d-spinner-offset: 140ms;
+  --d-spinner-offset-2: 280ms;
   --dur-1: var(--d-fast);
   --dur-2: var(--d-base);
-  --dur-3: var(--d-slow);
-  --ease: var(--ease-out);
-  --ease-spring: var(--ease-soft);
+  --dur-3: var(--d-medium);
 
   --focus-outline: 2px;
   --focus-offset: 2px;
-  --hairline-width: 0px;
+  --hairline-width: 1px;
 
+  /* Dimensions & layout */
+  --size-zero: 0px;
+  --size-half: 50%;
+  --size-full: 100%;
+  --size-viewport-height: 100vh;
+  --size-viewport-width: 100vw;
   --size-icon: 16px;
   --size-inline: 16px;
-  --icon-stroke: 1.75;
+  --icon-stroke: 1.85;
   --size-control-sm: 32px;
-  --size-control-md: 48px;
-  --size-avatar: 48px;
+  --size-control-md: 40px;
+  --size-avatar: 40px;
   --size-avatar-lg: 64px;
-  --size-dot: 4px;
+  --size-dot: 6px;
   --size-sidebar: 280px;
   --size-sidebar-collapsed: 72px;
   --size-sidebar-min: 72px;
   --size-sidebar-max: 420px;
-  --size-right: 340px;
-  --size-right-min: 280px;
-  --size-right-max: 420px;
+  --size-right: 360px;
+  --size-right-min: 320px;
+  --size-right-max: 440px;
   --size-player: 72px;
   --size-titlebar: 40px;
   --size-header: 64px;
-  --size-dock-min: 280px;
-  --size-dock-max: 420px;
+  --size-dock-min: 320px;
+  --size-dock-max: 440px;
   --size-chat-max: 760px;
   --size-dialog: 480px;
-  --size-palette: 560px;
+  --size-menu: 200px;
+  --size-popover: 320px;
+  --size-sheet: 380px;
+  --size-palette: 580px;
   --size-gallery: 1120px;
+  --size-gallery-card: 340px;
+  --grid-flex: 1fr;
   --size-thumbnail: 120px;
+  --size-skeleton-last: 64%;
+  --size-skeleton-block: 72px;
   --size-textarea-min: 24px;
   --size-textarea-max: 180px;
   --size-resize-handle: 8px;
-  --tracking-label: 0.1em;
+  --rotation-expanded: 180deg;
+  --opacity-disabled: 0.44;
+  --opacity-muted: 0.45;
+  --opacity-full: 1;
+  --tracking-label: 0.08em;
   --z-titlebar: 40;
   --z-popover: 50;
   --z-dialog: 100;

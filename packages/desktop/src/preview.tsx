@@ -27,11 +27,13 @@ import "./grok.css";
 import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
+import "./design/google.css";
 
 type PreviewView = "idle" | "running" | "takeover" | "settings";
 
 function Preview() {
   const [view, setView] = useState<PreviewView>("idle");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightOpen, setRightOpen] = useState(true);
   const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -52,26 +54,26 @@ function Preview() {
   return (
     <ThemeController>
       <div
-        className={`app-shell${rightOpen ? " is-right-open" : " is-right-collapsed"}`}
+        className={`app-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${rightOpen ? " is-right-open" : " is-right-collapsed"}`}
         style={
           {
-            ["--left-w" as string]: "280px",
+            ["--left-w" as string]: `${sidebarCollapsed ? 72 : 280}px`,
             ["--right-w" as string]: "360px",
-            ["--agent-color" as string]: "#b4a7f5",
+            ["--agent-color" as string]: "#a8c7fa",
           } as CSSProperties
         }
       >
         <WindowTitlebar
-          collapsed={false}
-          onToggleSidebar={() => {}}
+          collapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
           onSearch={() => {}}
           onError={() => {}}
         />
         <div className="sp-body">
           <div className="sp-left">
             <DuoSidebar
-              collapsed={false}
-              onToggleCollapsed={() => {}}
+              collapsed={sidebarCollapsed}
+              onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
               navItems={[
                 {
                   id: "chat",

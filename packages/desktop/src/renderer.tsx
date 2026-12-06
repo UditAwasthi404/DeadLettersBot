@@ -84,6 +84,7 @@ import "./grok.css";
 import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
+import "./design/google.css";
 import "./pet/pet-settings.css";
 
 function agentAccent(name: string): string {
@@ -591,6 +592,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   });
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [panelResizing, setPanelResizing] = useState(false);
   const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
   const [libraryExpanded, setLibraryExpanded] = useState(false);
@@ -3185,6 +3187,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   const startPanelResize = (side: "left" | "right", event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    setPanelResizing(true);
     const startX = event.clientX;
     const start = side === "left" ? leftWidth : rightWidth;
     const onMove = (move: PointerEvent) => {
@@ -3199,6 +3202,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       }
     };
     const onUp = () => {
+      setPanelResizing(false);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
@@ -3212,6 +3216,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         "app-shell",
         sidebarCollapsed ? "is-sidebar-collapsed" : "",
         rightCollapsed ? "is-right-collapsed" : "is-right-open",
+        panelResizing ? "is-resizing" : "",
         activeRun ? "is-agent-running" : "",
       ]
         .filter(Boolean)

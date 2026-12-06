@@ -34,6 +34,7 @@ import { Tooltip } from "./components/Tooltip.tsx";
 import "./design/tokens.css";
 import "./components.css";
 import "./duo.css";
+import "./design/google.css";
 
 const INITIAL_PLAN: PlanStep[] = [
   { id: "inspect", title: "Inspect the request", state: "completed" },
