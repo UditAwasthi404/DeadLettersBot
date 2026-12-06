@@ -4,7 +4,7 @@ A 60-second, 60 fps product film made in Remotion. The film uses the real Nimbus
 
 ## Render
 
-Requirements: Node.js 20+, pnpm, Python 3 with NumPy, and enough disk space for the 4K H.264 and ProRes 4444 files. Chromium is installed by Remotion during the first render if needed.
+Requirements: Node.js 20+, pnpm 12.9.1 (pinned in `package.json`), Python 3 with NumPy, and enough disk space for the 4K H.264 and ProRes 4444 files. Chromium is installed by Remotion during the first render if needed.
 
 ```powershell
 cd ad
