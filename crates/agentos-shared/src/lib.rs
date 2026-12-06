@@ -3,7 +3,7 @@
 //! # Public surface checklist
 //! - [x] `PermissionLevel`, `ApprovalPolicy`, auto-review rules
 //! - [x] `AgentEvent` JSON frames (subset)
-//! - [x] Sidecar hello/health protocol
+//! - [x] Sidecar hello/health protocol + line RPC
 //! - [x] Peer hop budget
 //! - [ ] Full shared config / ids / figment loading
 //! - [ ] Error enum covering all crates
@@ -12,6 +12,7 @@ mod events;
 mod peer;
 mod policy;
 mod sidecar;
+mod sidecar_rpc;
 
 pub use events::AgentEvent;
 pub use peer::{
@@ -22,3 +23,4 @@ pub use sidecar::{
     validate_hello, SidecarHealth, SidecarHello, SidecarProtocolError, SIDECAR_PROTOCOL_MAJOR,
     SIDECAR_PROTOCOL_MINOR,
 };
+pub use sidecar_rpc::{encode_outbound, parse_inbound_line, SidecarInbound, SidecarOutbound};

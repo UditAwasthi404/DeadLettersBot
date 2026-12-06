@@ -2,12 +2,18 @@
 //! Browser/CDP/Playwright stay in the Node sidecar until Phase 1+ packaging lands.
 
 mod budget;
+mod geometry;
 mod normalize;
 mod recovery;
 
 pub use budget::{
     retry_pause_ms, step_budget, task_budget, BudgetReason, StepBudget, TaskBudgetLimits,
     TaskBudgetResult, TaskBudgetUsage,
+};
+pub use geometry::{
+    css_to_image, css_to_screen, image_scale, image_to_css, interpret_click_selector, jpeg_size,
+    looks_like_submit_name, next_jpeg_quality, normalize_navigate_url, Point, ScreenGeometry,
+    SCREENSHOT_BYTE_BUDGET,
 };
 pub use normalize::{
     fuzzy_label_match, normalize_checkbox, normalize_date, normalize_number, normalize_time,
