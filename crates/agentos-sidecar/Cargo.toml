@@ -1,0 +1,12 @@
+[package]
+name = "agentos-sidecar"
+description = "Node browser sidecar supervisor (hello, health, restart, no replay)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agentos-shared = { path = "../agentos-shared" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

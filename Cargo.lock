@@ -50,6 +50,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentos-sidecar"
+version = "0.1.0"
+dependencies = [
+ "agentos-shared",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "agentos-tools"
 version = "0.1.0"
 dependencies = [

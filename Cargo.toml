@@ -8,6 +8,7 @@ members = [
   "crates/agentos-box-host",
   "crates/agentos-rfb",
   "crates/agentos-config",
+  "crates/agentos-sidecar",
 ]
 # Tauri is a nested workspace under apps/agentos-tauri/src-tauri (own [workspace])
 # so default cargo test/clippy do not require WebKit/GTK on every runner.
@@ -22,6 +23,7 @@ default-members = [
   "crates/agentos-box-host",
   "crates/agentos-rfb",
   "crates/agentos-config",
+  "crates/agentos-sidecar",
 ]
 
 [workspace.package]

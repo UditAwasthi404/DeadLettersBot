@@ -27,7 +27,8 @@ Detailed phased plan: [`docs/rust-migration-plan.md`](./rust-migration-plan.md).
 | `crates/agentos-rfb` | `packages/desktop/src/rfb.ts` | **Started** — Raw + CopyRect decode helpers + tests |
 | `crates/agentos-inference` | `packages/inference` | **Started** — provider kind enum |
 | `crates/agentos-box-host` | `packages/box-host` | **Started** — peer hop gate; gateway still Bun |
-| `apps/agentos-tauri` | `packages/desktop` (shell only) | **Scaffold** — capabilities probe + hello sidecar |
+| `crates/agentos-sidecar` | Node browser sidecar | **Phase 1** — hello/health/shutdown, crash drops mutating actions, log scrub |
+| `apps/agentos-tauri` | `packages/desktop` (shell only) | **Phase 1** — CSP, sidecar commands, capabilities probe. Electron remains the default host |
 
 Spec layout aliases (`shared/`, `rfb/`, …) map 1:1 to the `agentos-*` crate names above.
 

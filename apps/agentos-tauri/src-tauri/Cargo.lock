@@ -26,10 +26,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentos-sidecar"
+version = "0.1.0"
+dependencies = [
+ "agentos-shared",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "agentos-tauri"
 version = "0.1.0"
 dependencies = [
  "agentos-agent-core",
+ "agentos-shared",
+ "agentos-sidecar",
  "agentos-tools",
  "serde",
  "serde_json",
@@ -42,6 +54,7 @@ name = "agentos-tools"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "url",
 ]
 
 [[package]]
