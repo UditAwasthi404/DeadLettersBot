@@ -12,7 +12,7 @@
     "render:1080": "remotion render src/index.tsx NimbusKitty1080 out/nimbus-kitty-ad-1080p.mp4 --codec=h264 --crf=16",
     "render:vertical": "remotion render src/index.tsx NimbusKittyVertical out/nimbus-kitty-ad-vertical.mp4 --codec=h264 --crf=16",
     "render:social": "remotion render src/index.tsx NimbusKittySocial15 out/nimbus-kitty-ad-social-15s.mp4 --codec=h264 --crf=16",
-    "render:master": "remotion render src/index.tsx NimbusKitty4K out/nimbus-kitty-ad-master-4k.mov --codec=prores --prores-profile=4444",
+    "render:master": "remotion render src/index.tsx NimbusKitty4K out/nimbus-kitty-ad-master-4k.mov --codec=prores --prores-profile=4444 --pixel-format=yuv444p10le",
     "render:all": "pnpm storyboard && pnpm audio && pnpm render:4k && pnpm render:1080 && pnpm render:vertical && pnpm render:social && pnpm render:master"
   },
   "dependencies": {
