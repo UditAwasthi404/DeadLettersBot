@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame, spring, useVideoConfig } from "remotion";
-import { Headline, SceneBase, Glow, KittyImage, Grain, clamp } from "../components/SceneBase";
+import { Headline, SceneBase, Glow, KittyImage, clamp } from "../components/SceneBase";
 import { useDesign } from "../components/useDesign";
 import { theme } from "../theme";
 
@@ -21,6 +21,5 @@ export const ItAsks: React.FC = () => {
         {[{t:"Approve",bg:theme.color.lavender,fg:"#171421"},{t:"Deny",bg:"rgba(255,255,255,.08)",fg:"#eceaf3"},{t:"Take over",bg:"transparent",fg:"#c7c2d5"}].map((b,i)=><div key={b.t} style={{position:"relative",flex: i===2?1:"initial",padding:`${12*scale}px ${((i===0?22:16)*scale)}px`,textAlign:"center",borderRadius:14*scale,whiteSpace:"nowrap",fontSize:14*scale,fontWeight:600,color:b.fg,background:b.bg,border:i===2?"1px solid rgba(255,255,255,.11)":"none",transform:i===0?`scale(${1-.035*press})`:"none",boxShadow:i===0?`0 0 ${18*ripple*scale}px rgba(180,167,245,.55)`:"none"}}>{b.t}{i===0&&<span style={{position:"absolute",inset:-8*scale,borderRadius:19*scale,border:`1px solid rgba(217,209,255,${.55*(1-ripple)})`,transform:`scale(${1+ripple*.5})`,opacity:1-ripple}}/>}</div>)}
       </div>
     </div>
-    <Grain/>
   </SceneBase>;
 };

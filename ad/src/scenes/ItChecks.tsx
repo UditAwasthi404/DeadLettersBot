@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { Headline, SceneBase, Glow, Grain, clamp } from "../components/SceneBase";
+import { Headline, SceneBase, Glow, clamp } from "../components/SceneBase";
 import { useDesign } from "../components/useDesign";
 
 const checks=["Page elements identified","Form fields filled","Values checked","Ready for your review"];
@@ -15,6 +15,6 @@ export const ItChecks: React.FC = () => {
         <div style={{fontSize:(portrait?20:25)*scale,color:done?"#edf9f2":"rgba(237,249,242,.61)",letterSpacing:"-.015em"}}>{text}</div>
       </div>})}
     </div>
-    <div style={{position:"absolute",bottom:portrait?"8%":"10%",left:"50%",transform:"translateX(-50%)",fontSize:15*scale,color:"rgba(216,246,230,.58)"}}>Settle. Verify. Then report back.</div><Grain/>
+    <div style={{position:"absolute",bottom:portrait?"8%":"10%",left:"50%",transform:"translateX(-50%)",fontSize:15*scale,color:"rgba(216,246,230,.58)"}}>Settle. Verify. Then report back.</div>
   </SceneBase>;
 };

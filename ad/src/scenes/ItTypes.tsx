@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { Headline, SceneBase, Glow, Grain, clamp } from "../components/SceneBase";
+import { Headline, SceneBase, Glow, clamp } from "../components/SceneBase";
 import { useDesign } from "../components/useDesign";
 import { theme } from "../theme";
 
@@ -19,6 +19,5 @@ export const ItTypes: React.FC = () => {
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",color:"rgba(255,242,234,.55)",fontSize:14*scale}}><span>Drafted for your review</span><span style={{borderRadius:30,padding:`10px ${18*scale}px`,color:"#211714",background:"#f5ae82",fontWeight:600}}>Keep editing</span></div>
     </div>
     <div style={{position:"absolute",bottom:portrait?"8%":"10%",left:"50%",transform:"translateX(-50%)",color:"rgba(255,235,225,.56)",fontSize:15*scale,letterSpacing:".04em"}}>Human-paced typing · review before sending</div>
-    <Grain/>
   </SceneBase>;
 };

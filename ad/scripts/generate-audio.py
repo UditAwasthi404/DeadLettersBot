@@ -45,18 +45,18 @@ def add_tone(start, length, freq, amp, decay=4.0, sweep=0.0):
     audio[ix:ix+count] += amp * tone * np.exp(-decay * local)
 
 # Soft interface ticks when page markers resolve.
-for mark in (19.1, 19.75, 20.4):
+for mark in (18.75, 19.38, 20.02):
     add_tone(mark, .12, 1240, .075, 29)
 # A restrained keyboard-like sequence under the form draft.
 for i in range(26):
     start = 25.2 + i * .16 + .024 * math.sin(i * 2.1)
     add_tone(start, .055, 550 + (i % 4) * 68, .021, 55)
 # A two-note chime at the approval moment (the cue is emotional, not an approval sound).
-add_tone(35.15, .9, 659.25, .09, 2.4)
-add_tone(35.29, 1.05, 987.77, .065, 2.7)
+add_tone(34.18, .9, 659.25, .09, 2.4)
+add_tone(34.32, 1.05, 987.77, .065, 2.7)
 # Original, synthesized two-part kitty chirp during the hop.
-add_tone(55.1, .38, 720, .11, 7, -430)
-add_tone(55.23, .48, 1120, .075, 8, -560)
+add_tone(56.18, .38, 720, .11, 7, -430)
+add_tone(56.31, .48, 1120, .075, 8, -560)
 
 # Gentle 60-second fade, with a little headroom for mix/mastering.
 fade_in = np.minimum(1, t / 2.0)

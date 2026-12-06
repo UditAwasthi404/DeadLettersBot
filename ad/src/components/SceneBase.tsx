@@ -1,4 +1,5 @@
 import React, { CSSProperties, ReactNode } from "react";
+import { staticFile } from "remotion";
 import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
 import { theme } from "../theme";
 import { useDesign } from "./useDesign";
@@ -18,10 +19,7 @@ export const Glow: React.FC<{ color?: string; size?: number; left?: string; top?
 );
 
 export const Grain: React.FC = () => (
-  <svg aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: .032, mixBlendMode: "screen", pointerEvents: "none" }}>
-    <filter id="nimbus-grain"><feTurbulence type="fractalNoise" baseFrequency=".86" numOctaves="2" stitchTiles="stitch" /></filter>
-    <rect width="100%" height="100%" filter="url(#nimbus-grain)" />
-  </svg>
+  <div aria-hidden="true" style={{ position: "absolute", inset: 0, opacity: .035, mixBlendMode: "soft-light", pointerEvents: "none", backgroundImage: `url(${staticFile("grain.svg")})`, backgroundSize: "128px 128px", backgroundRepeat: "repeat" }} />
 );
 
 export const KittyImage: React.FC<{ size: number; style?: CSSProperties }> = ({ size, style }) => (

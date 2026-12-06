@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { Headline, SceneBase, Glow, Grain, clamp } from "../components/SceneBase";
+import { Headline, SceneBase, Glow, clamp } from "../components/SceneBase";
 import { ScreenFrame } from "../components/ScreenFrame";
 import { Mark } from "../components/Mark";
 import { useDesign } from "../components/useDesign";
@@ -19,6 +19,5 @@ export const ItSees: React.FC = () => {
       {marks.map((p,i)=><Mark key={i} x={`${p.x*100}%`} y={`${p.y*100}%`} label={`e${i+1}`} from={54+i*38} scale={scale}/>) }
     </div>
     <div style={{position:"absolute",bottom:portrait?"5%":"1%",left:"50%",transform:"translateX(-50%)",fontSize:15*scale,color:"rgba(230,229,245,.7)",letterSpacing:".05em",zIndex:2}}>Live app interface · accessible page elements</div>
-    <Grain/>
   </SceneBase>;
 };

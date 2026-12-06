@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { SceneBase, Glow, KittyImage, Headline, Grain, clamp } from "../components/SceneBase";
+import { SceneBase, Glow, KittyImage, Headline, clamp } from "../components/SceneBase";
 import { useDesign } from "../components/useDesign";
 import { theme } from "../theme";
 
@@ -16,6 +16,5 @@ export const Reveal: React.FC = () => {
       <Headline size={portrait ? 78 : 118} style={{ background: `linear-gradient(105deg,#f5f5f7 0%,#f5f5f7 40%,${theme.color.lavenderLight} 49%,#fff 52%,#f5f5f7 60%)`, backgroundSize: "240% 100%", backgroundPosition: `${sweep * 100}% 50%`, WebkitBackgroundClip: "text", color: "transparent", filter: "drop-shadow(0 0 24px rgba(180,167,245,.15))" }}>Nimbus Kitty.</Headline>
     </div>
     <div style={{ position: "absolute", top: portrait ? "81%" : "85%", left: "50%", transform: "translateX(-50%)", fontSize: 18*scale, color: "#a6a2b2", letterSpacing: ".08em", opacity: interpolate(frame,[290,330],[0,.8],clamp) }}>A little help, right where you need it.</div>
-    <Grain />
   </SceneBase>;
 };

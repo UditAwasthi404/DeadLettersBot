@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { Headline, SceneBase, Glow, KittyImage, Grain, clamp } from "../components/SceneBase";
+import { Headline, SceneBase, Glow, KittyImage, clamp } from "../components/SceneBase";
 import { useDesign } from "../components/useDesign";
 
 export const ItLives: React.FC = () => {
@@ -18,6 +18,5 @@ export const ItLives: React.FC = () => {
       <div style={{position:"absolute",top:18*scale,left:20*scale,color:"rgba(255,255,255,.5)",fontSize:11*scale,letterSpacing:".13em"}}>YOUR DESKTOP</div>
     </div>
     <div style={{position:"absolute",bottom:portrait?"5%":"7%",left:"50%",transform:"translateX(-50%)",fontSize:15*scale,color:"rgba(255,235,244,.58)"}}>A companion, always close at hand.</div>
-    <Grain/>
   </SceneBase>;
 };
