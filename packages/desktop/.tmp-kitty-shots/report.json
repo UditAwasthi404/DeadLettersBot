@@ -1,0 +1,107 @@
+[
+  {
+    "file": "empty-chat-1024x576.png",
+    "meta": "composerCenter=472.0 messageCenter=472.0 delta=0.00 colW=304 composerW=304.0 mainX=296",
+    "width": 1024,
+    "height": 576,
+    "state": "empty-chat"
+  },
+  {
+    "file": "chat-messages-1024x576.png",
+    "meta": "composerCenter=472.0 messageCenter=472.0 delta=0.00 colW=304 composerW=304.0 mainX=296",
+    "width": 1024,
+    "height": 576,
+    "state": "chat-messages"
+  },
+  {
+    "file": "activity-1024x576.png",
+    "meta": "composerCenter=472.0 messageCenter=472.0 delta=0.00 colW=304 composerW=304.0 mainX=296",
+    "width": 1024,
+    "height": 576,
+    "state": "activity"
+  },
+  {
+    "file": "library-1024x576.png",
+    "meta": "composerCenter=472.0 messageCenter=472.0 delta=0.00 colW=304 composerW=304.0 mainX=296",
+    "width": 1024,
+    "height": 576,
+    "state": "library"
+  },
+  {
+    "file": "collapsed-1024x576.png",
+    "meta": "composerCenter=656.0 messageCenter=656.0 delta=0.00 colW=672 composerW=672.0 mainX=296",
+    "width": 1024,
+    "height": 576,
+    "state": "collapsed"
+  },
+  {
+    "file": "empty-chat-1440x900.png",
+    "meta": "composerCenter=680.0 messageCenter=680.0 delta=0.00 colW=720 composerW=720.0 mainX=296",
+    "width": 1440,
+    "height": 900,
+    "state": "empty-chat"
+  },
+  {
+    "file": "chat-messages-1440x900.png",
+    "meta": "composerCenter=680.0 messageCenter=680.0 delta=0.00 colW=720 composerW=720.0 mainX=296",
+    "width": 1440,
+    "height": 900,
+    "state": "chat-messages"
+  },
+  {
+    "file": "activity-1440x900.png",
+    "meta": "composerCenter=680.0 messageCenter=680.0 delta=0.00 colW=720 composerW=720.0 mainX=296",
+    "width": 1440,
+    "height": 900,
+    "state": "activity"
+  },
+  {
+    "file": "library-1440x900.png",
+    "meta": "composerCenter=680.0 messageCenter=680.0 delta=0.00 colW=720 composerW=720.0 mainX=296",
+    "width": 1440,
+    "height": 900,
+    "state": "library"
+  },
+  {
+    "file": "collapsed-1440x900.png",
+    "meta": "composerCenter=864.0 messageCenter=864.0 delta=0.00 colW=760 composerW=760.0 mainX=296",
+    "width": 1440,
+    "height": 900,
+    "state": "collapsed"
+  },
+  {
+    "file": "empty-chat-1920x1080.png",
+    "meta": "composerCenter=920.0 messageCenter=920.0 delta=0.00 colW=760 composerW=760.0 mainX=296",
+    "width": 1920,
+    "height": 1080,
+    "state": "empty-chat"
+  },
+  {
+    "file": "chat-messages-1920x1080.png",
+    "meta": "composerCenter=920.0 messageCenter=920.0 delta=0.00 colW=760 composerW=760.0 mainX=296",
+    "width": 1920,
+    "height": 1080,
+    "state": "chat-messages"
+  },
+  {
+    "file": "activity-1920x1080.png",
+    "meta": "composerCenter=920.0 messageCenter=920.0 delta=0.00 colW=760 composerW=760.0 mainX=296",
+    "width": 1920,
+    "height": 1080,
+    "state": "activity"
+  },
+  {
+    "file": "library-1920x1080.png",
+    "meta": "composerCenter=920.0 messageCenter=920.0 delta=0.00 colW=760 composerW=760.0 mainX=296",
+    "width": 1920,
+    "height": 1080,
+    "state": "library"
+  },
+  {
+    "file": "collapsed-1920x1080.png",
+    "meta": "composerCenter=1104.0 messageCenter=1104.0 delta=0.00 colW=760 composerW=760.0 mainX=296",
+    "width": 1920,
+    "height": 1080,
+    "state": "collapsed"
+  }
+]
