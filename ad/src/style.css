@@ -1,0 +1,10 @@
+@font-face {
+  font-family: Inter;
+  src: url("../public/fonts/inter.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+}
+
+html, body, #remotion { margin: 0; width: 100%; height: 100%; background: #000; }
+* { box-sizing: border-box; }
