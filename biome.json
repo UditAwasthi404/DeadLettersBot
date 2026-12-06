@@ -19,8 +19,11 @@
     "ignore": [
       "**/dist/**",
       "**/dist-electron/**",
+      "**/target/**",
       "**/release/**",
+      "**/.tmp/**",
       "**/node_modules/**",
+      "**/vendor/**",
       "**/.turbo/**",
       "**/.qoder/**",
       "**/drizzle/**"

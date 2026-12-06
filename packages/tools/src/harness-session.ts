@@ -7,7 +7,9 @@ export async function readerText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const root = document.querySelector("article, main, [role='main']") ?? document.body;
     const clone = root.cloneNode(true) as HTMLElement;
-    for (const node of clone.querySelectorAll("nav, script, style, noscript, footer, aside, form")) {
+    for (const node of Array.from(
+      clone.querySelectorAll("nav, script, style, noscript, footer, aside, form"),
+    )) {
       node.remove();
     }
     return (clone.innerText || "")
