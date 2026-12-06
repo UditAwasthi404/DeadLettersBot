@@ -1,5 +1,5 @@
 import React, { CSSProperties, ReactNode } from "react";
-import { staticFile } from "remotion";
+import { Img, staticFile } from "remotion";
 import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
 import { theme } from "../theme";
 import { useDesign } from "./useDesign";
@@ -23,7 +23,7 @@ export const Grain: React.FC = () => (
 );
 
 export const KittyImage: React.FC<{ size: number; style?: CSSProperties }> = ({ size, style }) => (
-  <img src="/kitty/nimbus-kitty.svg" width={size} height={size} style={{ display: "block", filter: "drop-shadow(0 18px 32px rgba(126,110,224,.35))", ...style }} />
+  <Img src={staticFile("kitty/nimbus-kitty.svg")} width={size} height={size} style={{ display: "block", objectFit: "contain", filter: "drop-shadow(0 18px 32px rgba(126,110,224,.35))", ...style }} />
 );
 
 export const Headline: React.FC<{ children: ReactNode; size?: number; style?: CSSProperties }> = ({ children, size = 104, style }) => {
