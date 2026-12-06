@@ -9,6 +9,7 @@ Requirements: Node.js 20+, pnpm, Python 3 with NumPy, and enough disk space for 
 ```powershell
 cd ad
 pnpm install
+python -m pip install numpy
 pnpm storyboard       # render and inspect this before a full export
 pnpm audio            # create the original procedural 48 kHz soundtrack
 pnpm render:4k
