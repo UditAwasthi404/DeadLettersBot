@@ -1,4 +1,21 @@
-//! Scaffold for `@agentos/tools` — computer-use, browser CDP, file and shell tools.
+//! Incremental port of `@agentos/tools` pure helpers.
+//! Browser/CDP/Playwright stay in the Node sidecar until Phase 1+ packaging lands.
+
+mod budget;
+mod normalize;
+mod recovery;
+
+pub use budget::{
+    retry_pause_ms, step_budget, task_budget, BudgetReason, StepBudget, TaskBudgetLimits,
+    TaskBudgetResult, TaskBudgetUsage,
+};
+pub use normalize::{
+    fuzzy_label_match, normalize_checkbox, normalize_date, normalize_number, normalize_time,
+};
+pub use recovery::{
+    choose_recovery, credential_wall, mark_ref, needs_user, retry_backoff_ms, should_paste,
+    zoom_clip, Recovery, RecoveryKind, ZoomClip, PASTE_THRESHOLD,
+};
 
 /// Canonical agent VM display size (matches Xvfb in `ensure-bot-browser.sh`).
 pub const AGENT_DISPLAY_WIDTH: u32 = 1280;

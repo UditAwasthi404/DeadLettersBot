@@ -73,7 +73,8 @@ mod tests {
     fn activity_round_trip_matches_ts_fixture() {
         let raw = r#"{"type":"activity","label":"Clicked Send","step":4,"stepBudget":12,"plan":"1. Open site\n2. Click Send"}"#;
         let event: AgentEvent = serde_json::from_str(raw).unwrap();
-        let again: AgentEvent = serde_json::from_str(&serde_json::to_string(&event).unwrap()).unwrap();
+        let again: AgentEvent =
+            serde_json::from_str(&serde_json::to_string(&event).unwrap()).unwrap();
         assert_eq!(event, again);
         match event {
             AgentEvent::Activity {
@@ -92,7 +93,8 @@ mod tests {
 
     #[test]
     fn handoff_round_trip() {
-        let raw = r#"{"type":"secureHandoff","agentId":"bot-1","runId":"run-9","reason":"Sign in"}"#;
+        let raw =
+            r#"{"type":"secureHandoff","agentId":"bot-1","runId":"run-9","reason":"Sign in"}"#;
         let event: AgentEvent = serde_json::from_str(raw).unwrap();
         assert!(matches!(
             event,

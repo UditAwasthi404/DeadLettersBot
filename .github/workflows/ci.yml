@@ -35,3 +35,22 @@ jobs:
         run: pnpm test
       - name: Eval suite
         run: node scripts/run-eval-suite.mjs
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Cargo fmt
+        run: cargo fmt --all -- --check
+      - name: Cargo check
+        run: cargo check --workspace --all-targets
+      - name: Cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Cargo test
+        run: cargo test --workspace
+      - name: Tauri manifest metadata
+        run: cargo metadata --manifest-path apps/agentos-tauri/src-tauri/Cargo.toml --format-version 1 > /dev/null

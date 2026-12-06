@@ -1,9 +1,15 @@
+# Nested workspace: kept out of the root default members so `cargo test --workspace`
+# does not require GTK/WebKit on every CI runner. See docs/RUST_MIGRATION.md Phase 0.
+[workspace]
+members = ["."]
+resolver = "2"
+
 [package]
 name = "agentos-tauri"
 description = "AgentOS desktop shell (Tauri v2) — replaces Electron incrementally"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
 
 [lib]
 name = "agentos_tauri_lib"

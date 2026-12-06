@@ -1,5 +1,5 @@
 use agentos_agent_core::check_permission;
-use agentos_shared::{ApprovalPolicy, PermissionLevel};
+use agentos_shared::ApprovalPolicy;
 use agentos_tools::{AGENT_DISPLAY_HEIGHT, AGENT_DISPLAY_WIDTH};
 use serde::Serialize;
 

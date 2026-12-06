@@ -310,6 +310,8 @@ Effort assumes one Rust beginner familiar with this TypeScript repo, includes co
 
 ### Phase 0 — Tooling, workspace, and baseline (20–32 h)
 
+**Progress (2026-12-06):** `rust-toolchain.toml` (stable), nested Tauri workspace + root `exclude`, CI `rust` job, `scripts/measure-desktop.ps1`, sidecar hello stub, `tauri-bridge.ts`, and pure Rust ports in `agentos-{shared,agent-core,tools,config,inference,box-host}` (catalog levels, budgets, normalize, recovery, window-state, peer hops). Remaining Phase 0: Windows/Linux Tauri package CI matrix, signed Electron cold-start sample numbers, WebView2 version capture.
+
 **Scope/files:** `rust-toolchain.toml`, root `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml` if needed, `apps/agentos-tauri/src-tauri/Cargo.toml`, `package.json`, `pnpm-lock.yaml`, `.github/workflows/ci.yml`, `docs/rust-migration-plan.md` baseline section.
 
 **Tasks:**

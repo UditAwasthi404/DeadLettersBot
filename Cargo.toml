@@ -7,8 +7,12 @@ members = [
   "crates/agentos-tools",
   "crates/agentos-box-host",
   "crates/agentos-rfb",
-  # Tauri shell (apps/agentos-tauri) builds outside the default workspace until
-  # crate versions are pinned in CI — see docs/RUST_MIGRATION.md.
+  "crates/agentos-config",
+]
+# Tauri is a nested workspace under apps/agentos-tauri/src-tauri (own [workspace])
+# so default cargo test/clippy do not require WebKit/GTK on every runner.
+exclude = [
+  "apps/agentos-tauri/src-tauri",
 ]
 default-members = [
   "crates/agentos-shared",
@@ -17,6 +21,7 @@ default-members = [
   "crates/agentos-tools",
   "crates/agentos-box-host",
   "crates/agentos-rfb",
+  "crates/agentos-config",
 ]
 
 [workspace.package]

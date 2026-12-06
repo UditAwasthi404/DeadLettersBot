@@ -1,6 +1,9 @@
 [package]
 name = "agentos-tools"
-description = "AgentOS tool implementations (Rust port scaffold)"
+description = "AgentOS tool helpers (Rust port of pure @agentos/tools logic)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+regex.workspace = true

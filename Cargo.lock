@@ -19,8 +19,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentos-config"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "agentos-inference"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "agentos-rfb"
@@ -40,6 +52,9 @@ dependencies = [
 [[package]]
 name = "agentos-tools"
 version = "0.1.0"
+dependencies = [
+ "regex",
+]
 
 [[package]]
 name = "aho-corasick"
