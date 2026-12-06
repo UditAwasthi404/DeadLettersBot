@@ -1,5 +1,5 @@
 import React from "react";
-import { interpolate, Sequence, useCurrentFrame } from "remotion";
+import { Audio, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { theme } from "../theme";
 import { Headline, SceneBase, Glow, KittyImage, Grain, clamp } from "../components/SceneBase";
 import { ScreenFrame } from "../components/ScreenFrame";
@@ -27,6 +27,8 @@ export const SocialCut:React.FC=()=>{
  const f=useCurrentFrame();const {width,height,portrait,scale}=useDesign();
  const outro=interpolate(f,[780,900],[0,1],clamp);
  return <>
+   <Audio src={staticFile("audio/nimbus-bed.wav")} startFrom={1100} volume={(frame)=>interpolate(frame,[0,30,840,900],[0,.52,.52,0],clamp)}/>
+   <Sequence from={300} durationInFrames={150}><Audio src={staticFile("audio/nimbus-bed.wav")} startFrom={2051} volume={.52}/></Sequence>
    <Sequence from={0} durationInFrames={150}><Slide index={0}/></Sequence>
    <Sequence from={150} durationInFrames={150}><Slide index={1}/></Sequence>
    <Sequence from={300} durationInFrames={150}><Slide index={2}/></Sequence>
