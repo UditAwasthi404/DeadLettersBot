@@ -162,12 +162,9 @@ pub fn interpret_click_selector(raw: &str) -> (Option<String>, Option<String>) {
     if value.is_empty() {
         return (None, None);
     }
-    let cssish = value.chars().any(|c| {
-        matches!(
-            c,
-            '#' | '.' | '[' | ']' | '>' | ':' | '+' | '~' | '*' | '='
-        )
-    });
+    let cssish = value
+        .chars()
+        .any(|c| matches!(c, '#' | '.' | '[' | ']' | '>' | ':' | '+' | '~' | '*' | '='));
     if cssish
         || matches!(
             value.to_ascii_lowercase().as_str(),

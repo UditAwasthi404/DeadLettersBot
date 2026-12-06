@@ -24,6 +24,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 agentos-agent-core = { path = "../../../crates/agentos-agent-core" }
+agentos-config = { path = "../../../crates/agentos-config" }
 agentos-shared = { path = "../../../crates/agentos-shared" }
 agentos-sidecar = { path = "../../../crates/agentos-sidecar" }
 agentos-tools = { path = "../../../crates/agentos-tools" }
