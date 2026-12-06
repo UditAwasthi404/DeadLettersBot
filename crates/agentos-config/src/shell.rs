@@ -95,6 +95,10 @@ pub fn allow_external_url(raw: &str) -> bool {
 /// Unsigned auto-update stays off until a signing key exists.
 pub const UPDATER_ENABLED: bool = false;
 
+pub fn updater_enabled() -> bool {
+    UPDATER_ENABLED
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +121,6 @@ mod tests {
 
     #[test]
     fn updater_stays_off() {
-        assert!(!UPDATER_ENABLED);
+        assert!(!updater_enabled());
     }
 }

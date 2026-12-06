@@ -5,6 +5,7 @@ mod budget;
 mod geometry;
 mod normalize;
 mod recovery;
+mod uia;
 
 pub use budget::{
     retry_pause_ms, step_budget, task_budget, BudgetReason, StepBudget, TaskBudgetLimits,
@@ -22,6 +23,7 @@ pub use recovery::{
     choose_recovery, credential_wall, mark_ref, needs_user, retry_backoff_ms, should_paste,
     zoom_clip, Recovery, RecoveryKind, ZoomClip, PASTE_THRESHOLD,
 };
+pub use uia::{native_uia_compiled, UiaError, UiaNode, UiaSnapshot};
 
 /// Canonical agent VM display size (matches Xvfb in `ensure-bot-browser.sh`).
 pub const AGENT_DISPLAY_WIDTH: u32 = 1280;

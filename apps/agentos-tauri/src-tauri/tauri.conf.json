@@ -12,10 +12,24 @@
   "app": {
     "windows": [
       {
-        "title": "AgentOS",
+        "label": "main",
+        "title": "Kitty",
         "width": 1280,
         "height": 860,
         "resizable": true
+      },
+      {
+        "label": "pet",
+        "title": "Nimbus Kitty",
+        "url": "pet.html",
+        "width": 160,
+        "height": 160,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": true
       }
     ],
     "security": {

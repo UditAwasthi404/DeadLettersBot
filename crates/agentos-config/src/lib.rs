@@ -1,13 +1,15 @@
 //! Local desktop prefs / window state — not the Postgres memory authority.
 
+mod pet;
 mod shell;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use pet::{accept_notice, clamp_pet, snap_pet, PetNotice, PetPoint, WorkArea, PET_SIZE};
 pub use shell::{
-    allow_external_url, migrate_settings, settings_contain_secret, DesktopSettings, TrayAction,
-    WindowAction, UPDATER_ENABLED,
+    allow_external_url, migrate_settings, settings_contain_secret, updater_enabled,
+    DesktopSettings, TrayAction, WindowAction, UPDATER_ENABLED,
 };
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 1;

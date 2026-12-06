@@ -8,3 +8,7 @@ license.workspace = true
 [dependencies]
 regex.workspace = true
 url.workspace = true
+
+[features]
+default = []
+native_uia = []

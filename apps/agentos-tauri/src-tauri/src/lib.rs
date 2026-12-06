@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use agentos_agent_core::check_permission;
-use agentos_config::{allow_external_url, WindowAction, UPDATER_ENABLED};
+use agentos_config::{allow_external_url, updater_enabled as updater_is_enabled, WindowAction};
 use agentos_shared::ApprovalPolicy;
 use agentos_sidecar::{on_sidecar_crash, PendingAction, SidecarProcess, SidecarSpec};
 use agentos_tools::{AGENT_DISPLAY_HEIGHT, AGENT_DISPLAY_WIDTH};
@@ -104,7 +104,7 @@ fn open_external(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn updater_enabled() -> bool {
-    UPDATER_ENABLED
+    updater_is_enabled()
 }
 
 #[tauri::command]

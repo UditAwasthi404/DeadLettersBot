@@ -2,6 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "default",
   "description": "Default capabilities for AgentOS desktop",
-  "windows": ["main"],
+  "windows": ["main", "pet"],
   "permissions": ["core:default"]
 }
