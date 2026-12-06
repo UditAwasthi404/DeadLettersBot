@@ -2,7 +2,7 @@
 
 OpenMausBot material is adapted in the files listed below. The adaptations retain the Apache-2.0 license notice and source paths.
 
-The browser harness in `packages/tools` reimplements ideas after reading the projects below. Each note names the license of the checkout that was read. Permissive licenses (MIT, Apache-2.0, BSD) would have allowed a vendored copy with this notice kept beside it. Nothing was copied, including from those repositories. AGPL, Elastic License 2.0, OpenRAIL, and CC-BY material was not copied.
+The browser harness in `packages/tools` reimplements ideas after reading the projects below. Each note names the license of the source that was read. Except for the OpenMausBot adaptations explicitly listed below, no source from these projects was copied. AGPL, Elastic License 2.0, OpenRAIL, and CC-BY material was not copied.
 
 | Project | Checkout | License | What Kitty did |
 | --- | --- | --- | --- |
@@ -32,6 +32,6 @@ The browser harness in `packages/tools` reimplements ideas after reading the pro
 | [OpenMuse](https://github.com/CelestoAI/open-muse) | `06b4ecc` | Apache-2.0 | No code taken. |
 | [OpenMausBot](https://github.com/milind-soni/OpenMausBot) | source ZIP from `main` (Apache-2.0) | Apache-2.0 | Adapted `evals/golden/trace/behavior-trace.ts` into `packages/tools/src/golden-trace.ts`; adapted `evals/golden/trace/diff-trace.ts` into `packages/tools/src/golden-trace-diff.ts`; adapted `evals/golden/redact/leak-scan.ts` into `packages/tools/src/golden-leak-scan.ts`. |
 
-Checkouts were shallow clones used for reading. They are not submodules and they are not distributed with Kitty.
+Research sources are not submodules. The OpenMausBot source archive is locally available under `vendor/OpenMausBot/` and is ignored by Git.
 
 `pdfjs-dist` 4.10.38 (Apache-2.0, Mozilla) is an npm dependency of `@agentos/tools`, used by `packages/tools/src/pdf-text.ts` to read PDF text including compressed streams. Its source is not copied into this repository.
