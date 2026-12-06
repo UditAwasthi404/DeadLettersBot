@@ -64,7 +64,7 @@ pnpm --filter @agentos/desktop dev
 ```
 
 ```sh
-pnpm --filter @agentos/desktop tauri:dev
+pnpm --filter @agentos/desktop electron
 ```
 
 In the app, enter your name and email and choose Create account. That creates the first account on the gateway, signs you in, and keeps the session on this computer. The route closes after the first account exists; a later setup uses **I already have a token**. Use ＋ to create a bot. The same session authorizes the `/v1` API and the `/ws` WebSocket.
@@ -95,7 +95,7 @@ In the Clerk dashboard, under **Configure**, **Domains** or **Paths** (the names
 - `http://127.0.0.1:5173`
 - `http://localhost:5173`
 
-The Tauri window loads the Vite UI from port 5173 in development. The gateway on port 8787 only checks the session token; it is not a Clerk redirect URL. Add your Google or Microsoft social connection inside Clerk only if you want Clerk itself to offer those buttons. That is separate from the Gmail and Drive connectors.
+The Electron window is served from port 5173. The gateway on port 8787 only checks the session token; it is not a Clerk redirect URL. Add your Google or Microsoft social connection inside Clerk only if you want Clerk itself to offer those buttons. That is separate from the Gmail and Drive connectors.
 
 Recreate the gateway after saving `.env`:
 
@@ -114,7 +114,7 @@ pnpm --filter @agentos/desktop dev
 
 ```powershell
 Set-Location D:\CODE\DeadLettersBot
-pnpm --filter @agentos/desktop tauri:dev
+pnpm --filter @agentos/desktop electron
 ```
 
 The gateway field in the app should stay `http://127.0.0.1:8787`. The first Clerk sign-in creates the local account and keeps that user's connectors and bots.

@@ -6361,7 +6361,7 @@ function DesktopRequired() {
     <div className="app-shell">
       <p className="desktop-required">
         The chat UI runs in the Electron window. Keep this Vite server running, then start Electron
-        from the repository root with <code>pnpm --filter @agentos/desktop tauri:dev</code>.
+        from the repository root with <code>pnpm --filter @agentos/desktop electron</code>.
       </p>
     </div>
   );
@@ -6387,36 +6387,22 @@ function GalleryRoot() {
   );
 }
 
-const rootNode = document.getElementById("root");
-if (!rootNode) throw new Error("root mount node is missing");
-const rootElement: HTMLElement = rootNode;
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("root mount node is missing");
 const isGallery =
   window.location.pathname === "/__gallery" || window.location.hash === "#/__gallery";
-
-async function mountApp(): Promise<void> {
-  if (!isGallery && typeof window.agentOS?.onFrame !== "function") {
-    try {
-      const { installTauriAgentOS } = await import("./tauri-agentos");
-      await installTauriAgentOS();
-    } catch {
-      // Not running under Tauri, or bridge failed — DesktopRequired below.
-    }
-  }
-  createRoot(rootElement).render(
-    <React.StrictMode>
-      <ThemeController>
-        <ErrorBoundary fallbackTitle="Kitty hit a display error">
-          {isGallery ? (
-            <GalleryRoot />
-          ) : typeof window.agentOS?.onFrame === "function" ? (
-            <Root />
-          ) : (
-            <DesktopRequired />
-          )}
-        </ErrorBoundary>
-      </ThemeController>
-    </React.StrictMode>,
-  );
-}
-
-void mountApp();
+createRoot(rootElement).render(
+  <React.StrictMode>
+    <ThemeController>
+      <ErrorBoundary fallbackTitle="Kitty hit a display error">
+        {isGallery ? (
+          <GalleryRoot />
+        ) : typeof window.agentOS?.onFrame === "function" ? (
+          <Root />
+        ) : (
+          <DesktopRequired />
+        )}
+      </ErrorBoundary>
+    </ThemeController>
+  </React.StrictMode>,
+);

@@ -29,33 +29,29 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux Tauri deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: pnpm install --frozen-lockfile
       - name: Set desktop version from release tag
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/set-desktop-version.mjs
       - run: pnpm --filter @agentos/desktop build
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
-      - name: Package Tauri installer
+      - name: Package universal macOS installer
+        if: runner.os == 'macOS'
         env:
-          AGENTOS_SKIP_SIGN: "1"
-        run: cargo tauri build --manifest-path apps/agentos-tauri/src-tauri/Cargo.toml
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter @agentos/desktop exec electron-builder --mac dmg zip --universal --publish never
+      - name: Package Windows installer
+        if: runner.os == 'Windows'
+        run: pnpm --filter @agentos/desktop exec electron-builder --win nsis --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: |
-            apps/agentos-tauri/src-tauri/target/release/bundle/**/*.dmg
-            apps/agentos-tauri/src-tauri/target/release/bundle/**/*.app
-            apps/agentos-tauri/src-tauri/target/release/bundle/**/*.msi
-            apps/agentos-tauri/src-tauri/target/release/bundle/**/*.exe
-            apps/agentos-tauri/src-tauri/target/release/bundle/**/*.nsis.zip
+            packages/desktop/release/*.dmg
+            packages/desktop/release/*.zip
+            packages/desktop/release/*.exe
+            packages/desktop/release/*.blockmap
+            packages/desktop/release/latest*.yml
           if-no-files-found: error
           retention-days: 7
 
@@ -70,11 +66,11 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: Kitty ${{ github.ref_name }}
+          name: AgentOS ${{ github.ref_name }}
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
-          files: release-assets/**
+          files: release-assets/*
 
   publish-containers:
     name: Publish Docker images when registry credentials are configured

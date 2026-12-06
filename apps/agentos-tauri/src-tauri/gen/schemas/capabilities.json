@@ -1,1 +1,0 @@
-{"default":{"identifier":"default","description":"Default capabilities for AgentOS desktop (Tauri host)","local":true,"windows":["main","pet"],"permissions":["core:default","core:event:default","core:window:default","core:webview:default","core:app:default","core:path:default","core:tray:default"]}}
