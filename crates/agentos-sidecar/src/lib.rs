@@ -143,6 +143,41 @@ impl SidecarProcess {
         }
     }
 
+    pub fn request_json(
+        &mut self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, SidecarError> {
+        let id = format!("rpc-{}", std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0));
+        self.write_line(&encode_outbound(&SidecarOutbound::Rpc {
+            id: id.clone(),
+            method: method.to_string(),
+            params,
+        }))?;
+        let inbound = self.read_one()?;
+        match inbound {
+            SidecarInbound::Result {
+                ok: true,
+                data,
+                ..
+            } => Ok(data.unwrap_or(serde_json::Value::Null)),
+            SidecarInbound::Result {
+                ok: false,
+                message,
+                ..
+            }
+            | SidecarInbound::Error { message } => Err(SidecarError::Protocol(
+                message.unwrap_or_else(|| "sidecar rpc failed".into()),
+            )),
+            other => Err(SidecarError::Protocol(format!(
+                "expected result, got {other:?}"
+            ))),
+        }
+    }
+
     pub fn shutdown(&mut self) -> Result<(), SidecarError> {
         let _ = self.write_line(&encode_outbound(&SidecarOutbound::Shutdown));
         let _ = self.child.wait_timeout_ms(1_500);

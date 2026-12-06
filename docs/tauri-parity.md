@@ -1,17 +1,31 @@
-# Tauri parity (Phases 1–6)
+# Tauri parity
 
-Electron remains the supported desktop until a signed Tauri release exists. Unsigned auto-update stays off (`updater_enabled() == false`).
+Electron has been removed. The supported desktop host is Tauri v2 under `apps/agentos-tauri`.
 
 | Gate | Status |
 |------|--------|
-| Sidecar hello/health, no replay of mutating actions | Rust tests in `agentos-sidecar` |
-| Window hide/minimize/maximize + OAuth URL allowlist | Tauri commands + `agentos-config` tests |
-| Settings migration refuses secrets | `migrate_settings` |
-| Nimbus Kitty second window + position clamp + seq gate | `tauri.conf.json` window `pet`, `agentos-config::pet` |
-| Host UIA | Synthetic snapshot only; `native_uia` feature off. VM browser path unchanged |
-| Server step/token/time caps | `agentos-box-host` budget clamps |
-| Remove Electron | Not done. Requires a signed installer and a rollback build |
+| Full `window.agentOS` bridge | `packages/desktop/src/tauri-agentos.ts` + Rust commands |
+| Playwright sidecar | `apps/agentos-tauri/sidecar/playwright.mjs` (Node + Playwright) |
+| Gateway WS/auth | `apps/agentos-tauri/src-tauri/src/gateway.rs` |
+| Tray / notify / shortcut / autostart | `shell_host.rs` (tray + notify + Run-key autostart) |
+| Pet transparency / drag / IPC | `pet_host.rs` + transparent `pet` window |
+| Windows COM UIA | `agentos-tools` feature `native_uia` |
+| axum box-host + inference stream + memory | `crates/agentos-box-host` (`agentos-box-host` binary on `:8788`) |
+| Signed installer | `apps/agentos-tauri/scripts/sign-and-bundle.mjs` + `AGENTOS_CODESIGN_CERT_FILE` |
+| Remove Electron | Done |
 
-## Still on TypeScript
+## Launch
 
-Gateway HTTP/WebSocket, Playwright computer-use, inference streaming, Postgres memory, and the Electron preload stay in the Node/TS packages. The Rust workspace is the new host and the pure policy layer.
+```bash
+pnpm --filter @agentos/desktop tauri:dev
+# or
+cargo tauri dev --manifest-path apps/agentos-tauri/src-tauri/Cargo.toml
+```
+
+Optional Rust gateway (alongside Bun production host):
+
+```bash
+DATABASE_URL=postgres://... cargo run -p agentos-box-host
+```
+
+Unsigned auto-update stays off until a signing key and updater endpoints are configured (`updater_enabled() == false`).

@@ -3,6 +3,7 @@
 
 mod budget;
 mod geometry;
+mod native_uia;
 mod normalize;
 mod recovery;
 mod uia;
@@ -16,6 +17,7 @@ pub use geometry::{
     looks_like_submit_name, next_jpeg_quality, normalize_navigate_url, Point, ScreenGeometry,
     SCREENSHOT_BYTE_BUDGET,
 };
+pub use native_uia::capture_host_uia;
 pub use normalize::{
     fuzzy_label_match, normalize_checkbox, normalize_date, normalize_number, normalize_time,
 };

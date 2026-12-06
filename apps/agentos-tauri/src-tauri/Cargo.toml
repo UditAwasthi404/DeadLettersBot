@@ -6,7 +6,7 @@ resolver = "2"
 
 [package]
 name = "agentos-tauri"
-description = "AgentOS desktop shell (Tauri v2) — replaces Electron incrementally"
+description = "AgentOS desktop shell (Tauri v2) — replaces Electron"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
@@ -27,7 +27,13 @@ agentos-agent-core = { path = "../../../crates/agentos-agent-core" }
 agentos-config = { path = "../../../crates/agentos-config" }
 agentos-shared = { path = "../../../crates/agentos-shared" }
 agentos-sidecar = { path = "../../../crates/agentos-sidecar" }
-agentos-tools = { path = "../../../crates/agentos-tools" }
+agentos-tools = { path = "../../../crates/agentos-tools", features = ["native_uia"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }

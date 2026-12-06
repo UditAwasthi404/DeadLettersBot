@@ -1,15 +1,23 @@
-//! Scaffold for `@agentos/box-host`. The production gateway still runs on Bun/TypeScript.
-//! Pure shared gates live here until axum/WebSocket serving migrates.
+//! Rust gateway host. axum routes live behind the `server` feature (default).
 
 mod budget;
+#[cfg(feature = "server")]
+mod memory;
+#[cfg(feature = "server")]
+mod server;
 
 use agentos_shared::{peer_hop_budget_exceeded_default, PEER_MESSAGE_HOP_BUDGET};
 
 pub use budget::{budget_caps, clamp_step_budget, stop_reason, StopReason, DEFAULT_STEP_BUDGET};
 
-/// Returns whether the Rust gateway binary is wired (not yet — use `packages/box-host`).
+#[cfg(feature = "server")]
+pub use memory::{MapMemory, MemoryStore, PostgresMemory, SqliteMemory};
+#[cfg(feature = "server")]
+pub use server::{router, serve, AppState, InferenceRequest};
+
+/// Returns whether the Rust gateway binary is wired.
 pub fn rust_gateway_available() -> bool {
-    false
+    cfg!(feature = "server")
 }
 
 pub fn peer_message_allowed(hop_count: u32) -> bool {
@@ -29,6 +37,6 @@ mod tests {
         assert!(peer_message_allowed(5));
         assert!(!peer_message_allowed(6));
         assert_eq!(peer_hop_limit(), 5);
-        assert!(!rust_gateway_available());
+        assert!(rust_gateway_available());
     }
 }

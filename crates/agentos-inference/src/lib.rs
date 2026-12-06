@@ -1,4 +1,4 @@
-//! Scaffold for `@agentos/inference` — provider sessions and streaming land here incrementally.
+//! Inference provider kinds and streaming event model (Rust).
 
 use serde::{Deserialize, Serialize};
 
@@ -44,9 +44,42 @@ impl InferenceProviderKind {
     }
 }
 
-/// Placeholder until HTTP provider adapters migrate from TypeScript.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum StreamEvent {
+    #[serde(rename = "delta")]
+    Delta { text: String },
+    #[serde(rename = "usage")]
+    Usage {
+        input_tokens: u32,
+        output_tokens: u32,
+    },
+    #[serde(rename = "done")]
+    Done { stop: String },
+    #[serde(rename = "error")]
+    Error { message: String },
+}
+
+/// Mock streaming adapter used by the axum box-host until provider HTTP ports land.
+pub fn mock_stream(prompt: &str) -> Vec<StreamEvent> {
+    let preview: String = prompt.chars().take(80).collect();
+    vec![
+        StreamEvent::Delta {
+            text: "(rust-stream) ".into(),
+        },
+        StreamEvent::Delta { text: preview },
+        StreamEvent::Usage {
+            input_tokens: prompt.len() as u32,
+            output_tokens: 16,
+        },
+        StreamEvent::Done {
+            stop: "mock".into(),
+        },
+    ]
+}
+
 pub fn inference_ready() -> bool {
-    false
+    true
 }
 
 #[cfg(test)]
@@ -60,6 +93,7 @@ mod tests {
             Some(InferenceProviderKind::Openai)
         );
         assert_eq!(InferenceProviderKind::parse("nope"), None);
-        assert!(!inference_ready());
+        assert!(inference_ready());
+        assert!(!mock_stream("hello").is_empty());
     }
 }

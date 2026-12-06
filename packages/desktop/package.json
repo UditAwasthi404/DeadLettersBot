@@ -3,32 +3,32 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "electron": "tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs && electron .",
-    "build": "vite build && tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs",
-    "typecheck": "tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "tauri": "cargo tauri --manifest-path ../../apps/agentos-tauri/src-tauri/Cargo.toml",
+    "tauri:dev": "cargo tauri dev --manifest-path ../../apps/agentos-tauri/src-tauri/Cargo.toml",
+    "tauri:build": "cargo tauri build --manifest-path ../../apps/agentos-tauri/src-tauri/Cargo.toml",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.renderer.json --noEmit",
     "test": "bun test src/local-daemon.test.ts src/rfb.test.ts && pnpm test:ui",
     "test:ui": "vitest run",
     "lint": "stylelint \"src/**/*.css\" && biome check src/command-palette.tsx src/titlebar.tsx src/design/tokens.ts src/i18n/index.ts vitest.config.ts src/test-setup.ts",
-    "start": "node ./ensure-cjs-package.mjs && electron .",
-    "pack:dir": "pnpm build && electron-builder --dir",
-    "dist": "pnpm build && electron-builder"
+    "start": "pnpm tauri:dev",
+    "pack:dir": "pnpm build && cargo tauri build --manifest-path ../../apps/agentos-tauri/src-tauri/Cargo.toml --bundles none",
+    "dist": "pnpm build && node ../../apps/agentos-tauri/scripts/sign-and-bundle.mjs"
   },
   "dependencies": {
     "@clerk/react": "6.18.4",
     "@fontsource-variable/figtree": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@radix-ui/themes": "3.3.0",
-    "electron-updater": "6.8.11",
+    "@tauri-apps/api": "2.9.1",
     "lucide-react": "1.79.0",
     "react": "19.0.3",
     "react-dom": "19.0.3",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "simple-icons": "15.22.0",
-    "ws": "8.21.0"
+    "simple-icons": "15.22.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^8.0.0",
@@ -37,12 +37,7 @@
     "@types/node": "22.10.2",
     "@types/react": "19.0.3",
     "@types/react-dom": "19.0.2",
-    "@types/ws": "8.5.13",
     "@vitejs/plugin-react": "4.7.0",
-    "dmg-builder": "26.18.0",
-    "electron": "42.11.16",
-    "electron-builder": "26.18.0",
-    "electron-builder-squirrel-windows": "26.18.0",
     "jsdom": "^26",
     "playwright": "1.55.1",
     "postcss": "^8",
@@ -50,30 +45,5 @@
     "typescript": "5.7.2",
     "vite": "6.4.6",
     "vitest": "^3"
-  },
-  "build": {
-    "appId": "dev.agentos.desktop",
-    "productName": "Kitty",
-    "directories": {
-      "buildResources": "build",
-      "output": "release"
-    },
-    "files": ["dist/**", "dist-electron/**", "package.json"],
-    "mac": {
-      "target": ["dmg"]
-    },
-    "win": {
-      "icon": "build/icon.ico",
-      "target": ["nsis"]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
-    "publish": {
-      "provider": "github",
-      "owner": "UditAwasthi404",
-      "repo": "DeadLettersBot"
-    }
   }
 }

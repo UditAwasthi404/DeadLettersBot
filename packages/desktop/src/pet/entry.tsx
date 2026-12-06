@@ -237,10 +237,20 @@ function PetApp() {
 }
 
 const root = document.getElementById("root");
-if (root) {
+async function mountPet(): Promise<void> {
+  if (!root) return;
+  if (typeof window.agentOS?.pet?.getSettings !== "function") {
+    try {
+      const { installTauriAgentOS } = await import("../tauri-agentos");
+      await installTauriAgentOS();
+    } catch {
+      // Pet requires the Tauri host bridge.
+    }
+  }
   createRoot(root).render(
     <StrictMode>
       <PetApp />
     </StrictMode>,
   );
 }
+void mountPet();

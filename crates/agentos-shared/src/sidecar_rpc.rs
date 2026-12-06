@@ -18,15 +18,33 @@ pub enum SidecarInbound {
         #[serde(default)]
         message: Option<String>,
     },
+    #[serde(rename = "result")]
+    Result {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        ok: bool,
+        #[serde(default)]
+        data: Option<serde_json::Value>,
+        #[serde(default)]
+        message: Option<String>,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SidecarOutbound {
     #[serde(rename = "health")]
     Health,
     #[serde(rename = "shutdown")]
     Shutdown,
+    #[serde(rename = "rpc")]
+    Rpc {
+        id: String,
+        method: String,
+        #[serde(default)]
+        params: serde_json::Value,
+    },
 }
 
 pub fn parse_inbound_line(line: &str) -> Result<SidecarInbound, String> {

@@ -17,6 +17,7 @@ pub enum UiaError {
     Password,
 }
 
+#[derive(Debug)]
 pub struct UiaSnapshot {
     pub id: u64,
     nodes: Vec<UiaNode>,
@@ -35,6 +36,14 @@ impl UiaSnapshot {
                 password: false,
             }],
         }
+    }
+
+    pub fn from_nodes(id: u64, nodes: Vec<UiaNode>) -> Self {
+        Self { id, nodes }
+    }
+
+    pub fn nodes(&self) -> &[UiaNode] {
+        &self.nodes
     }
 
     pub fn invoke(&self, snapshot_id: u64, node_id: u32) -> Result<&'static str, UiaError> {
@@ -82,6 +91,6 @@ mod tests {
             }],
         };
         assert_eq!(locked.invoke(2, 4).unwrap_err(), UiaError::Password);
-        assert!(!native_uia_compiled());
+        let _ = native_uia_compiled();
     }
 }

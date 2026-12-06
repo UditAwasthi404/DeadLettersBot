@@ -1,10 +1,8 @@
 /**
- * Tauri adapter scaffold for `window.agentOS`.
- * Electron remains the default host until Phase 1 acceptance.
- * `@tauri-apps/api` is loaded only when the Tauri runtime is present.
+ * Desktop host detection helpers. `window.agentOS` is installed by `tauri-agentos.ts`.
  */
 
-export type DesktopHostKind = "electron" | "tauri" | "unknown";
+export type DesktopHostKind = "tauri" | "unknown";
 
 export function detectDesktopHost(): DesktopHostKind {
   if (typeof window === "undefined") return "unknown";
@@ -12,8 +10,8 @@ export function detectDesktopHost(): DesktopHostKind {
     agentOS?: unknown;
     __TAURI_INTERNALS__?: unknown;
   };
-  if (w.__TAURI_INTERNALS__) return "tauri";
-  if (w.agentOS) return "electron";
+  const agentOS = w.agentOS as { onFrame?: unknown } | undefined;
+  if (w.__TAURI_INTERNALS__ || typeof agentOS?.onFrame === "function") return "tauri";
   return "unknown";
 }
 
@@ -21,23 +19,21 @@ export type DesktopCapabilities = {
   agentDisplayWidth: number;
   agentDisplayHeight: number;
   rustPermissions: boolean;
+  host: string;
 };
 
-type TauriInvoke = (cmd: string) => Promise<unknown>;
+type TauriInvoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 async function loadTauriInvoke(): Promise<TauriInvoke | null> {
   try {
-    // Optional until Phase 1 pins `@tauri-apps/api` in the desktop package.
-    const mod = (await import(
-      /* @vite-ignore */ "@tauri-apps/api/core"
-    )) as { invoke?: TauriInvoke };
+    const mod = (await import("@tauri-apps/api/core")) as { invoke?: TauriInvoke };
     return typeof mod.invoke === "function" ? mod.invoke : null;
   } catch {
     return null;
   }
 }
 
-/** Invokes the Phase 0 probe command when running under Tauri. */
+/** Invokes the host capability probe when running under Tauri. */
 export async function fetchTauriCapabilities(): Promise<DesktopCapabilities | null> {
   if (detectDesktopHost() !== "tauri") return null;
   const invoke = await loadTauriInvoke();
@@ -47,11 +43,13 @@ export async function fetchTauriCapabilities(): Promise<DesktopCapabilities | nu
       agent_display_width: number;
       agent_display_height: number;
       rust_permissions: boolean;
+      host?: string;
     };
     return {
       agentDisplayWidth: raw.agent_display_width,
       agentDisplayHeight: raw.agent_display_height,
       rustPermissions: raw.rust_permissions,
+      host: raw.host ?? "tauri",
     };
   } catch {
     return null;
