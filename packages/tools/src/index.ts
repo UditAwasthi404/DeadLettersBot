@@ -18,6 +18,11 @@ export {
 } from "./interaction-harness.ts";
 
 export { X11_POINTER_SCRIPT } from "./x11-pointer.ts";
+export { behaviorTrace } from "./golden-trace.ts";
+export type { BehaviorTrace, TraceEvidence, TraceToolCall, TraceTurn } from "./golden-trace.ts";
+export { diffTrace } from "./golden-trace-diff.ts";
+export { scanGoldenJson, scanGoldenStrings, survivingSourceText } from "./golden-leak-scan.ts";
+export type { LeakFinding } from "./golden-leak-scan.ts";
 export {
   appendFile,
   deleteFile,

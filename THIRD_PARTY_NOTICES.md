@@ -1,6 +1,6 @@
 # Third-party notices
 
-No source files from other projects are copied into this repository.
+OpenMausBot material is adapted in the files listed below. The adaptations retain the Apache-2.0 license notice and source paths.
 
 The browser harness in `packages/tools` reimplements ideas after reading the projects below. Each note names the license of the checkout that was read. Permissive licenses (MIT, Apache-2.0, BSD) would have allowed a vendored copy with this notice kept beside it. Nothing was copied, including from those repositories. AGPL, Elastic License 2.0, OpenRAIL, and CC-BY material was not copied.
 
@@ -30,6 +30,7 @@ The browser harness in `packages/tools` reimplements ideas after reading the pro
 | [agent-desktop](https://github.com/vercel-labs/agent-desktop) | `0cb38a8` | Apache-2.0 | No code taken. |
 | [OpenManus](https://github.com/FoundationAgents/OpenManus) | `3309bf4` | MIT | No code taken. |
 | [OpenMuse](https://github.com/CelestoAI/open-muse) | `06b4ecc` | Apache-2.0 | No code taken. |
+| [OpenMausBot](https://github.com/milind-soni/OpenMausBot) | source ZIP from `main` (Apache-2.0) | Apache-2.0 | Adapted `evals/golden/trace/behavior-trace.ts` into `packages/tools/src/golden-trace.ts`; adapted `evals/golden/trace/diff-trace.ts` into `packages/tools/src/golden-trace-diff.ts`; adapted `evals/golden/redact/leak-scan.ts` into `packages/tools/src/golden-leak-scan.ts`. |
 
 Checkouts were shallow clones used for reading. They are not submodules and they are not distributed with Kitty.
 
