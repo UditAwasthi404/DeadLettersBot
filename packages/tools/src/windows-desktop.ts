@@ -13,6 +13,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { type DesktopProbe, desktopAccessibilityPlan } from "./a11y-desktop.ts";
 import { needsIrreversibleConfirm } from "./agent-harness.ts";
+import {
+  preferredPattern,
+  patternInvokeScript,
+  desktopMarkBoxes,
+  placeDesktopMarks,
+} from "./uia-patterns.ts";
 
 const exec = promisify(execFile);
 
@@ -233,14 +239,33 @@ export async function readWindowsDesktop(
         screenshotPath: shot,
       };
     }
+    // H4: desktop SoM marks unified with browser-style refs (@dN).
+    const marks = desktopMarkBoxes(nodes);
+    const placed = placeDesktopMarks(nodes);
     if (query) {
-      await run(INVOKE_SCRIPT, { ...env, KITTY_UIA_NAME: query });
+      // H1: prefer pattern invoke over coordinate click.
+      const match = nodes.find((n) => n.name === query) ?? nodes.find((n) => n.name.includes(query));
+      const pattern = preferredPattern(match?.controlType ?? "Button");
+      const script = patternInvokeScript({ name: query, pattern });
+      try {
+        await run(script, { ...env, KITTY_UIA_NAME: query });
+      } catch {
+        await run(INVOKE_SCRIPT, { ...env, KITTY_UIA_NAME: query });
+      }
       return {
         ok: true,
         action: "desktop",
         probe: liveProbe,
         invoked: query,
+        uiaPattern: pattern,
         nodes,
+        marks: marks.length,
+        desktopMarks: placed.slice(0, 40).map((m) => ({
+          ref: m.ref,
+          x: m.badgeX,
+          y: m.badgeY,
+          color: m.color,
+        })),
         modality: "text",
         reason: observation.reason,
       };
@@ -250,6 +275,13 @@ export async function readWindowsDesktop(
       action: "desktop",
       probe: liveProbe,
       nodes,
+      marks: marks.length,
+      desktopMarks: placed.slice(0, 40).map((m) => ({
+        ref: m.ref,
+        x: m.badgeX,
+        y: m.badgeY,
+        color: m.color,
+      })),
       modality: "text",
       reason: observation.reason,
     };

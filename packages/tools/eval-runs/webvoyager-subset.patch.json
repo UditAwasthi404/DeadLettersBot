@@ -1,0 +1,82 @@
+[
+  {
+    "id": "wv01",
+    "site": "Wikipedia",
+    "startUrl": "https://en.wikipedia.org/wiki/Main_Page",
+    "instruction": "Open the article about the Python programming language and report the first sentence.",
+    "success": "The answer quotes the lead sentence of the Python article.",
+    "patchAnswer": "Python is a high-level"
+  },
+  {
+    "id": "wv02",
+    "site": "Wikipedia",
+    "startUrl": "https://en.wikipedia.org/wiki/Main_Page",
+    "instruction": "Search for Ada Lovelace and report her year of birth from the infobox.",
+    "success": "The answer includes 1815.",
+    "patchAnswer": "1815"
+  },
+  {
+    "id": "wv03",
+    "site": "arXiv",
+    "startUrl": "https://arxiv.org/list/cs.AI/recent",
+    "instruction": "Read the title of the first paper in the recent cs.AI list.",
+    "success": "The answer matches a title visible on the recent list.",
+    "patchAnswer": "paper"
+  },
+  {
+    "id": "wv04",
+    "site": "arXiv",
+    "startUrl": "https://arxiv.org/",
+    "instruction": "Search for WebVoyager and report one paper title that appears.",
+    "success": "The answer names a paper whose title contains WebVoyager.",
+    "patchAnswer": "WebVoyager"
+  },
+  {
+    "id": "wv05",
+    "site": "GitHub",
+    "startUrl": "https://github.com/microsoft/playwright",
+    "instruction": "Report the repository description shown under the name.",
+    "success": "The answer matches the description under microsoft/playwright.",
+    "patchAnswer": "Playwright"
+  },
+  {
+    "id": "wv06",
+    "site": "GitHub",
+    "startUrl": "https://github.com/browser-use/browser-use",
+    "instruction": "Report the license named in the About sidebar.",
+    "success": "The answer says MIT.",
+    "patchAnswer": "MIT"
+  },
+  {
+    "id": "wv07",
+    "site": "BBC",
+    "startUrl": "https://www.bbc.com/news/technology",
+    "instruction": "Report the headline of the first technology story.",
+    "success": "The answer matches a headline visible in the technology section.",
+    "patchAnswer": "headline"
+  },
+  {
+    "id": "wv08",
+    "site": "BBC",
+    "startUrl": "https://www.bbc.com/news",
+    "instruction": "Open one technology story and report its headline after the click.",
+    "success": "The final page is a story and the answer is that story's headline.",
+    "patchAnswer": "headline"
+  },
+  {
+    "id": "wv09",
+    "site": "MDN",
+    "startUrl": "https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input",
+    "instruction": "Find the documented type values and say whether date is listed.",
+    "success": "The answer says date is a listed input type.",
+    "patchAnswer": "date"
+  },
+  {
+    "id": "wv10",
+    "site": "MDN",
+    "startUrl": "https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver",
+    "instruction": "Report the first sentence of the MutationObserver page.",
+    "success": "The answer matches the lead sentence.",
+    "patchAnswer": "MutationObserver"
+  }
+]

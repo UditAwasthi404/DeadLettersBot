@@ -1,0 +1,42 @@
+{
+  "runId": "wv-subset-wv04",
+  "startedAt": "2026-12-08T08:48:41.477Z",
+  "task": "Search for WebVoyager and report one paper title that appears.",
+  "site": "arXiv",
+  "steps": [
+    {
+      "action": "dry_judge",
+      "ok": false,
+      "verified": false,
+      "grounding": "a11y",
+      "validator": "NOT_DONE",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "costUsd": 0,
+      "ms": 1,
+      "index": 0
+    }
+  ],
+  "totals": {
+    "steps": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "costUsd": 0,
+    "ms": 1,
+    "handoffs": 0,
+    "cacheHits": 0,
+    "validatorDone": 0,
+    "validatorNotDone": 1,
+    "validatorBlocked": 0
+  },
+  "failureClass": "none",
+  "flags": {
+    "A1_changeObs": true,
+    "B2_validator": true,
+    "D1_awm": true,
+    "E1_cache": true
+  },
+  "notes": [],
+  "endedAt": "2026-12-08T08:48:41.477Z",
+  "pass": false
+}

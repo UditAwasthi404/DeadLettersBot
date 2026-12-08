@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import { placeMarksNonOverlapping } from "./mark-placement.ts";
 
 const DISMISS =
   /^(accept all|accept cookies|accept|agree|allow all|got it|no thanks|reject all|only essential|not now|close|dismiss)$/i;
@@ -281,6 +282,8 @@ export interface MarkBox {
   y: number;
   width: number;
   height: number;
+  /** Optional ARIA role for A4 color coding. */
+  role?: string;
 }
 
 /** Normalize element refs to ChatGPT-style @eN badge text. */
@@ -302,6 +305,7 @@ export function markBoxesFromElements(
     height: number;
     disabled?: boolean;
     offscreen?: boolean;
+    role?: string;
   }>,
 ): MarkBox[] {
   const out: MarkBox[] = [];
@@ -315,6 +319,7 @@ export function markBoxesFromElements(
       y: element.y,
       width: element.width,
       height: element.height,
+      ...(element.role ? { role: element.role } : {}),
     });
   }
   return out;
@@ -332,15 +337,30 @@ export async function clearMarkOverlay(page: Page): Promise<void> {
 
 /**
  * Paint high-contrast @eN dots on interactive boxes (ChatGPT-style set-of-marks).
+ * A4: non-overlapping badge placement + role color coding.
  * Badges are pointer-events:none so they never steal clicks.
  */
 export async function paintMarks(page: Page, boxes: readonly MarkBox[]): Promise<number> {
-  const marks = boxes.slice(0, 40).map((box) => ({
-    ref: badgeRef(box.ref),
-    x: box.x,
-    y: box.y,
+  const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+  const placed = placeMarksNonOverlapping(
+    boxes.slice(0, 40).map((box) => ({
+      ref: badgeRef(box.ref),
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      role: box.role,
+    })),
+    viewport,
+    40,
+  );
+  const marks = placed.map((box) => ({
+    ref: box.ref,
+    x: box.badgeX,
+    y: box.badgeY,
     width: box.width,
     height: box.height,
+    color: box.color,
   }));
   return page.evaluate((items) => {
     document.getElementById("__kitty_marks")?.remove();
@@ -350,13 +370,9 @@ export async function paintMarks(page: Page, boxes: readonly MarkBox[]): Promise
     layer.setAttribute("aria-hidden", "true");
     layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483646;";
     for (const item of items) {
-      if (item.width < 2 || item.height < 2) continue;
-      // Clamping an offscreen box to the edge would badge whatever control sits there.
-      if (item.y + item.height < 0 || item.y > innerHeight) continue;
-      if (item.x + item.width < 0 || item.x > innerWidth) continue;
       const badge = document.createElement("div");
       badge.textContent = item.ref;
-      // High-contrast numbered dots readable on screenshots (ChatGPT-dots style).
+      // High-contrast numbered dots; color encodes role (A4).
       badge.style.cssText = [
         `position:absolute`,
         `left:${Math.max(0, item.x)}px`,
@@ -365,7 +381,7 @@ export async function paintMarks(page: Page, boxes: readonly MarkBox[]): Promise
         `height:22px`,
         `padding:0 5px`,
         `border-radius:999px`,
-        `background:#ff3b30`,
+        `background:${item.color || "#ff3b30"}`,
         `color:#fff`,
         `font:800 11px/22px ui-sans-serif,system-ui,sans-serif`,
         `text-align:center`,

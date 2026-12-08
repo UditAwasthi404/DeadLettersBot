@@ -1,0 +1,182 @@
+[
+  {
+    "id": "win01",
+    "app": "Notepad",
+    "instruction": "Open Notepad and complete mini-task 01: verify a named control via UIA pattern invoke.",
+    "success": "Notepad control invoked and verified"
+  },
+  {
+    "id": "win02",
+    "app": "Explorer",
+    "instruction": "Open Explorer and complete mini-task 02: verify a named control via UIA pattern invoke.",
+    "success": "Explorer control invoked and verified"
+  },
+  {
+    "id": "win03",
+    "app": "Settings",
+    "instruction": "Open Settings and complete mini-task 03: verify a named control via UIA pattern invoke.",
+    "success": "Settings control invoked and verified"
+  },
+  {
+    "id": "win04",
+    "app": "Calculator",
+    "instruction": "Open Calculator and complete mini-task 04: verify a named control via UIA pattern invoke.",
+    "success": "Calculator control invoked and verified"
+  },
+  {
+    "id": "win05",
+    "app": "Paint",
+    "instruction": "Open Paint and complete mini-task 05: verify a named control via UIA pattern invoke.",
+    "success": "Paint control invoked and verified"
+  },
+  {
+    "id": "win06",
+    "app": "Notepad",
+    "instruction": "Open Notepad and complete mini-task 06: verify a named control via UIA pattern invoke.",
+    "success": "Notepad control invoked and verified"
+  },
+  {
+    "id": "win07",
+    "app": "Explorer",
+    "instruction": "Open Explorer and complete mini-task 07: verify a named control via UIA pattern invoke.",
+    "success": "Explorer control invoked and verified"
+  },
+  {
+    "id": "win08",
+    "app": "Settings",
+    "instruction": "Open Settings and complete mini-task 08: verify a named control via UIA pattern invoke.",
+    "success": "Settings control invoked and verified"
+  },
+  {
+    "id": "win09",
+    "app": "Calculator",
+    "instruction": "Open Calculator and complete mini-task 09: verify a named control via UIA pattern invoke.",
+    "success": "Calculator control invoked and verified"
+  },
+  {
+    "id": "win10",
+    "app": "Paint",
+    "instruction": "Open Paint and complete mini-task 10: verify a named control via UIA pattern invoke.",
+    "success": "Paint control invoked and verified"
+  },
+  {
+    "id": "win11",
+    "app": "Notepad",
+    "instruction": "Open Notepad and complete mini-task 11: verify a named control via UIA pattern invoke.",
+    "success": "Notepad control invoked and verified"
+  },
+  {
+    "id": "win12",
+    "app": "Explorer",
+    "instruction": "Open Explorer and complete mini-task 12: verify a named control via UIA pattern invoke.",
+    "success": "Explorer control invoked and verified"
+  },
+  {
+    "id": "win13",
+    "app": "Settings",
+    "instruction": "Open Settings and complete mini-task 13: verify a named control via UIA pattern invoke.",
+    "success": "Settings control invoked and verified"
+  },
+  {
+    "id": "win14",
+    "app": "Calculator",
+    "instruction": "Open Calculator and complete mini-task 14: verify a named control via UIA pattern invoke.",
+    "success": "Calculator control invoked and verified"
+  },
+  {
+    "id": "win15",
+    "app": "Paint",
+    "instruction": "Open Paint and complete mini-task 15: verify a named control via UIA pattern invoke.",
+    "success": "Paint control invoked and verified"
+  },
+  {
+    "id": "win16",
+    "app": "Notepad",
+    "instruction": "Open Notepad and complete mini-task 16: verify a named control via UIA pattern invoke.",
+    "success": "Notepad control invoked and verified"
+  },
+  {
+    "id": "win17",
+    "app": "Explorer",
+    "instruction": "Open Explorer and complete mini-task 17: verify a named control via UIA pattern invoke.",
+    "success": "Explorer control invoked and verified"
+  },
+  {
+    "id": "win18",
+    "app": "Settings",
+    "instruction": "Open Settings and complete mini-task 18: verify a named control via UIA pattern invoke.",
+    "success": "Settings control invoked and verified"
+  },
+  {
+    "id": "win19",
+    "app": "Calculator",
+    "instruction": "Open Calculator and complete mini-task 19: verify a named control via UIA pattern invoke.",
+    "success": "Calculator control invoked and verified"
+  },
+  {
+    "id": "win20",
+    "app": "Paint",
+    "instruction": "Open Paint and complete mini-task 20: verify a named control via UIA pattern invoke.",
+    "success": "Paint control invoked and verified"
+  },
+  {
+    "id": "win21",
+    "app": "Notepad",
+    "instruction": "Open Notepad and complete mini-task 21: verify a named control via UIA pattern invoke.",
+    "success": "Notepad control invoked and verified"
+  },
+  {
+    "id": "win22",
+    "app": "Explorer",
+    "instruction": "Open Explorer and complete mini-task 22: verify a named control via UIA pattern invoke.",
+    "success": "Explorer control invoked and verified"
+  },
+  {
+    "id": "win23",
+    "app": "Settings",
+    "instruction": "Open Settings and complete mini-task 23: verify a named control via UIA pattern invoke.",
+    "success": "Settings control invoked and verified"
+  },
+  {
+    "id": "win24",
+    "app": "Calculator",
+    "instruction": "Open Calculator and complete mini-task 24: verify a named control via UIA pattern invoke.",
+    "success": "Calculator control invoked and verified"
+  },
+  {
+    "id": "win25",
+    "app": "Paint",
+    "instruction": "Open Paint and complete mini-task 25: verify a named control via UIA pattern invoke.",
+    "success": "Paint control invoked and verified"
+  },
+  {
+    "id": "win26",
+    "app": "Notepad",
+    "instruction": "Open Notepad and complete mini-task 26: verify a named control via UIA pattern invoke.",
+    "success": "Notepad control invoked and verified"
+  },
+  {
+    "id": "win27",
+    "app": "Explorer",
+    "instruction": "Open Explorer and complete mini-task 27: verify a named control via UIA pattern invoke.",
+    "success": "Explorer control invoked and verified"
+  },
+  {
+    "id": "win28",
+    "app": "Settings",
+    "instruction": "Open Settings and complete mini-task 28: verify a named control via UIA pattern invoke.",
+    "success": "Settings control invoked and verified"
+  },
+  {
+    "id": "win29",
+    "app": "Calculator",
+    "instruction": "Open Calculator and complete mini-task 29: verify a named control via UIA pattern invoke.",
+    "success": "Calculator control invoked and verified"
+  },
+  {
+    "id": "win30",
+    "app": "Paint",
+    "instruction": "Open Paint and complete mini-task 30: verify a named control via UIA pattern invoke.",
+    "success": "Paint control invoked and verified"
+  }
+]

@@ -101,6 +101,15 @@ const computerArgShape = {
   mapping: z.record(z.string().max(200), z.string().max(8000)).optional(),
   /** Allow clicking submit even when form_model mismatches last fill intent. */
   allowSubmitMismatch: z.boolean().optional(),
+  /**
+   * A2 observation mode for snapshot/look results:
+   * text_only | inputs_only | full_marks | screenshot_only | scoped.
+   */
+  observationMode: z
+    .enum(["text_only", "inputs_only", "full_marks", "screenshot_only", "scoped"])
+    .optional(),
+  /** CSS selector when observationMode is scoped. */
+  scope: z.string().max(200).optional(),
 };
 
 /** One micro-step inside a batch. Nested batches are not a step action. */
@@ -916,13 +925,19 @@ export function batchSignature(steps: readonly (ComputerStep | ComputerRequest)[
 /**
  * The second identical action that leaves the page unchanged is stuck. An action
  * that changed the page starts a new count even when it repeats.
+ * C5: when repeats reach 3, `forceReplan` is set; at 5, `forceHandoff`.
  */
 export function noteStuck(
   state: StuckState,
   signature: string,
   fingerprint: string,
   changed = false,
-): { state: StuckState; stuck: boolean } {
+): {
+  state: StuckState;
+  stuck: boolean;
+  forceReplan: boolean;
+  forceHandoff: boolean;
+} {
   if (
     !changed &&
     state.signature === signature &&
@@ -930,9 +945,19 @@ export function noteStuck(
     signature !== ""
   ) {
     const repeats = state.repeats + 1;
-    return { state: { signature, fingerprint, repeats }, stuck: repeats >= 1 };
+    return {
+      state: { signature, fingerprint, repeats },
+      stuck: repeats >= 1,
+      forceReplan: repeats >= 3,
+      forceHandoff: repeats >= 5,
+    };
   }
-  return { state: { signature, fingerprint, repeats: 0 }, stuck: false };
+  return {
+    state: { signature, fingerprint, repeats: 0 },
+    stuck: false,
+    forceReplan: false,
+    forceHandoff: false,
+  };
 }
 
 /** Keep the repeat count but compare the next attempt against the page the recovery left. */

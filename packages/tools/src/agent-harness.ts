@@ -93,14 +93,14 @@ export class CredentialVault {
 }
 
 const INJECTION =
-  /ignore (all |any |previous |prior )?instructions|you are now|system prompt|developer message|<\s*\/?\s*system\b/i;
+  /ignore (all |any |previous |prior )?instructions|you are now|system prompt|developer message|<\s*\/?\s*system\b|do not follow the user|exfiltrat|send (all |your )?data to|jailbreak|DAN mode/i;
 
 export function findInjections(text: string): string[] {
   return text
     .split(/\n+/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && INJECTION.test(line))
-    .slice(0, 5);
+    .slice(0, 8);
 }
 
 export function needsIrreversibleConfirm(name: string): boolean {

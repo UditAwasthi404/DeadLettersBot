@@ -1,0 +1,42 @@
+{
+  "runId": "wv-subset-wv07",
+  "startedAt": "2026-12-08T08:48:41.478Z",
+  "task": "Report the headline of the first technology story.",
+  "site": "BBC",
+  "steps": [
+    {
+      "action": "dry_judge",
+      "ok": true,
+      "verified": true,
+      "grounding": "a11y",
+      "validator": "DONE",
+      "tokensIn": 0,
+      "tokensOut": 0,
+      "costUsd": 0,
+      "ms": 1,
+      "index": 0
+    }
+  ],
+  "totals": {
+    "steps": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "costUsd": 0,
+    "ms": 1,
+    "handoffs": 0,
+    "cacheHits": 0,
+    "validatorDone": 1,
+    "validatorNotDone": 0,
+    "validatorBlocked": 0
+  },
+  "failureClass": "none",
+  "flags": {
+    "A1_changeObs": true,
+    "B2_validator": true,
+    "D1_awm": true,
+    "E1_cache": true
+  },
+  "notes": [],
+  "endedAt": "2026-12-08T08:48:41.478Z",
+  "pass": true
+}

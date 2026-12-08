@@ -6,6 +6,7 @@ export {
   compactOlderComputerResults,
   detachImage,
   presentToolResult,
+  noteStuck,
 } from "./computer-use.ts";
 export {
   attachRefsToModel,
@@ -34,3 +35,126 @@ export { shellEscape } from "./shell-escape.ts";
 export { runShell } from "./shell-tool.ts";
 export { fetchURL, searchWeb } from "./web-tools.ts";
 export { callMcpTool, discoverMcpTools, validateMcpEndpoint } from "./mcp.ts";
+
+/** Phase 0–1 feature research exports */
+export {
+  createRunTelemetry,
+  recordStep,
+  recordHandoff,
+  finishRun,
+  writeRunTelemetry,
+  writeBaselineTable,
+  DEFAULT_FEATURE_FLAGS,
+} from "./run-telemetry.ts";
+export type { RunTelemetry, FeatureFlags, FailureClass } from "./run-telemetry.ts";
+export { placeMarksNonOverlapping, colorForRole, badgesNonOverlapping } from "./mark-placement.ts";
+export { noteLoop, emptyLoop, loopForceHint } from "./loop-detect.ts";
+export {
+  WEBVOYAGER_SUBSET_TASKS,
+  runSubsetBaselineDry,
+  writeSubsetPatch,
+  webVoyagerSubset,
+} from "./webvoyager-subset.ts";
+export {
+  formatChangeObservation,
+  applyObservationMode,
+  parseObservationMode,
+  summarizeMutations,
+} from "./change-observation.ts";
+export type { ObservationMode } from "./change-observation.ts";
+export { validateSubgoal, validatorPrompt } from "./validator.ts";
+export type { ValidatorVerdict, ValidatorResult } from "./validator.ts";
+export {
+  createManager,
+  assignNext,
+  applyValidator,
+  workerFocus,
+  checklistFrames,
+  managerAfterWorker,
+  rewriteRemaining,
+} from "./manager-worker.ts";
+export type { ManagerState, ChecklistItem } from "./manager-worker.ts";
+export { classifyError, policyFor, ERROR_POLICY } from "./error-taxonomy.ts";
+export type { ErrorClass } from "./error-taxonomy.ts";
+export { scanIdempotency, shouldGuardResubmit } from "./idempotency.ts";
+export {
+  routeModel,
+  routerConfigFromInference,
+  defaultRouterConfig,
+  isCheapKind,
+} from "./model-router.ts";
+export type { RouteKind, RouterConfig } from "./model-router.ts";
+export {
+  ActionCache,
+  pickDeterminismLevel,
+  digestScopedOutline,
+} from "./action-cache.ts";
+export {
+  induceRecipe,
+  provenanceFor,
+  WorkflowMemory,
+  formatRecipesForPrompt,
+} from "./workflow-memory.ts";
+export type { MemoryProvenance, InducedRecipe, SiteCard } from "./workflow-memory.ts";
+export {
+  preferDiffOutline,
+  stablePrefixHash,
+  screenshotCrop,
+  SCREENSHOT_HYGIENE_BUDGET,
+} from "./token-hygiene.ts";
+export {
+  classifyInjections,
+  quarantineRead,
+  PermissionStore,
+  NavAllowList,
+  vaultPlaceholder,
+  needsWatchMode,
+  watchShouldPause,
+  buildHandoffContext,
+  resumeValidatesState,
+  lowConfidenceFork,
+  tierForAction,
+} from "./safety-gates.ts";
+export { INJECTION_CASES, runInjectionSuiteDry, attackSuccessRate } from "./injection-suite.ts";
+export {
+  preferredPattern,
+  patternInvokeScript,
+  desktopMarkBoxes,
+  placeDesktopMarks,
+  pickAppAdapter,
+} from "./uia-patterns.ts";
+export {
+  createTimeline,
+  appendFrame,
+  writeTimeline,
+  writeFfmpegList,
+  scrubHint,
+} from "./run-replay.ts";
+export { mixtureOfGrounding, localOcrPlan, ocrEnabled, visionEnabled } from "./mixture-grounding.ts";
+export {
+  TeachRecorder,
+  lookaheadCritic,
+  runScriptSandbox,
+  bonBudget,
+  pickBestOfN,
+} from "./teach-repeat.ts";
+export {
+  petMoodFor,
+  waitlistCopy,
+  LocalScheduler,
+  byokMode,
+  videoWatermarkMeta,
+  exportRecipe,
+  importRecipe,
+  pipDesktopStub,
+  rustUiaStub,
+  PRICING_COPY,
+} from "./product-surface.ts";
+export {
+  publishWebVoyagerPatch,
+  WINDOWS_MINI_TASKS,
+  writeWindowsMiniManifest,
+  MIND2WEB_SAMPLE,
+  evalReadmeBlock,
+  A5_GAPS,
+} from "./eval-suites.ts";

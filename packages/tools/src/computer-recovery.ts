@@ -2,6 +2,15 @@
 
 import { type TargetElement, elementKey } from "./computer-use.ts";
 import { visualMarkRef } from "./visual-grounding.ts";
+export {
+  classifyError,
+  policyFor,
+  ERROR_POLICY,
+  type ErrorClass,
+  type ErrorPolicy,
+  type RecoveryPolicy,
+} from "./error-taxonomy.ts";
+export { scanIdempotency, shouldGuardResubmit } from "./idempotency.ts";
 
 export const PASTE_THRESHOLD = 120;
 

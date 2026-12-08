@@ -58,6 +58,11 @@ import {
   compactOlderComputerResults,
   detachImage,
   presentToolResult,
+  createManager,
+  assignNext,
+  managerAfterWorker,
+  checklistFrames,
+  type ManagerState,
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import type { VMManager } from "@agentos/vm-manager";
@@ -979,6 +984,9 @@ ${server.cachedTools
     title: string;
     state: "pending" | "running" | "completed" | "failed";
   }> = [];
+  /** B1/B2 Manager + Validator — checklist advances only on Validator DONE. */
+  let managerState: ManagerState | null = null;
+  const validatorEnabled = process.env.AGENTOS_B2_VALIDATOR !== "0";
   let skillFailureNotice: string | null = null;
   let skillFailureNoticePersisted = false;
   const usage: TokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -1751,7 +1759,10 @@ ${server.cachedTools
             .map((line) => line.replace(/^\s*(?:\d+[\).\]]\s*|[-*]\s+)/, "").trim())
             .filter(Boolean)
             .slice(0, 12);
-          if (lines.length) liveChecklist = checklistFromMemory({ remaining: lines });
+          if (lines.length) {
+            managerState = assignNext(createManager(livePlan, lines));
+            liveChecklist = checklistFrames(managerState);
+          }
         }
         const progress =
           tr.result && typeof tr.result === "object" && "progress" in tr.result
@@ -1759,6 +1770,46 @@ ${server.cachedTools
             : undefined;
         if (progress && (progress.done?.length || progress.remaining?.length)) {
           liveChecklist = checklistFromMemory(progress);
+        }
+        // B2: only Validator DONE ticks the current Manager checklist item.
+        if (
+          validatorEnabled &&
+          managerState &&
+          tc.name === "Computer" &&
+          tr.result &&
+          typeof tr.result === "object"
+        ) {
+          const row = tr.result as {
+            outline?: string;
+            url?: string;
+            expect?: string;
+            verified?: boolean;
+            askUser?: boolean;
+            blockedSignature?: string;
+            injection?: string[];
+            diff?: string;
+          };
+          const beforeOutline =
+            typeof row.diff === "string" && row.diff !== "no change" ? "" : (row.outline ?? "");
+          const { state: nextManager, validation } = managerAfterWorker(managerState, {
+            beforeOutline,
+            afterOutline: row.outline ?? "",
+            urlAfter: row.url,
+            expect:
+              typeof tc.args.expect === "string"
+                ? tc.args.expect
+                : row.verified
+                  ? "verified"
+                  : undefined,
+            askUser: row.askUser,
+            blockedSignature: row.blockedSignature,
+            injection: row.injection,
+            modelReply: row.verified === true ? "DONE" : row.verified === false ? "NOT_DONE" : undefined,
+          });
+          managerState = nextManager;
+          liveChecklist = checklistFrames(managerState);
+          (tr.result as Record<string, unknown>).validator = validation.verdict;
+          (tr.result as Record<string, unknown>).validatorReason = validation.reason;
         }
         const shots = toolImages(tr);
         if (BROWSER_TOOLS.has(tc.name)) {
