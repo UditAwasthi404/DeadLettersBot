@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import deskImage from "./assets/agent-desk.jpg";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import { ActivityGroup } from "./components/ActivityGroup.tsx";
+import { LiveActivity } from "./components/LiveActivity.tsx";
 import { ChatMessage } from "./components/ChatMessage.tsx";
 import { DuoSidebar } from "./components/DuoSidebar.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
@@ -179,30 +180,34 @@ function Preview() {
                         onDecide={() => {}}
                         onError={() => {}}
                       />
-                      {running && (
-                        <ActivityGroup
-                          steps={[
-                            {
-                              id: "t1",
-                              role: "tool",
-                              toolName: "Computer",
-                              content: JSON.stringify({
-                                action: "navigate",
-                                url: "https://example.com",
-                              }),
-                              modality: "text",
-                            },
-                          ]}
-                        />
-                      )}
-                      {running && (
-                        <ChatMessage
-                          item={assistant}
-                          index={1}
-                          botName="Main"
-                          onDecide={() => {}}
-                          onError={() => {}}
-                        />
+                      {running ? (
+                        <LiveActivity label="Opening example.com…" stepCount={4} />
+                      ) : (
+                        <>
+                          <ActivityGroup
+                            status="done"
+                            durationMs={42_000}
+                            steps={[
+                              {
+                                id: "t1",
+                                role: "tool",
+                                toolName: "Computer",
+                                content: JSON.stringify({
+                                  action: "navigate",
+                                  url: "https://example.com",
+                                }),
+                                modality: "text",
+                              },
+                            ]}
+                          />
+                          <ChatMessage
+                            item={assistant}
+                            index={1}
+                            botName="Main"
+                            onDecide={() => {}}
+                            onError={() => {}}
+                          />
+                        </>
                       )}
                     </>
                   )}

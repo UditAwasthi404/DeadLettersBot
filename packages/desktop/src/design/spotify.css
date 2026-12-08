@@ -513,7 +513,8 @@ button.primary:active:not(:disabled),
 .sp-main > .messages.sp-scroll > .welcome,
 .sp-main > .messages.sp-scroll > .transcript,
 .sp-main > .messages.sp-scroll > .message,
-.sp-main > .messages.sp-scroll > .activity-row {
+.sp-main > .messages.sp-scroll > .activity-row,
+.sp-main > .messages.sp-scroll > .live-activity {
   width: min(var(--composer-max), 100%);
   max-width: var(--composer-max);
   margin-left: auto;
@@ -577,35 +578,30 @@ button.primary:active:not(:disabled),
   box-shadow: none !important;
 }
 
+.activity-row,
+.live-activity {
+  width: min(var(--composer-max), 100%);
+  max-width: var(--composer-max);
+  margin-left: auto;
+  margin-right: auto;
+}
+
 .activity-row {
-  display: grid;
-  grid-template-columns: 24px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  width: min(760px, 100%);
-  margin: 0 auto 4px;
-  padding: 8px 12px;
+  display: block;
+  padding: 2px 0;
   border: 0 !important;
-  border-radius: 8px;
-  background: transparent;
-  transition: background var(--d-fast) var(--ease-out);
+  border-radius: 0;
+  background: transparent !important;
 }
 
 .activity-row:hover {
-  background: var(--bg-highlight);
+  background: transparent !important;
 }
 
 .activity-summary {
-  display: contents;
-}
-
-.activity-modality {
-  display: inline-flex;
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  background: var(--bg-highlight);
-  color: var(--text-subdued);
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .activity-shot {

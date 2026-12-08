@@ -803,8 +803,7 @@ html[data-platform="darwin"] .brand {
 }
 
 .account-row i,
-.connection-state i,
-.working-dot {
+.connection-state i {
   width: var(--legacy-size-44);
   height: var(--legacy-size-44);
   border-radius: 50%;
@@ -813,16 +812,9 @@ html[data-platform="darwin"] .brand {
 }
 
 .account-row i.online,
-.connection-state i.online,
-.working-dot {
+.connection-state i.online {
   background: var(--ok);
   box-shadow: 0 0 0 var(--legacy-size-2) var(--ok-soft);
-}
-
-.working-dot {
-  display: inline-block;
-  margin-right: var(--legacy-size-44);
-  animation: pulse var(--legacy-size-45) ease-in-out infinite;
 }
 
 .account-row span {

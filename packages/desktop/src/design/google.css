@@ -935,59 +935,27 @@ body,
   transform: scale(0.9);
 }
 
-/* Gemini-style working indicator */
-.working-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+/* Live turn progress — flat, no capsule chrome */
+.live-activity {
   width: min(var(--composer-max), 100%);
-  margin: 0 auto var(--space-4);
-  padding: 10px 14px;
-  border-radius: var(--r-lg);
-  border: var(--hairline-width) solid var(--accent-line);
-  background: linear-gradient(
-    90deg,
-    var(--surface-tonal) 0%,
-    color-mix(in srgb, var(--accent) 18%, var(--bg-elevated)) 50%,
-    var(--surface-tonal) 100%
-  );
-  background-size: 200% 100%;
-  color: var(--text-base);
-  font-size: 13px;
-  font-weight: var(--weight-medium);
-  animation:
-    g-fade-rise var(--d-base) var(--ease-decel) both,
-    g-shimmer-sweep 2.6s linear infinite;
+  margin: 0 auto var(--space-3);
 }
 
-.working-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--r-pill);
-  background: linear-gradient(135deg, var(--accent), var(--accent-iris));
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent);
-  animation: g-orbit-pulse 1.6s var(--ease-standard) infinite;
-}
-
-/* Activity Group Disclosure */
 .activity-row {
-  border: var(--hairline-width) solid var(--border-subtle) !important;
-  border-radius: var(--r-lg) !important;
-  background: var(--bg-card) !important;
-  padding: 4px !important;
-  transition:
-    background-color var(--d-fast) var(--ease-standard),
-    border-color var(--d-fast) var(--ease-standard);
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
 }
 
 .activity-row:hover {
-  background: var(--bg-elevated) !important;
-  border-color: var(--border-strong) !important;
+  background: transparent !important;
+  border-color: transparent !important;
 }
 
 .activity-summary {
   border-radius: var(--r-md) !important;
-  padding: 8px 10px !important;
+  padding: 4px 0 !important;
   color: var(--text-subdued);
 }
 
@@ -1001,27 +969,13 @@ body,
 }
 
 .activity-body {
-  padding: 6px 12px 10px 32px;
+  padding: 6px 0 10px 12px;
   animation: g-slide-down var(--d-fast) var(--ease-decel) both;
-}
-
-.activity-modality {
-  background: var(--surface-tonal) !important;
-  color: var(--accent-hover) !important;
-  border: var(--hairline-width) solid var(--accent-line) !important;
-  border-radius: var(--r-pill) !important;
-  padding: 2px 9px !important;
 }
 
 .activity-shot {
   border-radius: var(--r-md) !important;
   border: var(--hairline-width) solid var(--border-subtle);
-  transition: transform var(--d-base) var(--ease-spring), box-shadow var(--d-fast) var(--ease-standard);
-}
-
-.activity-shot:hover {
-  transform: scale(1.03);
-  box-shadow: var(--shadow-2);
 }
 
 /* Legacy / tool message cards */
@@ -2120,8 +2074,10 @@ button.primary:active:not(:disabled),
   .welcome::before,
   .duo-sb-bot.is-running .agent-avatar,
   .duo-sb-account.is-online .duo-sb-account-dot,
-  .working-row,
-  .working-dot,
+  .live-activity,
+  .live-activity-dot,
+  .live-activity-shimmer,
+  .live-activity-label-enter,
   .kitty-panel-enter,
   .settings-view .settings-card,
   .duo-sb-more-panel {

@@ -654,6 +654,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [draft, setDraft] = useState("");
   const [activeRun, setActiveRun] = useState("");
+  const [turnDurationMs, setTurnDurationMs] = useState<number | undefined>(undefined);
+  const [turnStopped, setTurnStopped] = useState(false);
+  const runStartedAt = useRef(0);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<ConfirmationDialogState | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -844,7 +847,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     };
     const stopFrame = window.agentOS.onFrame((unknownFrame) => {
       const frame = unknownFrame as Frame;
-      if (frame.runId) setActiveRun(frame.runId);
+      if (frame.runId) {
+        setActiveRun((prev) => {
+          if (!prev || prev === "pending") {
+            if (!runStartedAt.current) runStartedAt.current = Date.now();
+            setTurnDurationMs(undefined);
+            setTurnStopped(false);
+            setAgentActivity((current) => current || "Thinking…");
+          }
+          return frame.runId ?? prev;
+        });
+      }
       if (frame.type === "token" && frame.runId && frame.delta) {
         const pending = tokenHold.current;
         if (pending && pending.runId === frame.runId) pending.text += frame.delta;
@@ -1008,15 +1021,25 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         });
         setScreenMode("handoff");
       } else if (frame.type === "settled") {
+        if (runStartedAt.current) {
+          setTurnDurationMs(Date.now() - runStartedAt.current);
+        }
+        setTurnStopped(false);
         setActiveRun("");
         setAgentActivity("");
         setPausedRun(false);
         setLivePlan([]);
         setActionTimeline([]);
         setAgentPointer(null);
+        runStartedAt.current = 0;
       } else if (frame.type === "error") {
         setError(`${frame.code ?? "error"}: ${frame.message ?? "request failed"}`);
+        if (runStartedAt.current) {
+          setTurnDurationMs(Date.now() - runStartedAt.current);
+        }
+        setTurnStopped(true);
         setActiveRun("");
+        runStartedAt.current = 0;
         setAgentActivity("");
         setAgentPointer(null);
       }
@@ -2773,6 +2796,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setDraft("");
     setPendingFiles([]);
     setError("");
+    setTurnStopped(false);
+    setTurnDurationMs(undefined);
+    setAgentActivity("Thinking…");
+    setActiveRun((current) => current || "pending");
+    if (!runStartedAt.current) runStartedAt.current = Date.now();
     setSendingPrompt(true);
     try {
       await window.agentOS.send({
@@ -2787,6 +2815,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setDraft((current) => current || prompt);
       setPendingFiles((current) => (current.length ? current : attachments));
       setError(err instanceof Error ? err.message : String(err));
+      setAgentActivity("");
+      setActiveRun((current) => (current === "pending" ? "" : current));
+      runStartedAt.current = 0;
     } finally {
       setSendingPrompt(false);
     }
@@ -5617,6 +5648,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 scrollRef={scrollRef}
                 stickToBottom={!showJumpToLatest}
                 botName={selectedBot?.name ?? "Agent"}
+                workingLabel={activeRun ? agentActivity || "Thinking…" : undefined}
+                activeRunId={activeRun || undefined}
+                turnDurationMs={turnDurationMs}
+                turnStopped={turnStopped}
                 onDecide={decide}
                 onError={(err) => setError(err instanceof Error ? err.message : String(err))}
               />
