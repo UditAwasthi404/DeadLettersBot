@@ -104,7 +104,7 @@ function createWindow(): void {
       console.warn("[desktop] could not save window state", error);
     }
     if (!quitting) {
-      // Keep the tray companion alive when the main Kitty window is dismissed.
+      // Keep the tray companion alive when the main window is dismissed.
       event.preventDefault();
       currentWindow.hide();
     }

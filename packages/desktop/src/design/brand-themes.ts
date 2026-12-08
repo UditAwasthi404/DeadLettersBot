@@ -112,3 +112,32 @@ export function applyBrandTheme(id: BrandThemeId): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.brandTheme = id;
 }
+
+/**
+ * The bundled look applied when a brand theme is picked.
+ * Kitty is the historical default (ink blue, no wallpaper, kitty-classic).
+ * A later change to palette, wallpaper, or companion mark is stored on its own
+ * and is not overwritten until a brand theme is picked again.
+ */
+export type BrandThemeLook = {
+  palette: "ink-blue" | "ultron";
+  chatBackground: "none" | "paper-lines" | "ultron-core";
+  markId: "kitty-classic" | "letter-classic" | "sentinel-classic";
+  /** Ultron is dark-only. Other themes keep the current light/dark choice. */
+  mode?: "dark";
+};
+
+export function brandThemeLook(id: BrandThemeId): BrandThemeLook {
+  if (id === "kitty") {
+    return { palette: "ink-blue", chatBackground: "none", markId: "kitty-classic" };
+  }
+  if (id === "ultron") {
+    return {
+      palette: "ultron",
+      chatBackground: "ultron-core",
+      markId: "sentinel-classic",
+      mode: "dark",
+    };
+  }
+  return { palette: "ink-blue", chatBackground: "paper-lines", markId: "letter-classic" };
+}

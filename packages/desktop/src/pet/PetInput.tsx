@@ -139,7 +139,7 @@ export function PetInput({
         ref={textInput}
         value={prompt}
         maxLength={20000}
-        placeholder="Ask Kitty to take care of something…"
+        placeholder="Ask DeadLetterBot to take care of something…"
         onChange={(event) => setPrompt(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {

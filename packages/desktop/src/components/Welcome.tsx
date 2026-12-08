@@ -26,7 +26,7 @@ export function Welcome({
       <div className="welcome-hero">
         <img className={hero.rendered ? "is-rendered" : undefined} src={hero.src} alt="" />
         <span className="welcome-hero-glow" aria-hidden="true" />
-        <AgentAvatar name={botName ?? "Kitty"} size="xl" />
+        <AgentAvatar name={botName ?? "DeadLetterBot"} size="xl" />
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />
