@@ -47,6 +47,7 @@ export function NimbusKitty({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onLostPointerCapture={onPointerUp}
       onPointerLeave={onPointerLeave}
       onMouseMove={onMouseMove}
       onDragOver={(event: DragEvent<HTMLButtonElement>) => event.preventDefault()}

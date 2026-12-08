@@ -8,6 +8,10 @@ import { DEFAULT_PET_SETTINGS } from "./types";
 import { usePetState } from "./usePetState";
 import "./pet.css";
 
+const DRAG_THRESHOLD_PX = 5;
+const SETTLE_MS = 250;
+const TILT_MAX_DEG = 8;
+
 function playMew(): void {
   try {
     const context = new AudioContext();
@@ -30,15 +34,25 @@ function playMew(): void {
   }
 }
 
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function PetApp() {
   const [settings, setSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
   const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
+  const [carried, setCarried] = useState(false);
+  const [settling, setSettling] = useState(false);
   const pet = usePetState(settings);
   const dragStarted = useRef(false);
   const dragMoved = useRef(false);
   const interactiveRef = useRef(false);
   const previousMood = useRef(pet.mood);
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+  const lastScreenX = useRef(0);
+  const tiltRef = useRef(0);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const settleTimer = useRef<number | null>(null);
   const isExpanded = pet.inputOpen || Boolean(pet.notice);
 
   useEffect(() => {
@@ -75,6 +89,7 @@ function PetApp() {
 
   useEffect(() => {
     const handleMouseMove = (event: MouseEvent) => {
+      if (dragStarted.current) return;
       const target = document.elementFromPoint(event.clientX, event.clientY);
       const interactive = Boolean(
         target?.closest(".nimbus-kitty-button, .pet-input-card, .pet-bubble"),
@@ -95,38 +110,85 @@ function PetApp() {
     return () => window.removeEventListener("keydown", handler);
   }, [pet.inputOpen, pet.closeInput]);
 
+  useEffect(
+    () => () => {
+      if (settleTimer.current) window.clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+
+  function setCarryTilt(degrees: number) {
+    tiltRef.current = degrees;
+    rootRef.current?.style.setProperty("--carry-tilt", `${degrees}deg`);
+  }
+
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     dragStarted.current = true;
     dragMoved.current = false;
     dragOrigin.current = { x: event.screenX, y: event.screenY };
+    lastScreenX.current = event.screenX;
+    setCarryTilt(0);
+    setCarried(false);
+    setSettling(false);
+    if (settleTimer.current) {
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = null;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
-    void window.agentOS.pet.dragStart({ x: event.screenX, y: event.screenY });
+    window.agentOS.pet.dragStart();
   }
 
   function moveDrag(event: PointerEvent<HTMLButtonElement>) {
     if (!dragStarted.current || !dragOrigin.current) return;
-    if (
+    const distance =
       Math.abs(event.screenX - dragOrigin.current.x) +
-        Math.abs(event.screenY - dragOrigin.current.y) >
-      5
-    )
+      Math.abs(event.screenY - dragOrigin.current.y);
+    if (distance <= DRAG_THRESHOLD_PX) return;
+    if (!dragMoved.current) {
       dragMoved.current = true;
-    void window.agentOS.pet.dragMove({ x: event.screenX, y: event.screenY });
+      setCarried(true);
+    }
+    if (!prefersReducedMotion()) {
+      const dx = event.screenX - lastScreenX.current;
+      lastScreenX.current = event.screenX;
+      const target = Math.max(-TILT_MAX_DEG, Math.min(TILT_MAX_DEG, dx * 1.35));
+      setCarryTilt(tiltRef.current * 0.62 + target * 0.38);
+    }
   }
 
   function endDrag() {
     if (!dragStarted.current) return;
+    const wasMoved = dragMoved.current;
     dragStarted.current = false;
     dragOrigin.current = null;
-    void window.agentOS.pet.dragEnd();
-    if (dragMoved.current)
+    window.agentOS.pet.dragEnd();
+    setCarried(false);
+    setCarryTilt(0);
+    if (wasMoved) {
+      if (!prefersReducedMotion()) {
+        setSettling(true);
+        settleTimer.current = window.setTimeout(() => {
+          setSettling(false);
+          settleTimer.current = null;
+        }, SETTLE_MS);
+      }
       window.setTimeout(() => {
         dragMoved.current = false;
       }, 0);
+    }
   }
 
+  const rootClass = [
+    "pet-root",
+    isExpanded ? "is-expanded" : "",
+    carried ? "is-carried" : "",
+    settling ? "is-settling" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <main className={`pet-root${isExpanded ? " is-expanded" : ""}`}>
+    <main ref={rootRef} className={rootClass}>
       <div className="pet-air">
         {pet.inputOpen ? (
           <PetInput
@@ -208,6 +270,7 @@ function PetApp() {
             if (pet.mood === "hover") pet.setMood("idle");
           }}
           onMouseMove={(event) => {
+            if (dragStarted.current) return;
             const bounds = event.currentTarget.getBoundingClientRect();
             const x = Math.max(
               -2.4,
