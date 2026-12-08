@@ -43,7 +43,7 @@ const INITIAL_PLAN: PlanStep[] = [
   { id: "retry", title: "Recover an interrupted step", state: "failed" },
   { id: "send", title: "Send externally", state: "skipped", detail: "No backend actions run in this gallery." },
 ];
-const MARKDOWN_SAMPLE = "### Safe GFM\n\nA **design preview** with `inline code`, ~~deleted text~~ and a table.\n\n| Component | State |\n| --- | --- |\n| ToolCard | Ready |\n| Approval | Waiting |\n\n- [x] Keyboard states\n- [ ] Review the design\n\n> External links use the Kitty bridge.\n\n[React documentation](https://react.dev)\n\n```ts\nconst preview = { local: true };\n```";
+const MARKDOWN_SAMPLE = "### Safe GFM\n\nA **design preview** with `inline code`, ~~deleted text~~ and a table.\n\n| Component | State |\n| --- | --- |\n| ToolCard | Ready |\n| Approval | Waiting |\n\n- [x] Keyboard states\n- [ ] Review the design\n\n> External links use the DeadLetterBot bridge.\n\n[React documentation](https://react.dev)\n\n```ts\nconst preview = { local: true };\n```";
 
 function Example({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
@@ -80,7 +80,7 @@ export default function ComponentGallery() {
     { id: "delete", label: "Remove preview", danger: true, separatorBefore: true, icon: <Trash2 />, onSelect: () => setMenuAction("Remove selected locally; no data was deleted") },
   ];
   return <main className="aos-gallery" aria-label="Component design gallery"><div className="aos-gallery-inner">
-    <header className="aos-gallery-header"><div><h1>Design gallery</h1><p className="aos-field-hint">Kitty · interactive component previews. All example actions update local state only.</p></div>
+    <header className="aos-gallery-header"><div><h1>Design gallery</h1><p className="aos-field-hint">DeadLetterBot · interactive component previews. All example actions update local state only.</p></div>
       <div className="aos-stack"><span className="aos-field-hint">Appearance: {resolved}</span></div>
     </header>
     <nav aria-label="Gallery sections" className="aos-gallery-nav"><a href="#controls">Controls</a><a href="#overlays">Overlays</a><a href="#feedback">Feedback</a><a href="#content">Content</a><a href="#agent">Agent patterns</a></nav>

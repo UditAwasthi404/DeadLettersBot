@@ -9,6 +9,7 @@ import { DEFAULT_PET_SETTINGS } from "./types";
 import { usePetState } from "./usePetState";
 import "../design/themes.css";
 import "./pet.css";
+import "./pet-skins.css";
 
 const DRAG_THRESHOLD_PX = 5;
 const SETTLE_MS = 250;
@@ -44,7 +45,8 @@ function readBrandTheme(): BrandThemeId {
   try {
     const raw = localStorage.getItem("agentos:brand-theme");
     if (raw === "kitty" || raw === "ultron" || raw === "deadletter") return raw;
-    if (raw === "ultron-kitty" || localStorage.getItem("agentos:palette") === "ultron") return "ultron";
+    if (raw === "ultron-kitty" || localStorage.getItem("agentos:palette") === "ultron")
+      return "ultron";
   } catch {
     // ignore
   }
@@ -102,6 +104,18 @@ function PetApp() {
     };
     apply(settings.brandTheme || readBrandTheme());
   }, [settings.brandTheme]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "agentos:brand-theme" || !event.newValue) return;
+      const next = event.newValue;
+      if (next !== "kitty" && next !== "ultron" && next !== "deadletter") return;
+      setSkin(next);
+      document.documentElement.dataset.brandTheme = next;
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     if (pet.mood === "success" && previousMood.current !== "success" && pet.settings.sound)
@@ -281,6 +295,7 @@ function PetApp() {
           size={pet.settings.size}
           queuedCount={pet.queuedCount}
           skin={skin}
+          dragging={carried}
           onActivate={() => {
             if (dragMoved.current) {
               dragMoved.current = false;

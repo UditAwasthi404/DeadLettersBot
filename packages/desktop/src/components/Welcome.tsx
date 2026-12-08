@@ -1,6 +1,7 @@
 import { Button } from "@radix-ui/themes";
 import { ArrowUpRight, Link2, ListChecks, Sparkles } from "lucide-react";
-import heroImage from "../assets/agent-desk.jpg";
+import { welcomeImageFor } from "../design/theme-rasters.ts";
+import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
 const SUGGESTIONS = [
@@ -18,12 +19,14 @@ export function Welcome({
   disabled: boolean;
   onPick: (suggestion: string) => void;
 }) {
+  const theme = useOptionalThemeMode();
+  const hero = welcomeImageFor(theme?.brandTheme ?? "deadletter");
   return (
     <div className="welcome">
       <div className="welcome-hero">
-        <img src={heroImage} alt="" />
+        <img className={hero.rendered ? "is-rendered" : undefined} src={hero.src} alt="" />
         <span className="welcome-hero-glow" aria-hidden="true" />
-        <AgentAvatar name={botName ?? "Kitty"} size="xl" />
+        <AgentAvatar name={botName ?? "DeadLetterBot"} size="xl" />
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />
@@ -31,8 +34,8 @@ export function Welcome({
       </span>
       <h1>{botName ? `Hey! Message ${botName}` : "What do you want to get done?"}</h1>
       <p>
-        Pick a prompt or type your own. Your bot can browse, click, and handle the busywork —
-        then check in when it needs you.
+        Pick a prompt or type your own. Your bot can browse, click, and handle the busywork — then
+        check in when it needs you.
       </p>
       <div className="suggestion-row">
         {SUGGESTIONS.map(({ label, Icon }) => (

@@ -417,7 +417,7 @@ function screenErrorMessage(raw: string): string {
   if (!message) return "The remote display is unavailable right now.";
   const lower = message.toLowerCase();
   if (lower.includes("econnrefused") || lower.includes("fetch failed"))
-    return "Can't reach the gateway. Make sure the local Kitty stack is running.";
+    return "Can't reach the gateway. Make sure the local DeadLetterBot stack is running.";
   if (lower.includes("timed out") || lower.includes("timeout"))
     return "Timed out while waiting for the agent screen. The VM may still be starting.";
   if (lower.includes("unauthorized") || lower.includes("401"))
@@ -1807,7 +1807,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   async function resetPetPosition() {
     try {
       await window.agentOS.pet.resetPosition();
-      setNotice("Nimbus Kitty returned to the bottom-right corner.");
+      setNotice("Companion returned to the bottom-right corner.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -2690,7 +2690,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (
       !(await requestConfirmation(
         `Disconnect ${service}?`,
-        "Kitty will remove the saved connection and ask the provider to revoke access.",
+        "DeadLetterBot will remove the saved connection and ask the provider to revoke access.",
         "Disconnect",
         true,
       ))
@@ -3221,7 +3221,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     : workspace === "model"
                       ? "Model & privacy"
                       : workspace === "pet"
-                        ? "Nimbus Kitty"
+                        ? "Companion"
                         : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
 
@@ -3311,8 +3311,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     },
     {
       id: "pet",
-      label: "Nimbus Kitty",
-      tooltip: "Nimbus Kitty settings",
+      label: "Companion",
+      tooltip: "Companion settings",
       icon: <Cloud className="glyph" aria-hidden="true" />,
       disabled: false,
       onClick: () => showWorkspace("pet"),
@@ -3887,7 +3887,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             <section className="messages memory-view settings-view kitty-panel-enter">
               <PanelHeader
                 title="Settings"
-                subtitle="Everyday preferences for Kitty. Deeper tools live under More in the library."
+                subtitle="Everyday preferences. Deeper tools live under More in the library."
               />
               <article className="memory-entry settings-card">
                 <h3>Appearance</h3>
@@ -3925,7 +3925,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={petSettings.enabled}
                     onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
                   />
-                  Show Nimbus Kitty on the desktop
+                  Show the companion on the desktop
                 </label>
                 <label className="skill-approval-toggle">
                   <input
@@ -3933,7 +3933,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={petSettings.launchOnLogin}
                     onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })}
                   />
-                  Launch Kitty when I sign in to Windows
+                  Launch DeadLetterBot when I sign in to Windows
                 </label>
                 <label className="skill-approval-toggle">
                   <input
@@ -4024,16 +4024,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           )}
           {workspace === "pet" && (
             <section className="messages memory-view kitty-panel-enter">
-              <PanelHeader title="Nimbus Kitty" subtitle="A small companion for quick tasks and agent updates." />
+              <PanelHeader title="Companion" subtitle="A small companion for quick tasks and agent updates." />
               <article className="memory-entry">
                 <h3>Companion</h3>
                 <label className="skill-approval-toggle">
                   <input type="checkbox" checked={petSettings.enabled} onChange={(event) => void savePetSettings({ enabled: event.target.checked })} />
-                  Show Nimbus Kitty when Kitty starts
+                  Show the companion when DeadLetterBot starts
                 </label>
                 <div className="form-field">
                   <span>Size</span>
-                  <AppSelect aria-label="Nimbus Kitty size" value={petSettings.size} onChange={(event) => void savePetSettings({ size: event.target.value as PetSettings["size"] })}>
+                  <AppSelect aria-label="Companion size" value={petSettings.size} onChange={(event) => void savePetSettings({ size: event.target.value as PetSettings["size"] })}>
                     <option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option>
                   </AppSelect>
                 </div>
@@ -4075,10 +4075,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyInput} onChange={(event) => void savePetSettings({ notifyInput: event.target.checked })} />Input requests and takeovers</label>
               </article>
               <article className="memory-entry">
-                <h3>Start with Kitty</h3>
+                <h3>Start with DeadLetterBot</h3>
                 <label className="skill-approval-toggle">
                   <input type="checkbox" checked={petSettings.launchOnLogin} onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })} />
-                  Launch Kitty when I sign in
+                  Launch DeadLetterBot when I sign in
                 </label>
               </article>
             </section>
@@ -4419,7 +4419,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={retainData}
                     onChange={(event) => void saveRetainData(event.target.checked)}
                   />
-                  Allow Kitty to retain conversation data for product improvement
+                  Allow DeadLetterBot to retain conversation data for product improvement
                 </label>
                 <p>
                   Turning this off does not delete existing data. Open Memory → Export, then delete
@@ -4552,7 +4552,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {newWebhookSecret && (
                 <output className="routine-webhook-setup">
                   <strong>Save this signing secret now</strong>
-                  <p>Kitty stores only an encrypted copy and will not show it again.</p>
+                  <p>DeadLetterBot stores only an encrypted copy and will not show it again.</p>
                   <code>{newWebhookSecret}</code>
                   <AppButton type="button" onClick={() => setNewWebhookSecret("")}>
                     Done
@@ -4869,7 +4869,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {routineWebhookSetup && (
                 <output className="routine-webhook-setup">
                   <strong>Save this webhook secret now</strong>
-                  <p>Kitty stores only its hash, so it cannot be shown again.</p>
+                  <p>DeadLetterBot stores only its hash, so it cannot be shown again.</p>
                   <code>POST {routineWebhookSetup.url}</code>
                   <code>X-Routine-Secret: {routineWebhookSetup.secret}</code>
                   <AppButton type="button" onClick={() => setRoutineWebhookSetup(null)}>
@@ -6856,7 +6856,7 @@ const isGallery =
 createRoot(rootElement).render(
   <React.StrictMode>
     <ThemeController>
-      <ErrorBoundary fallbackTitle="Kitty hit a display error">
+      <ErrorBoundary fallbackTitle="DeadLetterBot hit a display error">
         {isGallery ? (
           <GalleryRoot />
         ) : typeof window.agentOS?.onFrame === "function" ? (

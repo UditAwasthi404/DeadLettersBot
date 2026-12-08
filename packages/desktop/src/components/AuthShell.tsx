@@ -1,5 +1,7 @@
 import { Check } from "lucide-react";
 import type * as React from "react";
+import wordmarkDark from "../assets/brand/deadletter-wordmark-dark.svg";
+import wordmarkLight from "../assets/brand/deadletter-wordmark-light.svg";
 
 const POINTS = [
   "Sessions stay on this computer",
@@ -12,10 +14,13 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     <section className="auth-gate" aria-label="Account">
       <div className="auth-stage">
         <div className="auth-hero">
-          <div className="auth-mark" aria-hidden="true">
-            K
-          </div>
-          <h1>Kitty</h1>
+          <img
+            className="auth-wordmark auth-wordmark--dark"
+            src={wordmarkDark}
+            alt="DeadLetterBot"
+          />
+          <img className="auth-wordmark auth-wordmark--light" src={wordmarkLight} alt="" />
+          <h1>DeadLetterBot</h1>
           <p className="auth-promise">
             A quieter place to run agents — conversations, tools, and approvals in one calm
             workspace.

@@ -14,7 +14,7 @@ import {
   screen,
 } from "electron";
 import { dragOffset, nextDragBounds } from "./drag-math";
-import { createNimbusKittyIcon } from "./icon";
+import { createTrayIcon } from "./icon";
 import {
   DEFAULT_PET_SETTINGS,
   type PetBridgeEvent,
@@ -178,7 +178,7 @@ export class PetWindow {
           ? frame.label
           : typeof frame.toolName === "string"
             ? `Using ${frame.toolName}`
-            : "Kitty is working on your task";
+            : "DeadLetterBot is working on your task";
       if (Date.now() - this.lastStepAt < 900 && label === this.lastStep) return;
       this.lastStep = label;
       this.lastStepAt = Date.now();
@@ -205,7 +205,7 @@ export class PetWindow {
           summary:
             typeof frame.actionDescription === "string"
               ? frame.actionDescription
-              : "Kitty is waiting for permission to continue.",
+              : "Waiting for permission to continue.",
           runId,
           agentId,
           actionId: typeof frame.actionId === "string" ? frame.actionId : undefined,
@@ -219,7 +219,7 @@ export class PetWindow {
         {
           id: crypto.randomUUID(),
           kind: "input",
-          title: "Kitty needs you",
+          title: "DeadLetterBot needs you",
           summary:
             typeof frame.reason === "string"
               ? frame.reason
@@ -237,11 +237,11 @@ export class PetWindow {
         {
           id: crypto.randomUUID(),
           kind: "input",
-          title: "Kitty needs a reply",
+          title: "Reply needed",
           summary:
             typeof frame.message === "string"
               ? frame.message
-              : "Open the task to provide the information Kitty needs.",
+              : "Open the task to provide the information DeadLetterBot needs.",
           runId,
           agentId,
         },
@@ -259,7 +259,7 @@ export class PetWindow {
           id: crypto.randomUUID(),
           kind: "info",
           title: "Task complete",
-          summary: "Kitty finished the task.",
+          summary: "DeadLetterBot finished the task.",
           runId,
           agentId,
           transient: true,
@@ -276,7 +276,7 @@ export class PetWindow {
           kind: "info",
           title: "Task failed",
           summary:
-            typeof frame.message === "string" ? frame.message : "Kitty could not finish the task.",
+            typeof frame.message === "string" ? frame.message : "DeadLetterBot could not finish the task.",
           runId,
           agentId,
           transient: true,
@@ -355,10 +355,11 @@ export class PetWindow {
     try {
       writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2), "utf8");
     } catch (error) {
-      console.warn("[desktop] could not save Nimbus Kitty settings", error);
+      console.warn("[desktop] could not save DeadLetterBot settings", error);
     }
     this.applyLaunchSetting();
     this.registerShortcut();
+    this.tray?.setImage(createTrayIcon(this.settings.brandTheme));
     this.updateTrayMenu();
     if (!this.settings.enabled) this.petWindow?.hide();
     else if (!this.manualHidden) this.showPet();
@@ -419,15 +420,15 @@ export class PetWindow {
     this.shortcut = accelerator;
     try {
       if (!globalShortcut.register(accelerator, () => this.openInput()))
-        console.warn(`[desktop] Nimbus Kitty shortcut unavailable: ${accelerator}`);
+        console.warn(`[desktop] DeadLetterBot shortcut unavailable: ${accelerator}`);
     } catch (error) {
-      console.warn(`[desktop] invalid Nimbus Kitty shortcut: ${accelerator}`, error);
+      console.warn(`[desktop] invalid DeadLetterBot shortcut: ${accelerator}`, error);
     }
   }
 
   private createTray(): void {
-    this.tray = new Tray(createNimbusKittyIcon());
-    this.tray.setToolTip("Nimbus Kitty");
+    this.tray = new Tray(createTrayIcon(this.settings.brandTheme));
+    this.tray.setToolTip("DeadLetterBot");
     this.tray.on("double-click", () => this.togglePet());
     this.updateTrayMenu();
   }
@@ -436,7 +437,7 @@ export class PetWindow {
     if (!this.tray) return;
     const visible = Boolean(this.petWindow?.isVisible()) && !this.manualHidden;
     const menu = Menu.buildFromTemplate([
-      { label: visible ? "Hide Nimbus Kitty" : "Show Nimbus Kitty", click: () => this.togglePet() },
+      { label: visible ? "Hide companion" : "Show companion", click: () => this.togglePet() },
       { type: "separator" },
       {
         label: "Do Not Disturb",
@@ -451,7 +452,7 @@ export class PetWindow {
       },
       { label: "Settings", click: () => this.openSettings() },
       { type: "separator" },
-      { label: "Quit Kitty", click: () => app.quit() },
+      { label: "Quit DeadLetterBot", click: () => app.quit() },
     ]);
     this.tray.setContextMenu(menu);
   }
@@ -478,7 +479,7 @@ export class PetWindow {
     if (this.petWindow && !this.petWindow.isDestroyed()) return this.petWindow;
     const { position } = this.primaryPosition();
     this.petWindow = new BrowserWindow({
-      title: "Nimbus Kitty",
+      title: "DeadLetterBot",
       width: 160,
       height: 160,
       x: position.x,
@@ -647,7 +648,7 @@ export class PetWindow {
       this.dragging.lastX = next.x;
       this.dragging.lastY = next.y;
     } catch (error) {
-      console.warn("[desktop] Nimbus Kitty drag tick failed", error);
+      console.warn("[desktop] DeadLetterBot drag tick failed", error);
       this.endDrag();
     }
   }
@@ -685,7 +686,7 @@ export class PetWindow {
       this.positionSaveTimer = null;
       void writeFile(this.positionsPath, JSON.stringify(this.positions, null, 2), "utf8").catch(
         (error) => {
-          console.warn("[desktop] could not save Nimbus Kitty position", error);
+          console.warn("[desktop] could not save DeadLetterBot position", error);
         },
       );
     }, PET_POSITION_SAVE_MS);
@@ -753,30 +754,30 @@ export class PetWindow {
         event.sender !== this.petWindow?.webContents &&
         event.sender !== this.options.getMainWindow()?.webContents
       )
-        throw new Error("Nimbus Kitty settings are unavailable here");
+        throw new Error("Companion settings are unavailable here");
       return this.getSettings();
     });
     ipcMain.handle("pet:update-settings", (event, patch: Partial<PetSettings>) => {
       if (event.sender !== this.options.getMainWindow()?.webContents)
-        throw new Error("settings can only be changed from Kitty");
+        throw new Error("settings can only be changed from DeadLetterBot");
       return this.updateSettings(patch ?? {});
     });
     ipcMain.handle("pet:set-context", (event, agentId: string) => {
       if (event.sender !== this.options.getMainWindow()?.webContents)
-        throw new Error("agent context can only be set from Kitty");
+        throw new Error("agent context can only be set from DeadLetterBot");
       this.setAgentContext(agentId);
     });
     ipcMain.handle(
       "pet:submit",
       (event, request: { prompt?: string; attachments?: PetAttachment[] }) => {
         if (event.sender !== this.petWindow?.webContents)
-          throw new Error("tasks can only be submitted from Nimbus Kitty");
+          throw new Error("tasks can only be submitted from the companion");
         const prompt = String(request?.prompt ?? "").trim();
         const attachments = Array.isArray(request?.attachments)
           ? request.attachments.slice(0, 8)
           : [];
         if (!this.selectedAgentId)
-          throw new Error("Choose an agent in Kitty before sending a task");
+          throw new Error("Choose an agent in DeadLetterBot before sending a task");
         if (!prompt && attachments.length === 0) throw new Error("Enter a prompt or attach a file");
         this.options.sendPrompt(this.selectedAgentId, prompt, attachments, crypto.randomUUID());
         this.publish({ type: "prompt-sent", prompt });
@@ -787,9 +788,9 @@ export class PetWindow {
       "pet:add-attachment",
       (event, file: { name?: string; mimeType?: string; dataBase64?: string }) => {
         if (event.sender !== this.petWindow?.webContents)
-          throw new Error("attachments can only be added from Nimbus Kitty");
+          throw new Error("attachments can only be added from the companion");
         if (!this.selectedAgentId)
-          throw new Error("Choose an agent in Kitty before attaching a file");
+          throw new Error("Choose an agent in DeadLetterBot before attaching a file");
         if (!file?.dataBase64 || file.dataBase64.length > 14_000_000)
           throw new Error("Attachment exceeds 10 MB");
         return this.options.addAttachment(this.selectedAgentId, {
@@ -811,7 +812,7 @@ export class PetWindow {
         },
       ) => {
         if (event.sender !== this.petWindow?.webContents)
-          throw new Error("decisions can only be made from Nimbus Kitty");
+          throw new Error("decisions can only be made from the companion");
         if (
           !request?.agentId ||
           !request.runId ||
@@ -833,14 +834,14 @@ export class PetWindow {
       "pet:local-decision",
       (event, choice: ApprovalChoice, frame: { runId?: string; actionId?: string }) => {
         if (event.sender !== this.petWindow?.webContents)
-          throw new Error("decisions can only be made from Nimbus Kitty");
+          throw new Error("decisions can only be made from the companion");
         if (!frame?.runId || !frame.actionId) throw new Error("invalid local approval");
         this.options.localDecision(choice, { runId: frame.runId, actionId: frame.actionId });
       },
     );
     ipcMain.handle("pet:recent-prompt", (event, prompt: string) => {
       if (event.sender !== this.petWindow?.webContents)
-        throw new Error("recent prompts can only be updated from Nimbus Kitty");
+        throw new Error("recent prompts can only be updated from the companion");
       return this.updateRecentPrompt(String(prompt ?? ""));
     });
     ipcMain.handle("pet:set-expanded", (event, expanded: boolean) => {
@@ -869,7 +870,7 @@ export class PetWindow {
     });
     ipcMain.handle("pet:reset-position", (event) => {
       if (event.sender !== this.options.getMainWindow()?.webContents)
-        throw new Error("position can only be reset from Kitty");
+        throw new Error("position can only be reset from DeadLetterBot");
       this.resetPosition();
     });
     ipcMain.on("pet:open-settings", (event) => {

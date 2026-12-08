@@ -1,4 +1,5 @@
-:root[data-brand-theme="deadletter"] {
+:root[data-brand-theme="deadletter"]:not([data-palette]),
+:root[data-brand-theme="deadletter"][data-palette="ink-blue"] {
   --bg-base: #0b0d12;
   --bg-panel: #12151c;
   --bg-elevated: #191d26;
@@ -10,7 +11,8 @@
   --success: #3dd68c;
 }
 
-:root[data-theme="light"][data-brand-theme="deadletter"] {
+:root[data-theme="light"][data-brand-theme="deadletter"]:not([data-palette]),
+:root[data-theme="light"][data-brand-theme="deadletter"][data-palette="ink-blue"] {
   --bg-base: #f7f8fa;
   --bg-panel: #ffffff;
   --bg-elevated: #ffffff;
@@ -18,7 +20,8 @@
   --accent: #3b5bdb;
 }
 
-:root[data-brand-theme="ultron"] {
+:root[data-brand-theme="ultron"]:not([data-palette]),
+:root[data-brand-theme="ultron"][data-palette="ultron"] {
   color-scheme: dark;
   --bg-base: #050506;
   --bg-panel: #0e0f12;
@@ -31,13 +34,17 @@
   --ultron-glow: rgba(255, 31, 61, 0.45);
 }
 
-:root[data-brand-theme="ultron"] .sp-left,
-:root[data-brand-theme="ultron"] .chat-header {
+:root[data-brand-theme="ultron"]:not([data-palette]) .sp-left,
+:root[data-brand-theme="ultron"][data-palette="ultron"] .sp-left,
+:root[data-brand-theme="ultron"]:not([data-palette]) .chat-header,
+:root[data-brand-theme="ultron"][data-palette="ultron"] .chat-header {
   background-image: linear-gradient(160deg, rgba(230, 232, 236, 0.05), transparent 50%);
 }
 
-:root[data-brand-theme="ultron"] .composer:focus-within,
-:root[data-brand-theme="ultron"] textarea:focus {
+:root[data-brand-theme="ultron"]:not([data-palette]) .composer:focus-within,
+:root[data-brand-theme="ultron"][data-palette="ultron"] .composer:focus-within,
+:root[data-brand-theme="ultron"]:not([data-palette]) textarea:focus,
+:root[data-brand-theme="ultron"][data-palette="ultron"] textarea:focus {
   box-shadow: inset 0 0 0 1px rgba(255, 31, 61, 0.55);
   caret-color: #ff1f3d;
 }
@@ -73,6 +80,75 @@
     transparent 3px,
     rgba(255, 31, 61, 0.18) 4px
   );
+}
+
+:root[data-brand-theme="deadletter"] .auth-gate::after {
+  background-image: url("../assets/deadletter/deadletter-auth-backdrop.webp");
+}
+
+:root[data-brand-theme="ultron"] .auth-gate::after {
+  background-image: url("../assets/ultron/ultron-auth-backdrop.webp");
+}
+
+:root[data-brand-theme="deadletter"] .sp-agent-thumb .agent-screen--stage,
+:root[data-brand-theme="deadletter"] .sp-agent-thumb .agent-screen--stage .agent-desktop-stage,
+:root[data-brand-theme="deadletter"] .sp-agent-thumb .sp-stage,
+:root[data-brand-theme="deadletter"] .sp-stage {
+  background-image: url("../assets/deadletter/deadletter-agent-desk.jpg");
+}
+
+:root[data-brand-theme="ultron"] .sp-agent-thumb .agent-screen--stage,
+:root[data-brand-theme="ultron"] .sp-agent-thumb .agent-screen--stage .agent-desktop-stage,
+:root[data-brand-theme="ultron"] .sp-agent-thumb .sp-stage,
+:root[data-brand-theme="ultron"] .sp-stage {
+  background-image: url("../assets/ultron/ultron-agent-desk.jpg");
+}
+
+.welcome-hero img.is-rendered {
+  filter: none;
+  object-position: center 18%;
+}
+
+.brand-mark {
+  display: block;
+  object-fit: cover;
+  border-radius: 999px;
+}
+
+.duo-sb-mark.is-rendered,
+.auth-mark.is-rendered {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 999px !important;
+  overflow: hidden;
+  padding: 0;
+}
+
+.duo-sb-mark.is-rendered img,
+.auth-mark.is-rendered img,
+.auth-wordmark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.auth-wordmark {
+  width: min(420px, 100%);
+  height: auto;
+  margin-bottom: 8px;
+}
+
+.auth-wordmark--light {
+  display: none;
+}
+
+:root[data-theme="light"] .auth-wordmark--dark {
+  display: none;
+}
+
+:root[data-theme="light"] .auth-wordmark--light {
+  display: block;
 }
 
 .brand-theme-cards {
