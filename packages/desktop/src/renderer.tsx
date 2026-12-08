@@ -71,6 +71,8 @@ import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
+import { ThemeToggle } from "./components/ThemeToggle.tsx";
+import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import type { PetSettings } from "./pet/types.ts";
@@ -78,6 +80,7 @@ import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
+import "./design/personalization.css";
 import "./shell.css";
 import "./components.css";
 import "./grok.css";
@@ -608,6 +611,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     } catch {}
   }, [sidebarCollapsed, leftWidth, rightWidth]);
   const [petOpen, setPetOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [petSettings, setPetSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
   const [petShortcutDraft, setPetShortcutDraft] = useState(DEFAULT_PET_SETTINGS.shortcut);
   useEffect(() => {
@@ -954,7 +958,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             ? "Checking the screen"
             : current,
         );
-        setAgentPointer((current) => (current?.click ? { ...current, click: false } : current));
+        const fromResult = pointerFromToolResult(frame.result);
+        if (fromResult) {
+          setAgentPointer(fromResult);
+          if (fromResult.click) {
+            window.setTimeout(() => {
+              setAgentPointer((current) =>
+                current && current.x === fromResult.x && current.y === fromResult.y
+                  ? { ...current, click: false }
+                  : current,
+              );
+            }, 320);
+          }
+        } else {
+          setAgentPointer((current) => (current?.click ? { ...current, click: false } : current));
+        }
         setItems((old) => [
           ...old,
           {
@@ -2874,7 +2892,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       | "subagents"
       | "local"
       | "model"
-      | "pet",
+      | "pet"
+      | "settings",
   ) {
     setMemoryOpen(next === "memory");
     setSecurityOpen(next === "security");
@@ -2885,6 +2904,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setLocalOpen(next === "local");
     setModelOpen(next === "model");
     setPetOpen(next === "pet");
+    setSettingsOpen(next === "settings");
     setConnectOpen(false);
     if (next === "chat") {
       setScreenMode((mode) => mode ?? "view");
@@ -2915,48 +2935,52 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }
 
   const selectedBot = bots.find((bot) => bot.id === botId);
-  const workspace = webhookOpen
-    ? "webhooks"
-    : subagentOpen
-      ? "subagents"
-      : securityOpen
-        ? "security"
-        : connectorOpen
-          ? "connectors"
-          : automationOpen
-            ? "automation"
-            : memoryOpen
-              ? "memory"
-              : localOpen
-                ? "local"
-                : petOpen
-                  ? "pet"
-                  : modelOpen
-                    ? "model"
-                    : "chat";
+  const workspace = settingsOpen
+    ? "settings"
+    : webhookOpen
+      ? "webhooks"
+      : subagentOpen
+        ? "subagents"
+        : securityOpen
+          ? "security"
+          : connectorOpen
+            ? "connectors"
+            : automationOpen
+              ? "automation"
+              : memoryOpen
+                ? "memory"
+                : localOpen
+                  ? "local"
+                  : petOpen
+                    ? "pet"
+                    : modelOpen
+                      ? "model"
+                      : "chat";
   const workspaceTitle =
-    workspace === "memory"
-      ? "Memory"
-      : workspace === "security"
-        ? "Security & approvals"
-        : workspace === "automation"
-          ? "Skills & routines"
-          : workspace === "connectors"
-            ? "Connectors"
-            : workspace === "webhooks"
-              ? "Webhooks"
-              : workspace === "subagents"
-                ? "Subagents"
-                : workspace === "local"
-                  ? "This computer"
-                  : workspace === "model"
-                    ? "Model & privacy"
-                    : workspace === "pet"
-                      ? "Nimbus Kitty"
-                      : (selectedBot?.name ?? "Choose a bot");
+    workspace === "settings"
+      ? "Settings"
+      : workspace === "memory"
+        ? "Memory"
+        : workspace === "security"
+          ? "Security & approvals"
+          : workspace === "automation"
+            ? "Skills & routines"
+            : workspace === "connectors"
+              ? "Connectors"
+              : workspace === "webhooks"
+                ? "Webhooks"
+                : workspace === "subagents"
+                  ? "Subagents"
+                  : workspace === "local"
+                    ? "This computer"
+                    : workspace === "model"
+                      ? "Model & privacy"
+                      : workspace === "pet"
+                        ? "Nimbus Kitty"
+                        : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
 
-  const navItems = [
+  const primaryNavItems = [
     {
       id: "chat",
       label: "Chat",
@@ -2974,13 +2998,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       onClick: () => void loadMemories(),
     },
     {
-      id: "security",
-      label: "Security",
-      tooltip: "Security & approvals",
-      icon: <ShieldCheck className="glyph" aria-hidden="true" />,
-      disabled: !botId || !token,
-      onClick: () => void loadSecuritySettings(),
+      id: "settings",
+      label: "Settings",
+      tooltip: "Basic settings",
+      icon: <Settings2 className="glyph" aria-hidden="true" />,
+      disabled: false,
+      onClick: () => showWorkspace("settings"),
     },
+  ];
+
+  const moreNavItems = [
     {
       id: "automation",
       label: "Automations",
@@ -2990,12 +3017,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       onClick: () => void loadAutomations(),
     },
     {
-      id: "subagents",
-      label: "Subagents",
-      tooltip: "Subagents",
-      icon: <GitFork className="glyph" aria-hidden="true" />,
-      disabled: !token,
-      onClick: () => void loadSubagents(),
+      id: "security",
+      label: "Security",
+      tooltip: "Security & approvals",
+      icon: <ShieldCheck className="glyph" aria-hidden="true" />,
+      disabled: !botId || !token,
+      onClick: () => void loadSecuritySettings(),
+    },
+    {
+      id: "model",
+      label: "Model",
+      tooltip: "Model settings",
+      icon: <BrainCircuit className="glyph" aria-hidden="true" />,
+      disabled: !botId,
+      onClick: () => void loadInferenceSettings(),
     },
     {
       id: "connectors",
@@ -3014,12 +3049,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       onClick: () => void loadWebhooks(),
     },
     {
-      id: "model",
-      label: "Model",
-      tooltip: "Model settings",
-      icon: <Settings2 className="glyph" aria-hidden="true" />,
-      disabled: !botId,
-      onClick: () => void loadInferenceSettings(),
+      id: "subagents",
+      label: "Subagents",
+      tooltip: "Subagents",
+      icon: <GitFork className="glyph" aria-hidden="true" />,
+      disabled: !token,
+      onClick: () => void loadSubagents(),
     },
     {
       id: "local",
@@ -3078,8 +3113,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     showWorkspace("chat");
   }
 
+  const allNavItems = [...primaryNavItems, ...moreNavItems];
   shortcutActionsRef.current = Object.fromEntries(
-    navItems.map((item, index) => [
+    allNavItems.map((item, index) => [
       String(index + 1),
       () => {
         if (!item.disabled) item.onClick();
@@ -3088,7 +3124,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   );
   shortcutActionsRef.current.screen = toggleScreen;
   const commands = [
-    ...navItems
+    ...allNavItems
       .filter((item) => !item.disabled)
       .map((item, index) => ({
         id: `page:${item.id}`,
@@ -3412,7 +3448,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       <DuoSidebar
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-        navItems={navItems}
+        primaryNavItems={primaryNavItems}
+        moreNavItems={moreNavItems}
         activeNavId={workspace}
         shortcutMod={window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}
         bots={bots.map((bot) => ({
@@ -3614,8 +3651,147 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </form>
             </Dialog.Content>
           </Dialog.Root>
+          {workspace === "settings" && (
+            <section className="messages memory-view settings-view kitty-panel-enter">
+              <PanelHeader
+                title="Settings"
+                subtitle="Everyday preferences for Kitty. Deeper tools live under More in the library."
+              />
+              <article className="memory-entry settings-card">
+                <h3>Appearance</h3>
+                <p className="settings-copy">
+                  Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
+                </p>
+                <ThemeToggle withLabel />
+                <PersonalizationPickers />
+              </article>
+              <article className="memory-entry settings-card">
+                <h3>Workspace</h3>
+                <p className="settings-copy">
+                  {status === "connected"
+                    ? `Connected to ${gatewayHost(baseUrl)}`
+                    : "Not connected to a gateway yet."}
+                </p>
+                <div className="memory-actions">
+                  <AppButton type="button" onClick={() => setConnectOpen(true)}>
+                    Connection
+                  </AppButton>
+                  <AppButton
+                    type="button"
+                    disabled={!botId}
+                    onClick={() => void loadInferenceSettings()}
+                  >
+                    Model
+                  </AppButton>
+                </div>
+              </article>
+              <article className="memory-entry settings-card">
+                <h3>Companion</h3>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={petSettings.enabled}
+                    onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
+                  />
+                  Show Nimbus Kitty on the desktop
+                </label>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={petSettings.launchOnLogin}
+                    onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })}
+                  />
+                  Launch Kitty when I sign in to Windows
+                </label>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={petSettings.sound}
+                    onChange={(event) => void savePetSettings({ sound: event.target.checked })}
+                  />
+                  Soft mew sounds
+                </label>
+                <div className="memory-actions">
+                  <AppButton type="button" onClick={() => showWorkspace("pet")}>
+                    Companion details
+                  </AppButton>
+                </div>
+              </article>
+              <article className="memory-entry settings-card">
+                <h3>Quiet hours</h3>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={petSettings.doNotDisturb}
+                    onChange={(event) => void savePetSettings({ doNotDisturb: event.target.checked })}
+                  />
+                  Do Not Disturb
+                </label>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={petSettings.dndScheduleEnabled}
+                    onChange={(event) =>
+                      void savePetSettings({ dndScheduleEnabled: event.target.checked })
+                    }
+                  />
+                  Scheduled quiet hours
+                </label>
+                {petSettings.dndScheduleEnabled && (
+                  <div className="pet-schedule-fields">
+                    <label>
+                      From{" "}
+                      <input
+                        type="time"
+                        value={petSettings.dndStart}
+                        onChange={(event) => void savePetSettings({ dndStart: event.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Until{" "}
+                      <input
+                        type="time"
+                        value={petSettings.dndEnd}
+                        onChange={(event) => void savePetSettings({ dndEnd: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                )}
+              </article>
+              <article className="memory-entry settings-card">
+                <h3>More controls</h3>
+                <p className="settings-copy">
+                  Security, connectors, webhooks, and local computer access stay under More so the
+                  library stays short.
+                </p>
+                <div className="memory-actions settings-link-row">
+                  <AppButton
+                    type="button"
+                    disabled={!botId || !token}
+                    onClick={() => void loadSecuritySettings()}
+                  >
+                    Security
+                  </AppButton>
+                  <AppButton
+                    type="button"
+                    disabled={!token}
+                    onClick={() => void loadConnectors()}
+                  >
+                    Connectors
+                  </AppButton>
+                  <AppButton
+                    type="button"
+                    disabled={!botId}
+                    onClick={() => void openLocalSettings()}
+                  >
+                    This computer
+                  </AppButton>
+                </div>
+              </article>
+            </section>
+          )}
           {workspace === "pet" && (
-            <section className="messages memory-view">
+            <section className="messages memory-view kitty-panel-enter">
               <PanelHeader title="Nimbus Kitty" subtitle="A small companion for quick tasks and agent updates." />
               <article className="memory-entry">
                 <h3>Companion</h3>
@@ -6286,36 +6462,58 @@ function planStringToSteps(plan: string, currentStep?: number): PlanStep[] {
   }));
 }
 
+function asCoord(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function coordsFromRecord(record: Record<string, unknown>): { x: number; y: number } | null {
+  const css =
+    record.css && typeof record.css === "object" ? (record.css as Record<string, unknown>) : null;
+  const point =
+    record.point && typeof record.point === "object"
+      ? (record.point as Record<string, unknown>)
+      : null;
+  const x =
+    asCoord(css?.x) ??
+    asCoord(record.x) ??
+    asCoord(record.toX) ??
+    asCoord(point?.x) ??
+    asCoord(record.coordinateX) ??
+    null;
+  const y =
+    asCoord(css?.y) ??
+    asCoord(record.y) ??
+    asCoord(record.toY) ??
+    asCoord(point?.y) ??
+    asCoord(record.coordinateY) ??
+    null;
+  if (x === null || y === null) return null;
+  return { x, y };
+}
+
 function pointerFromToolParams(params: unknown): AgentPointer | null {
   if (!params || typeof params !== "object") return null;
-  const args = params as {
-    action?: unknown;
-    x?: unknown;
-    y?: unknown;
-    toX?: unknown;
-    toY?: unknown;
-    point?: { x?: unknown; y?: unknown };
-  };
+  const args = params as Record<string, unknown>;
+  const coords = coordsFromRecord(args);
+  if (!coords) return null;
   const action = typeof args.action === "string" ? args.action : "";
-  const x =
-    typeof args.x === "number"
-      ? args.x
-      : typeof args.toX === "number"
-        ? args.toX
-        : typeof args.point?.x === "number"
-          ? args.point.x
-          : null;
-  const y =
-    typeof args.y === "number"
-      ? args.y
-      : typeof args.toY === "number"
-        ? args.toY
-        : typeof args.point?.y === "number"
-          ? args.point.y
-          : null;
-  if (x === null || y === null) return null;
-  const click = /click|drag|tap/i.test(action);
-  return { x, y, click };
+  const click = /click|drag|tap|move/i.test(action) ? /click|drag|tap/i.test(action) : false;
+  return { ...coords, click };
+}
+
+function pointerFromToolResult(result: unknown): AgentPointer | null {
+  if (!result || typeof result !== "object") return null;
+  const body = result as Record<string, unknown>;
+  const coords = coordsFromRecord(body);
+  if (!coords) return null;
+  const action = typeof body.action === "string" ? body.action : "";
+  const click = /click|drag|tap/i.test(action) || body.css != null;
+  return { ...coords, click };
 }
 
 function modelLabelFor(bot: Bot | undefined): string {

@@ -1,7 +1,8 @@
 /**
  * Desktop accessibility. Linux uses AT-SPI, the same API agent-desktop's Linux
  * adapter reads. Windows UI Automation and macOS AX are named here and refused
- * on this host. No agent-desktop code is vendored.
+ * on this host. UI Automation itself runs only from windows-desktop.ts when
+ * AGENTOS_NATIVE_UIA=1. No agent-desktop code is vendored.
  */
 
 import { execFile } from "node:child_process";
@@ -25,7 +26,7 @@ export function desktopAccessibilityPlan(platform: NodeJS.Platform): DesktopProb
       platform,
       api: "UI Automation",
       available: false,
-      reason: "this host is not Windows, so UI Automation was not called",
+      reason: "UI Automation stays off unless AGENTOS_NATIVE_UIA=1",
     };
   }
   if (platform === "darwin") {

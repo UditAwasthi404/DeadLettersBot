@@ -73,11 +73,29 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.base).toContain("not a chatbot");
     expect(s.base).toContain("Computer");
     expect(s.computer).toContain("Default to Computer");
+    expect(s.computer).toContain("navigate");
+    expect(s.computer).toContain("Never call plan without plan/text");
+    expect(s.computer).toContain("nextAction");
+    expect(s.computer).toContain("blockedSignature");
     expect(s.computer).toContain('action "find"');
     expect(s.computer).toContain('action "read"');
     expect(s.computer).toContain("page:2");
     expect(s.computer).toContain("cookie/privacy dialog");
+    expect(s.computer).toContain("pendingDialog");
+    expect(s.computer).toContain("held (~15s)");
+    expect(s.computer).toContain("accept true/false");
+    expect(s.computer).toContain("text for prompts");
+    expect(s.computer).toContain("Alerts are auto-handled");
+    expect(s.computer).toContain("Pre-arming dialog before a click");
+    expect(s.computer).not.toContain(
+      'Dialogs are dismissed until you call action "dialog" with accept true and repeat the click.',
+    );
     expect(s.computer).toContain("screenshot");
+    expect(s.computer).toContain("set-of-marks");
+    expect(s.computer).toContain("askUser");
+    expect(s.computer).toContain("SecureHandoff");
+    expect(s.computer).toContain("@vN");
+    expect(s.computer).toContain("actions array");
     expect(s.computer).toContain("Never type into date or time widgets");
     expect(s.computer).toContain("set_date");
     expect(s.computer).toContain("form_model");
@@ -87,6 +105,50 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.computer).toContain("vault_fill");
     expect(s.computer).toContain("dismiss_overlays");
     expect(s.computer.length).toBeGreaterThan(0);
+  });
+
+  test("COMPUTER_DEFAULT hardens anti-loop, proof, dialog, submit, batch, and handoff rules", () => {
+    const c = buildDefaultSections(bot()).computer;
+    // Anti-loop and mandatory nextAction.
+    expect(c).toContain("never send the same action on the same target twice in a row");
+    expect(c).toContain("never repeat blockedSignature");
+    expect(c).toContain("When nextAction is set, make it your next call");
+    expect(c).toContain("After two misses on one goal, switch strategy");
+    // Stale refs and occluded clicks recover instead of repeating.
+    expect(c).toContain("If an error says STALE_REF, take a new snapshot and use only refs from it");
+    expect(c).toContain("never reuse a ref from an older snapshot");
+    expect(c).toContain("If a click says OCCLUDED");
+    expect(c).toContain("never repeat the covered click");
+    // Expect proves outcomes; plans and missing flags prove nothing.
+    expect(c).toContain("verified true is the only proof");
+    expect(c).toContain("verified false or missing proves nothing");
+    expect(c).toContain("A plan is not progress and never verifies anything");
+    expect(c).toContain("prove the end state");
+    expect(c).toContain("do not claim success");
+    // pendingDialog is resolved first, never re-clicked.
+    expect(c).toContain('your very next Computer call must be action "dialog"');
+    expect(c).toContain("without re-arming or repeating the click");
+    expect(c).toContain("or an error says DIALOG_PENDING");
+    expect(c).toContain("If an error says DIALOG_EXPIRED");
+    expect(c).toContain("repeat the action that opened it once");
+    expect(c).not.toContain("When pendingDialog is already present, call action");
+    // Visual grounding marks are only clicked when listed.
+    expect(c).toContain("never invent a @vN the result did not list");
+    expect(c).toContain("prefer an @eN ref when the tree has the control");
+    // Batches resume from the stopped step.
+    expect(c).toContain("read stopReason and continue from the step that stopped");
+    expect(c).toContain("Put expect on the step that proves the batch worked");
+    // Submit mismatch and irreversible actions.
+    expect(c).toContain("ok false means the value did not stick");
+    expect(c).toContain("Pass allowSubmitMismatch:true only for a mismatch marked missing");
+    expect(c).toContain("never to skip a value that failed");
+    expect(c).toContain("RequestApproval");
+    // askUser handoff.
+    expect(c).toContain("call SecureHandoff immediately");
+    expect(c).toContain("the runner may already have paused for the user");
+    expect(c).toContain("take a fresh snapshot before acting");
+    expect(c).toContain("Do not type secrets");
+    expect(c).toContain("type with submit:true presses Enter");
   });
 
   test("assembleTurnAction appends text, image URIs, and name markers", () => {

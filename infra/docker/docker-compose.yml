@@ -74,8 +74,16 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b-instruct}
       BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      # BrowserSession runs in this container and reads these gates from process env.
+      # Empty stays off; only the literal value 1 enables them. Native UI Automation
+      # still refuses on non-Windows hosts, so the default cannot start PowerShell.
+      AGENTOS_VISUAL_GROUNDING: ${AGENTOS_VISUAL_GROUNDING:-}
+      AGENTOS_NATIVE_UIA: ${AGENTOS_NATIVE_UIA:-}
       DOCKER_HOST: unix:///var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8787:8787"
     healthcheck:

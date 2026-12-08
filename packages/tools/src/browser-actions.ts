@@ -3,8 +3,10 @@
 import type { Page } from "playwright";
 import {
   alternateTarget,
+  autoRecoveryFromNextAction,
   chooseRecovery,
   credentialWall,
+  expectRecoverySteps,
   findDismissControl,
   markRef,
   needsUser,
@@ -29,10 +31,12 @@ import {
   imageToCss,
   interpretClickSelector,
   jpegSize,
+  nextActionFromStuck,
   nextJpegQuality,
   normalizeKey,
   noteProgress,
   noteStuck,
+  rebaseStuck,
   rememberPlan,
   resolveElement,
   sameRef,
@@ -40,6 +44,24 @@ import {
   summarizeElements,
   visualHash,
 } from "./computer-use.ts";
+import {
+  type MarkBox,
+  clearMarkOverlay,
+  markBoxesFromElements,
+  paintMarksForShot,
+} from "./harness-session.ts";
+
+type MarkSource = (page: Page) => Promise<readonly MarkBox[]>;
+const markSources = new WeakMap<Page, MarkSource>();
+
+/**
+ * Tree mode numbers refs from the accessibility tree; DOM-order badges would put a
+ * different control under the same @eN. While set, screenshots paint these boxes instead.
+ */
+export function setMarkSource(page: Page, source: MarkSource | null): void {
+  if (source) markSources.set(page, source);
+  else markSources.delete(page);
+}
 
 export interface ComputerRuntime {
   geometry: ScreenGeometry | null;
@@ -208,13 +230,27 @@ export async function performClick(
     };
   }
   const first = await clickOnce(page, input, runtime, hooks, started);
+  const target = first.result.target as { name?: unknown } | undefined;
+  const retrySafe = expectRecoverySteps({
+    action: "click",
+    changed: first.result.changed !== false,
+    targetName: `${String(target?.name ?? "")} ${input.query ?? ""}`,
+  }).includes("retry");
   if (
-    first.result.verified === false &&
+    retrySafe &&
+    first.result.ok !== false &&
     first.result.askUser !== true &&
     (input.clickCount ?? 1) === 1
   ) {
     await page.waitForTimeout(retryBackoffMs(1));
-    const again = await clickOnce(page, input, first.runtime, hooks, started);
+    // The harness's own retry is not a second model attempt; count it once.
+    const again = await clickOnce(
+      page,
+      input,
+      { ...first.runtime, stuck: runtime.stuck },
+      hooks,
+      started,
+    );
     again.result.retried = true;
     return again;
   }
@@ -414,7 +450,7 @@ async function look(
         ok: true,
         action: "screenshot",
         cached: true,
-        verified: true,
+        // A cache hit did not capture the screen again, so it must not claim verified.
         elements: summarizeElements(runtime.elements, runtime.geometry),
         message: "The screen was just captured. Use element mark/ref from the last screenshot.",
         progress: runtime.memory,
@@ -550,8 +586,9 @@ async function typeText(
   }
   const typed = text.slice(0, 8000);
   await insertText(page, typed);
-  if (request.submit) await page.keyboard.press("Enter");
+  // Check before Enter: a chat composer clears itself on submit.
   const landed = await textLanded(page, typed);
+  if (landed && request.submit) await page.keyboard.press("Enter");
   if (!landed) {
     return {
       runtime: { ...runtime, elements, geometry: geo },
@@ -751,6 +788,20 @@ function planUpdate(request: ComputerRequest, runtime: ComputerRuntime): Compute
   if (!plan) {
     return { runtime, result: { ok: false, action: "plan", message: "plan text is required" } };
   }
+  if (runtime.plan.trim() && runtime.plan.trim() === plan) {
+    return {
+      runtime,
+      result: {
+        ok: true,
+        action: "plan",
+        plan: runtime.plan,
+        verified: false,
+        hint: "Plan already stored. Act next (navigate/snapshot/click).",
+        progress: runtime.memory,
+        report: formatProgress(runtime.memory ?? emptyMemory(), false),
+      },
+    };
+  }
   const memory = rememberPlan(runtime.memory ?? emptyMemory(), plan);
   return {
     runtime: { ...runtime, plan, memory },
@@ -758,9 +809,10 @@ function planUpdate(request: ComputerRequest, runtime: ComputerRuntime): Compute
       ok: true,
       action: "plan",
       plan,
-      verified: true,
+      verified: false,
+      hint: "Plan stored. Act next — do not call plan again until you have tried a step.",
       progress: memory,
-      report: formatProgress(memory, true),
+      report: formatProgress(memory, false),
     },
   };
 }
@@ -776,44 +828,101 @@ async function finish(
   await waitForDomChange(page, 420);
   let observed = await observe(page, runtime, true);
   const fingerprint = screenFingerprint(observed.url, observed.runtime.elements);
-  const stuck = noteStuck(observed.runtime.stuck, actionSignature(request), fingerprint);
-  observed.runtime.stuck = stuck.state;
   const changed =
     before !== fingerprint ||
     (runtime.lastVisual !== "" && observed.visual !== "" && runtime.lastVisual !== observed.visual);
+  const signature = actionSignature(request);
+  // A repeat that changed the screen (ArrowDown in a list) starts a fresh count.
+  const stuck = noteStuck(observed.runtime.stuck, signature, fingerprint, changed);
+  observed.runtime.stuck = stuck.state;
   let expected = true;
-  let expectation = "";
-  if (request.expect) {
-    const blob = await page
-      .evaluate(() => `${location.href}\n${(document.body?.innerText ?? "").slice(0, 4000)}`)
-      .catch(() => page.url());
-    expected = blob.toLowerCase().includes(request.expect.toLowerCase());
-    expectation = expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`;
-  }
+  if (request.expect) expected = await expectInPage(page, request.expect);
   const user = needsUser(
     observed.url,
     observed.runtime.elements.map((element) => element.name),
   );
   const recovery = chooseRecovery(stuck.state.repeats, user);
-  let recoveryTaken = "";
-  if (stuck.stuck && recovery.kind === "scroll") {
-    await page.mouse.wheel(0, 480);
-    recoveryTaken = "scrolled";
+  const noopLoop =
+    stuck.stuck &&
+    !(request.expect && expected) &&
+    request.action !== "move" &&
+    request.action !== "plan";
+  const clickLike =
+    request.action === "click" ||
+    request.action === "double_click" ||
+    request.action === "right_click";
+  const alternate = !changed
+    ? alternateTarget(
+        observed.runtime.elements,
+        request.ref,
+        typeof result.target === "object" && result.target
+          ? String((result.target as { name?: unknown }).name ?? "")
+          : request.query,
+      )
+    : null;
+  const alternatePayload = alternate
+    ? {
+        ref: alternate.ref,
+        name: alternate.name,
+        mark: markNumber(alternate.ref),
+      }
+    : null;
+  const nextAction = noopLoop
+    ? nextActionFromStuck({
+        repeats: stuck.state.repeats,
+        alternate: clickLike ? alternatePayload : null,
+        recoveryKind: recovery.kind,
+      })
+    : undefined;
+  const taken: string[] = [];
+  const auto = noopLoop && !user ? autoRecoveryFromNextAction(nextAction) : null;
+  if (auto?.kind === "scroll") {
+    await page.mouse.wheel(0, auto.delta).catch(() => {});
+    taken.push("scrolled");
+  } else if (auto?.kind === "tab") {
+    await page.keyboard.press("Tab").catch(() => {});
+    taken.push("pressed Tab");
+  }
+  if (request.expect && !expected && !noopLoop && !user) {
+    taken.push("waited");
+    expected = await waitForExpectation(page, request.expect, 1_500);
+    if (!expected) {
+      await page.mouse.wheel(0, 480).catch(() => {});
+      taken.push("scrolled");
+      expected = await waitForExpectation(page, request.expect, 800);
+    }
+  }
+  // On any stuck no-op, re-observe with ChatGPT-style dots so the model can retarget.
+  if (noopLoop && !user) {
+    await paintMarksForShot(page, markBoxesFromElements(observed.runtime.elements));
     observed = await observe(page, observed.runtime, true);
-  } else if (stuck.stuck && recovery.kind === "keyboard") {
-    await page.keyboard.press(recovery.key ?? "Tab");
-    recoveryTaken = "pressed Tab";
+    taken.push(taken.length ? "marks" : "rescreenshot_with_marks");
+  } else if (taken.length) {
     observed = await observe(page, observed.runtime, true);
   }
-  const alternate = !changed ? alternateTarget(observed.runtime.elements, request.ref) : null;
-  const verified = (changed || request.action === "move" || request.action === "plan") && expected;
+  if (taken.length) {
+    // Keep the count; the next identical try is compared with the page recovery left.
+    observed.runtime.stuck = rebaseStuck(
+      observed.runtime.stuck,
+      screenFingerprint(observed.url, observed.runtime.elements),
+    );
+  }
+  const recoveryTaken = taken.join("+");
+  const expectation = request.expect
+    ? expected
+      ? `Saw "${request.expect}".`
+      : `Did not see "${request.expect}".`
+    : "";
+  const verified = request.expect
+    ? expected
+    : changed || request.action === "move" || request.action === "plan";
   const plan = (request.plan ?? observed.runtime.plan).trim();
   if (plan) observed.runtime.plan = plan.slice(0, 400);
   const detail = request.query || request.url || request.key || request.ref || "";
   observed.runtime.memory = noteProgress(observed.runtime.memory ?? emptyMemory(), {
     action: request.action,
     detail,
-    verified,
+    verified: verified && !noopLoop,
     evidence:
       expectation || (changed ? `${request.action} changed the screen` : "screen looked unchanged"),
   });
@@ -821,11 +930,13 @@ async function finish(
     runtime: observed.runtime,
     image: observed.image,
     result: {
-      ok: true,
+      // Identical no-op repeats must not look like success — force a strategy change.
+      ok: !noopLoop,
       ...result,
+      ...(noopLoop ? { ok: false } : {}),
       url: observed.url,
       changed,
-      verified,
+      verified: verified && !noopLoop,
       recovery: recovery.kind,
       elements: summarizeElements(observed.runtime.elements, observed.geo),
       imageBytes: observed.imageBytes,
@@ -835,20 +946,26 @@ async function finish(
       coordinateSpace: "screenshot pixels",
       ...(observed.runtime.plan ? { plan: observed.runtime.plan } : {}),
       progress: observed.runtime.memory,
-      report: formatProgress(observed.runtime.memory, verified),
+      report: formatProgress(observed.runtime.memory, verified && !noopLoop),
       ...(expectation ? { expectation } : {}),
       ...(user ? { askUser: true } : {}),
       ...(recoveryTaken ? { recoveryTaken } : {}),
-      ...(alternate
+      ...(alternatePayload ? { alternate: alternatePayload } : {}),
+      ...(noopLoop
         ? {
-            alternate: {
-              ref: alternate.ref,
-              name: alternate.name,
-              mark: markNumber(alternate.ref),
-            },
+            blockedSignature: signature,
+            nextAction,
+            repeats: stuck.state.repeats,
+            message: "Repeated action did not change the screen. Use nextAction; do not repeat blockedSignature.",
           }
         : {}),
-      hint: user ?? (!expected && expectation ? expectation : recovery.hint),
+      hint:
+        user ??
+        (!expected && expectation
+          ? expectation
+          : noopLoop
+            ? `Do not repeat ${signature}. ${recovery.hint}`
+            : recovery.hint),
       durationMs: Math.round(performance.now() - started),
     },
   };
@@ -867,9 +984,13 @@ async function observe(
   let imageHeight = viewport.height;
   let visual = runtime.lastVisual;
   if (withImage) {
-    // Capture the clean desktop for both the model and the user VNC view —
-    // marks live in the element list (mark/ref), not painted on the page.
-    await clearMarks(page);
+    // ChatGPT-dots: paint @eN badges onto the screenshot the model (and VNC watch) sees.
+    const source = markSources.get(page);
+    const boxes = source
+      ? await source(page).catch(() => [])
+      : markBoxesFromElements(elements);
+    if (boxes.length) await paintMarksForShot(page, boxes);
+    else await clearMarkOverlay(page);
     const shot = await captureJpeg(page);
     image = { mediaType: "image/jpeg", data: shot.data };
     imageBytes = shot.bytes;
@@ -1299,7 +1420,7 @@ async function zoom(
   const geo = geometryOf(runtime, viewport);
   const css = imageToCss(request.x, request.y, geo);
   const clip = zoomClip(css.x, css.y, request.delta ?? 240, viewport);
-  await clearMarks(page);
+  await clearMarkOverlay(page);
   const buffer = await page.screenshot({
     type: "jpeg",
     quality: 55,
@@ -1344,6 +1465,27 @@ async function waitQuiet(
       durationMs: Math.round(performance.now() - started),
     },
   };
+}
+
+/** Expect text anywhere in the URL, title, or rendered body text (not only the first screenful). */
+async function expectInPage(page: Page, expect: string): Promise<boolean> {
+  const needle = expect.trim().toLowerCase();
+  if (!needle) return true;
+  const blob = await page
+    .evaluate(
+      () => `${location.href}\n${document.title}\n${(document.body?.innerText ?? "").slice(0, 200_000)}`,
+    )
+    .catch(() => page.url());
+  return blob.toLowerCase().includes(needle);
+}
+
+async function waitForExpectation(page: Page, expect: string, budgetMs: number): Promise<boolean> {
+  const deadline = Date.now() + budgetMs;
+  for (;;) {
+    if (await expectInPage(page, expect)) return true;
+    if (Date.now() >= deadline) return false;
+    await page.waitForTimeout(150).catch(() => {});
+  }
 }
 
 async function waitForDomChange(page: Page, maxMs: number): Promise<number> {
@@ -1392,14 +1534,41 @@ async function textLanded(page: Page, text: string): Promise<boolean> {
   const sample = text.slice(0, 120);
   return page
     .evaluate((value) => {
-      const active = document.activeElement;
-      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
-        return active.value.includes(value);
+      // Case/space/punctuation-insensitive so masked or reformatted fields still count.
+      const norm = (raw: string) =>
+        raw
+          .normalize("NFKC")
+          .toLowerCase()
+          .replace(/[\s\p{P}\p{S}]+/gu, "");
+      const want = norm(value);
+      const has = (got: string) => (want ? norm(got).includes(want) : got.includes(value));
+      // Tag checks, not instanceof: same-origin iframe nodes come from another realm.
+      let active: Element | null = document.activeElement;
+      for (let depth = 0; active && depth < 8; depth += 1) {
+        if (active.shadowRoot?.activeElement) {
+          active = active.shadowRoot.activeElement;
+          continue;
+        }
+        if (active.tagName === "IFRAME" || active.tagName === "FRAME") {
+          let inner: Document | null = null;
+          try {
+            inner = (active as HTMLIFrameElement).contentDocument;
+          } catch {
+            inner = null;
+          }
+          if (!inner) return true;
+          active = inner.activeElement;
+          continue;
+        }
+        break;
       }
-      if (active instanceof HTMLElement && active.isContentEditable) {
-        return (active.textContent ?? "").includes(value);
+      if (!active) return false;
+      if (active.tagName === "INPUT" || active.tagName === "TEXTAREA") {
+        return has((active as HTMLInputElement).value);
       }
-      return (document.body?.innerText ?? "").includes(value);
+      const host = active as HTMLElement;
+      if (host.isContentEditable) return has(host.innerText || host.textContent || "");
+      return false;
     }, sample)
     .catch(() => false);
 }
@@ -1431,11 +1600,7 @@ async function insertText(page: Page, text: string): Promise<void> {
 }
 
 async function clearMarks(page: Page): Promise<void> {
-  await page
-    .evaluate(() => {
-      document.getElementById("__agentos_marks")?.remove();
-    })
-    .catch(() => {});
+  await clearMarkOverlay(page);
 }
 
 function markNumber(ref: string): number {

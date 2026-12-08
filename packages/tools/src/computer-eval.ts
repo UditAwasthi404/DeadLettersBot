@@ -23,17 +23,17 @@ const pages: Record<string, string> = {
   "/": `<!doctype html><title>Technology</title><h1>Technology</h1>${stories.join("")}`,
   "/form": `<!doctype html><title>Form</title><form><label>Name <input name="name"></label><label>Message <textarea name="message"></textarea></label><button type="button" id="send">Send</button></form><p id="out"></p><script>send.onclick=()=>{out.textContent="Thanks "+name.value}</script>`,
   "/login": `<!doctype html><title>Sign in</title><h1>Sign in</h1><label>Password <input type="password" name="password"></label>`,
-  "/scroll": `<!doctype html><title>Scroll</title><div style="height:1600px">spacer</div><button id="find">Find me</button><p id="out" hidden>Found it</p><script>find.onclick=()=>{out.hidden=false}</script>`,
+  "/scroll": `<!doctype html><title>Scroll</title><div style="height:1600px">spacer</div><button id="find">Find me</button><p id="out" hidden>Found it</p><script>document.getElementById("find").onclick=()=>{out.hidden=false}</script>`,
   "/consent": `<!doctype html><title>Consent</title><div id="banner" style="position:fixed;inset:0;background:#111;color:#fff;z-index:5"><button id="accept">Accept cookies</button></div><button id="read">Read the story</button><p id="out" hidden>Story body</p><script>accept.onclick=()=>banner.remove();read.onclick=()=>{out.hidden=false}</script>`,
   "/download": `<!doctype html><title>Files</title><a id="file" href="/notes.txt" download="notes.txt">Download notes</a>`,
   "/editor": `<!doctype html><title>Editor</title><textarea id="draft"></textarea><button id="save" type="button">Save</button><script>save.onclick=async()=>{await fetch("/save",{method:"POST",body:draft.value});location.href="/saved/briefing.html"}</script>`,
   "/terminal": `<!doctype html><title>Terminal</title><input id="cmd"><button id="run" type="button">Run</button><script>run.onclick=async()=>{const text=cmd.value.replace(/^write\\s+/,"");await fetch("/save-term",{method:"POST",body:text});location.href="/saved/terminal.html"}</script>`,
   "/frame-host": `<!doctype html><title>Frame</title><iframe src="/frame" style="width:400px;height:200px;border:0"></iframe>`,
-  "/frame": `<!doctype html><button id="open">Open inside</button><p id="out"></p><script>open.onclick=()=>{out.textContent="Opened in frame"}</script>`,
+  "/frame": `<!doctype html><button id="open">Open inside</button><p id="out"></p><script>document.getElementById("open").onclick=()=>{out.textContent="Opened in frame"}</script>`,
   "/popup": `<!doctype html><title>Popup</title><a id="pop" href="/story/1" target="_blank">Open story</a>`,
   "/feed": `<!doctype html><title>Feed</title><p id="more"></p><script>addEventListener("scroll",()=>{if(scrollY>200)more.textContent="Loaded item 40"})</script><div style="height:2000px"></div>`,
   "/upload": `<!doctype html><title>Upload</title><input id="file" type="file"><p id="out"></p><script>file.onchange=()=>{out.textContent="uploaded "+file.files[0].name}</script>`,
-  "/overlay": `<!doctype html><title>Overlay</title><div role="dialog"><button id="close">Close</button></div><button id="go">Continue</button><p id="out" hidden>Continued</p><script>close.onclick=()=>document.querySelector("[role=dialog]").remove();go.onclick=()=>{out.hidden=false}</script>`,
+  "/overlay": `<!doctype html><title>Overlay</title><div role="dialog"><button id="close">Close</button></div><button id="go">Continue</button><p id="out" hidden>Continued</p><script>document.getElementById("close").onclick=()=>document.querySelector("[role=dialog]").remove();go.onclick=()=>{out.hidden=false}</script>`,
   "/canvas": `<!doctype html><title>Canvas</title><canvas id="c" width="400" height="200"></canvas><script>const g=c.getContext("2d");g.fillText("secret drawing",20,40)</script>`,
   "/large": `<!doctype html><title>Large</title>${Array.from({ length: 200 }, (_, index) => `<button id="item-${index + 1}">Item ${index + 1}</button>`).join("")}<p id="out"></p><script>document.body.addEventListener("click",(event)=>{if(event.target instanceof HTMLButtonElement)out.textContent="Opened "+event.target.textContent.replace("Item ","")})</script>`,
   "/google-form": googleFormFixture,
@@ -216,7 +216,10 @@ const scenarios: Array<(session: BrowserSession, base: string) => Promise<string
   },
   async function consent(session, base) {
     await reset(session, `${base}/consent`);
-    await act(session, { action: "click", query: "Accept cookies" });
+    // Tree mode clears an unambiguous cookie banner while it settles the navigation.
+    if ((await pageText(session)).includes("Accept cookies")) {
+      await act(session, { action: "click", query: "Accept cookies" });
+    }
     await act(session, { action: "click", query: "Read the story", expect: "Story body" });
     return "banner dismissed";
   },

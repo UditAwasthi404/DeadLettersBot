@@ -58,13 +58,99 @@ export async function readPageTree(
     .catch(() => ({ canvas: false, video: false, imageOnly: false }));
   const nodes: AxInput[] = [];
   const frames = page.frames();
-  for (let index = 0; index < frames.length; index += 1) {
+  for (let index = 0; index < frames.length && index < MAX_FRAMES; index += 1) {
     const frame = frames[index];
     if (!frame) continue;
+    if (index > 0 && !(await frameVisible(frame))) continue;
     const tree = await readFrame(page, frame, index).catch(() => []);
     nodes.push(...tree);
   }
   return { nodes, signals };
+}
+
+const MAX_FRAMES = 16;
+const MARK_CAP = 40;
+
+/** Hidden and 1px tracking iframes add nodes nobody can see or click. */
+async function frameVisible(frame: Frame): Promise<boolean> {
+  const element = await frame.frameElement().catch(() => null);
+  if (!element) return false;
+  const box = await element.boundingBox().catch(() => null);
+  await element.dispose().catch(() => {});
+  return Boolean(box && box.width >= 4 && box.height >= 4);
+}
+
+interface FrameSession {
+  client: CDPSession;
+  /** CDP id of a same-process child frame that is read through an ancestor's session. */
+  frameId?: string;
+  shared: boolean;
+}
+
+/**
+ * Same-process iframes have no CDP session of their own; Playwright refuses
+ * newCDPSession for them. Attach to the nearest ancestor that has one. Backend
+ * node ids resolve there; frame-scoped calls need the child's CDP frame id.
+ */
+async function openFrameSession(
+  page: Page,
+  frame: Frame,
+  withFrameId = false,
+): Promise<FrameSession> {
+  let next: Frame | null = frame;
+  while (next) {
+    const owner: Frame = next;
+    next = owner.parentFrame();
+    const client = await page
+      .context()
+      .newCDPSession(owner)
+      .catch(() => null);
+    if (!client) continue;
+    if (owner === frame) return { client, shared: false };
+    const frameId = withFrameId ? await cdpFrameIdOf(client, owner, frame) : undefined;
+    return frameId ? { client, frameId, shared: true } : { client, shared: true };
+  }
+  throw new Error("STALE_REF: frame has no CDP session");
+}
+
+interface CdpFrameTree {
+  frame: { id: string; url: string; urlFragment?: string; name?: string };
+  childFrames?: CdpFrameTree[];
+}
+
+/**
+ * Walk the owner session's CDP frame tree along the Playwright parent chain,
+ * matching url + name, and sibling order when those repeat. Page JS is never
+ * evaluated: Playwright's frame.evaluate can hang on cross-origin in-process frames.
+ */
+async function cdpFrameIdOf(
+  client: CDPSession,
+  owner: Frame,
+  frame: Frame,
+): Promise<string | undefined> {
+  const tree = (await client.send("Page.getFrameTree").catch(() => null)) as {
+    frameTree?: CdpFrameTree;
+  } | null;
+  let node = tree?.frameTree;
+  const chain: Frame[] = [];
+  for (let step: Frame | null = frame; step && step !== owner; step = step.parentFrame()) {
+    chain.unshift(step);
+  }
+  const keyOf = (url: string, name: string) => `${url}\n${name}`;
+  for (const step of chain) {
+    if (!node) return undefined;
+    const parent = step.parentFrame();
+    const key = keyOf(step.url(), step.name());
+    const twins = (parent?.childFrames() ?? []).filter(
+      (sibling) => keyOf(sibling.url(), sibling.name()) === key,
+    );
+    const candidates = (node.childFrames ?? []).filter(
+      (child) =>
+        keyOf(`${child.frame.url}${child.frame.urlFragment ?? ""}`, child.frame.name ?? "") === key,
+    );
+    node = candidates[Math.max(0, twins.indexOf(step))] ?? undefined;
+  }
+  return node?.frame.id;
 }
 
 export interface RefBox {
@@ -75,8 +161,99 @@ export interface RefBox {
   height: number;
 }
 
-/** Viewport boxes for accessibility refs. The ref string is the set-of-marks id. */
-export async function refBoxes(page: Page, refs: readonly AxRef[]): Promise<RefBox[]> {
+interface ViewportRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Size of the element's own (frame) viewport. */
+  viewWidth: number;
+  viewHeight: number;
+}
+
+/** Frame-viewport CSS pixels. Shared by ref boxes and actOnRef clicks. */
+const VIEWPORT_RECT_FN = `function() {
+  if (!(this instanceof Element)) return null;
+  let rect = this.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) {
+    // An inline link under font-size:0 has an empty own box; its children carry the pixels.
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const child of Array.from(this.querySelectorAll("*")).slice(0, 64)) {
+      const inner = child.getBoundingClientRect();
+      if (inner.width < 2 || inner.height < 2) continue;
+      left = Math.min(left, inner.left);
+      top = Math.min(top, inner.top);
+      right = Math.max(right, inner.right);
+      bottom = Math.max(bottom, inner.bottom);
+    }
+    if (right > left && bottom > top) rect = { x: left, y: top, width: right - left, height: bottom - top };
+  }
+  const view = this.ownerDocument.defaultView;
+  return {
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+    viewWidth: view ? view.innerWidth : 0,
+    viewHeight: view ? view.innerHeight : 0,
+  };
+}`;
+
+async function viewportRect(client: CDPSession, objectId: string): Promise<ViewportRect | null> {
+  const evaluated = (await client
+    .send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: VIEWPORT_RECT_FN,
+      returnByValue: true,
+    })
+    .catch(() => null)) as { result?: { value?: ViewportRect | null } } | null;
+  const value = evaluated?.result?.value;
+  if (
+    !value ||
+    typeof value.x !== "number" ||
+    typeof value.y !== "number" ||
+    typeof value.width !== "number" ||
+    typeof value.height !== "number"
+  ) {
+    return null;
+  }
+  return {
+    ...value,
+    viewWidth: typeof value.viewWidth === "number" ? value.viewWidth : 0,
+    viewHeight: typeof value.viewHeight === "number" ? value.viewHeight : 0,
+  };
+}
+
+/** True when the box overlaps a width x height viewport. An unknown (0) size counts as overlap. */
+function overlapsView(
+  box: { x: number; y: number; width: number; height: number },
+  width: number,
+  height: number,
+): boolean {
+  if (width <= 0 || height <= 0) return true;
+  return box.x + box.width > 0 && box.y + box.height > 0 && box.x < width && box.y < height;
+}
+
+async function pageViewport(page: Page): Promise<{ width: number; height: number }> {
+  const size = page.viewportSize();
+  if (size) return size;
+  return page
+    .evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    .catch(() => ({ width: 0, height: 0 }));
+}
+
+/**
+ * Page-viewport boxes for accessibility refs. The ref string is the set-of-marks id.
+ * Iframe refs include the frame's content offset. With several refs, boxes outside
+ * the viewport are skipped before the 40-box cap, so a scrolled page still gets marks
+ * for what is on screen. A single ref returns its box wherever it is.
+ */
+export async function refBoxes(
+  page: Page,
+  refs: readonly AxRef[],
+  options: { onscreen?: boolean } = {},
+): Promise<RefBox[]> {
+  const onscreen = options.onscreen ?? refs.length > 1;
   const boxes: RefBox[] = [];
   const frames = page.frames();
   const grouped = new Map<number, AxRef[]>();
@@ -86,42 +263,43 @@ export async function refBoxes(page: Page, refs: readonly AxRef[]): Promise<RefB
     list.push(ref);
     grouped.set(ref.frameIndex, list);
   }
+  const viewport = onscreen ? await pageViewport(page) : null;
   for (const [index, list] of grouped) {
+    if (boxes.length >= MARK_CAP) break;
     const frame = frames[index];
     if (!frame) continue;
-    const client = await page
-      .context()
-      .newCDPSession(frame)
-      .catch(() => null);
-    if (!client) continue;
+    const session = await openFrameSession(page, frame).catch(() => null);
+    if (!session) continue;
+    const { client } = session;
     try {
+      const offset = await frameOffset(page, frame);
       await client.send("DOM.enable").catch(() => {});
       for (const ref of list) {
-        if (boxes.length >= 40) break;
+        if (boxes.length >= MARK_CAP) break;
         const resolved = (await client
           .send("DOM.resolveNode", { backendNodeId: ref.backendNodeId })
           .catch(() => null)) as { object?: { objectId?: string } } | null;
         const objectId = resolved?.object?.objectId;
         if (!objectId) continue;
-        const evaluated = (await client
-          .send("Runtime.callFunctionOn", {
-            objectId,
-            functionDeclaration: `function() {
-              const rect = this.getBoundingClientRect();
-              return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-            }`,
-            returnByValue: true,
-          })
-          .catch(() => null)) as { result?: { value?: RefBox } } | null;
-        const value = evaluated?.result?.value;
+        const value = await viewportRect(client, objectId);
         if (!value || value.width < 2 || value.height < 2) continue;
-        boxes.push({
+        const box = {
           ref: ref.ref,
-          x: value.x,
-          y: value.y,
+          x: value.x + offset.x,
+          y: value.y + offset.y,
           width: value.width,
           height: value.height,
-        });
+        };
+        if (
+          viewport &&
+          !(
+            overlapsView(value, value.viewWidth, value.viewHeight) &&
+            overlapsView(box, viewport.width, viewport.height)
+          )
+        ) {
+          continue;
+        }
+        boxes.push(box);
       }
     } finally {
       await client.detach().catch(() => {});
@@ -186,10 +364,11 @@ export async function actOnRef(
   ref: AxRef,
   action: "click" | "double_click" | "right_click" | "type" | "select" | "focus" | "scroll",
   text = "",
-): Promise<void> {
+  options: { submit?: boolean } = {},
+): Promise<{ x: number; y: number } | undefined> {
   const frame = page.frames()[ref.frameIndex] ?? page.mainFrame();
   if (ref.backendNodeId === undefined) throw new Error("STALE_REF: element has no backend node");
-  const client = await page.context().newCDPSession(frame);
+  const { client } = await openFrameSession(page, frame);
   try {
     await client.send("DOM.enable").catch(() => {});
     const resolved = (await client.send("DOM.resolveNode", {
@@ -204,7 +383,53 @@ export async function actOnRef(
         arguments: [{ value: text }],
         returnByValue: true,
       })) as { result?: { value?: string } };
-      if (wrote.result?.value === "focus") await frame.page().keyboard.insertText(text);
+      const mode = wrote.result?.value ?? "miss";
+      if (action === "select") {
+        if (mode !== "value") {
+          throw new Error(
+            `SELECT_MISSED: no option "${text.slice(0, 60)}" in a native select. Use select_option for custom dropdowns.`,
+          );
+        }
+        return;
+      }
+      if (mode === "miss") throw new Error("TYPE_MISSED: that ref is not a text field");
+      if (mode === "focus") {
+        // insertText goes to whatever has focus, so a wrapper that kept focus elsewhere
+        // would type into the wrong field. Click it once, then refuse if still unfocused.
+        let focused = await callOn<boolean>(client, objectId, FOCUS_WITHIN_FN);
+        if (!focused) {
+          const target = await refPoint(page, frame, client, objectId);
+          if (target) {
+            await page.mouse.click(target.point.x, target.point.y);
+            await page.waitForTimeout(60).catch(() => {});
+            focused = await callOn<boolean>(client, objectId, FOCUS_WITHIN_FN);
+          }
+        }
+        if (!focused) throw new Error("TYPE_MISSED: could not focus a text field at that ref");
+      }
+      if (mode === "focus" || mode === "edit") {
+        if (mode === "edit") {
+          await page.keyboard.press("Control+A").catch(() => {});
+        }
+        await page.keyboard.insertText(text);
+      }
+      if (options.submit) {
+        // Check before Enter: a composer clears itself once Enter lands, and a
+        // wiped field must not be submitted. Without submit, the tree diff judges it.
+        await page.waitForTimeout(30).catch(() => {});
+        const landed = await callOn<{ ok: boolean; shows?: string }>(
+          client,
+          objectId,
+          TEXT_LANDED_FN,
+          [text],
+        );
+        if (landed && !landed.ok) {
+          throw new Error(
+            `TYPE_MISSED: the field shows "${(landed.shows ?? "").slice(0, 60)}", so Enter was not pressed`,
+          );
+        }
+        await page.keyboard.press("Enter");
+      }
       return;
     }
     if (action === "focus" || action === "scroll") {
@@ -217,13 +442,283 @@ export async function actOnRef(
       });
       return;
     }
-    const clicks = action === "double_click" ? 2 : 1;
+    // Pointer path: scroll into view, then click a point that hit-tests to the target.
+    // Points are frame-viewport CSS pixels (same space as refBoxes); page.mouse uses the
+    // top-level viewport, so iframe targets add the frame's content-box offset.
     await client.send("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration:
-        "function(kind, times) { if (!(this instanceof HTMLElement)) return; this.scrollIntoView({ block: 'center' }); if (kind === 'right') { this.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); return; } for (let i = 0; i < times; i += 1) this.click(); }",
-      arguments: [{ value: action === "right_click" ? "right" : "left" }, { value: clicks }],
+        "function() { if (this instanceof HTMLElement) this.scrollIntoView({ block: 'center', inline: 'center' }); }",
     });
+    await page.waitForTimeout(40).catch(() => {});
+    const aimed = (await client
+      .send("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: CLICK_POINT_FN,
+        returnByValue: true,
+      })
+      .catch(() => null)) as { result?: { value?: ClickPoint | null } } | null;
+    const spot = aimed?.result?.value;
+    if (!spot) throw new Error("STALE_REF: element has no box");
+    if (!spot.ok) {
+      throw new Error(
+        spot.offscreen
+          ? "OCCLUDED: target is outside the viewport; scroll or open its container first"
+          : `OCCLUDED: ${spot.cover || "another element covers the target"}`,
+      );
+    }
+    const offset = await frameOffset(page, frame);
+    const point = { x: spot.x + offset.x, y: spot.y + offset.y };
+    const frameCover = await coveredFrame(page, frame, point);
+    if (frameCover) throw new Error(`OCCLUDED: ${frameCover}`);
+    await page.mouse.move(point.x, point.y);
+    if (action === "right_click") {
+      await page.mouse.click(point.x, point.y, { button: "right" });
+    } else {
+      await page.mouse.click(point.x, point.y, {
+        clickCount: action === "double_click" ? 2 : 1,
+      });
+    }
+    return point;
+  } finally {
+    await client.detach().catch(() => {});
+  }
+}
+
+async function refPoint(
+  page: Page,
+  frame: Frame,
+  client: CDPSession,
+  objectId: string,
+): Promise<{ local: { x: number; y: number }; point: { x: number; y: number } } | undefined> {
+  await client.send("Runtime.callFunctionOn", {
+    objectId,
+    functionDeclaration:
+      "function() { if (this instanceof HTMLElement) this.scrollIntoView({ block: 'center', inline: 'center' }); }",
+  });
+  await page.waitForTimeout(40).catch(() => {});
+  const rect = await viewportRect(client, objectId);
+  if (!rect || rect.width < 2 || rect.height < 2) return undefined;
+  const local = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  const offset = await frameOffset(page, frame);
+  return { local, point: { x: local.x + offset.x, y: local.y + offset.y } };
+}
+
+async function callOn<T>(
+  client: CDPSession,
+  objectId: string,
+  functionDeclaration: string,
+  args: unknown[] = [],
+): Promise<T | undefined> {
+  const out = (await client
+    .send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration,
+      arguments: args.map((value) => ({ value })),
+      returnByValue: true,
+    })
+    .catch(() => null)) as { result?: { value?: T } } | null;
+  return out?.result?.value;
+}
+
+// Deep focus (through open shadow roots) must sit on an editable node inside the ref.
+const FOCUS_WITHIN_FN = `function() {
+  let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  if (!a || a === document.body || a === document.documentElement) return false;
+  const editable = a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement ||
+    (a instanceof HTMLElement && a.isContentEditable);
+  if (!editable) return false;
+  for (let n = a; n; n = n.parentNode || n.host || null) if (n === this) return true;
+  return false;
+}`;
+
+// Case/space/punctuation-insensitive so masked or reformatted fields still count.
+const TEXT_LANDED_FN = `function(text) {
+  const norm = (s) => String(s || "").normalize("NFKC").toLowerCase().replace(/[\\s\\p{P}\\p{S}]+/gu, "");
+  const want = norm(text);
+  const has = (v) => want ? norm(v).includes(want) : String(v || "").includes(text);
+  const read = (el) => {
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value;
+    if (el instanceof HTMLElement && el.isContentEditable) return el.innerText || el.textContent || "";
+    return null;
+  };
+  let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  const fields = [this, a];
+  if (this instanceof Element) {
+    const inner = this.querySelector("input, textarea, [contenteditable]");
+    if (inner) fields.push(inner);
+  }
+  let shows = "";
+  for (const el of fields) {
+    const v = read(el);
+    if (v === null) continue;
+    if (has(v)) return { ok: true };
+    if (!shows) shows = v;
+  }
+  return { ok: false, shows };
+}`;
+
+type ClickPoint =
+  | { ok: true; x: number; y: number }
+  | { ok: false; cover?: string; offscreen?: boolean; x?: number; y?: number };
+
+/**
+ * Pick a frame-viewport point that hit-tests to the element. Tries the box center,
+ * then each line fragment (a wrapped link's center can sit between its lines).
+ * Hit-tests in the element's own tree scope and walks slots and shadow hosts, so
+ * controls inside web components are not reported as covered by their host.
+ */
+const CLICK_POINT_FN = `function() {
+  if (!(this instanceof Element)) return null;
+  const box = this.getBoundingClientRect();
+  let rects = [box, ...Array.from(this.getClientRects())];
+  if (box.width < 2 || box.height < 2) {
+    // An inline link under font-size:0 has an empty own box; its children carry the pixels.
+    rects = [];
+    for (const child of Array.from(this.querySelectorAll("*")).slice(0, 64)) {
+      for (const rect of Array.from(child.getClientRects())) {
+        if (rect.width >= 2 && rect.height >= 2) rects.push(rect);
+      }
+    }
+    if (!rects.length) return null;
+  }
+  const view = this.ownerDocument.defaultView;
+  const width = view ? view.innerWidth : 0;
+  const height = view ? view.innerHeight : 0;
+  const root = this.getRootNode();
+  const scope = root && typeof root.elementFromPoint === "function" ? root : this.ownerDocument;
+  const up = (node) => node.assignedSlot || node.parentNode || node.host || null;
+  const target = this;
+  const owns = (hit) => {
+    for (let node = hit; node; node = up(node)) if (node === target) return true;
+    // Light-DOM children of our shadow host render inside the component.
+    return Boolean(root && root.host && root.host.contains(hit));
+  };
+  const ancestor = (hit) => {
+    for (let node = up(target); node; node = up(node)) if (node === hit) return true;
+    return false;
+  };
+  let first = null;
+  for (const rect of rects) {
+    const left = Math.max(rect.left, 0);
+    const top = Math.max(rect.top, 0);
+    const right = width > 0 ? Math.min(rect.right, width) : rect.right;
+    const bottom = height > 0 ? Math.min(rect.bottom, height) : rect.bottom;
+    if (right - left < 1 || bottom - top < 1) continue;
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    const hit = scope.elementFromPoint(x, y);
+    if (!hit) continue;
+    if (owns(hit)) return { ok: true, x, y };
+    if (!first) first = { x, y, hit };
+  }
+  if (!first) return { ok: false, offscreen: true };
+  // An ancestor under the point means the target ignores pointer events; the click reaches the ancestor.
+  if (ancestor(first.hit)) return { ok: true, x: first.x, y: first.y };
+  const cover = (first.hit.getAttribute("aria-label") || first.hit.textContent || "")
+    .replace(/\\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+  return { ok: false, cover, x: first.x, y: first.y };
+}`;
+
+/** Where the frame's viewport starts in page-viewport CSS pixels (inside border and padding). */
+async function frameOffset(page: Page, frame: Frame): Promise<{ x: number; y: number }> {
+  if (frame === page.mainFrame()) return { x: 0, y: 0 };
+  const element = await frame.frameElement().catch(() => null);
+  if (!element) return { x: 0, y: 0 };
+  try {
+    const box = await element.boundingBox();
+    if (!box) return { x: 0, y: 0 };
+    const inset = await element
+      .evaluate((node) => {
+        const el = node as Element;
+        const style = getComputedStyle(el);
+        return {
+          x: el.clientLeft + (Number.parseFloat(style.paddingLeft) || 0),
+          y: el.clientTop + (Number.parseFloat(style.paddingTop) || 0),
+        };
+      })
+      .catch(() => ({ x: 0, y: 0 }));
+    return { x: box.x + inset.x, y: box.y + inset.y };
+  } catch {
+    return { x: 0, y: 0 };
+  } finally {
+    await element.dispose().catch(() => {});
+  }
+}
+
+/**
+ * An overlay in a parent document (cookie bar, modal backdrop) can cover the iframe
+ * itself; the in-frame hit test cannot see that. Returns the cover text, or null.
+ */
+async function coveredFrame(
+  page: Page,
+  frame: Frame,
+  point: { x: number; y: number },
+): Promise<string | null> {
+  for (let child = frame; child !== page.mainFrame(); ) {
+    const parent = child.parentFrame();
+    if (!parent) return null;
+    const element = await child.frameElement().catch(() => null);
+    if (!element) return null;
+    const origin = await frameOffset(page, parent);
+    const cover = await element
+      .evaluate(
+        (node, at) => {
+          const root = node.getRootNode() as Document | ShadowRoot;
+          const scope = typeof root.elementFromPoint === "function" ? root : document;
+          const hit = scope.elementFromPoint(at.x, at.y);
+          if (!hit || hit === node) return null;
+          const text = (hit.getAttribute("aria-label") || hit.textContent || "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 80);
+          return text || "another element covers the frame";
+        },
+        { x: point.x - origin.x, y: point.y - origin.y },
+      )
+      .catch(() => null);
+    await element.dispose().catch(() => {});
+    if (cover) return cover;
+    child = parent;
+  }
+  return null;
+}
+
+/**
+ * Settle-time click for a cookie/consent control: pointer first, one retry after a
+ * short wait (banners animate in), then a DOM click. The DOM fallback is limited to
+ * consent dismissal; model-driven clicks keep the OCCLUDED gate.
+ */
+export async function dismissConsent(page: Page, ref: AxRef): Promise<"pointer" | "dom"> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await actOnRef(page, ref, "click");
+      return "pointer";
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!message.startsWith("OCCLUDED")) throw err;
+      await page.waitForTimeout(300).catch(() => {});
+    }
+  }
+  const frame = page.frames()[ref.frameIndex] ?? page.mainFrame();
+  if (ref.backendNodeId === undefined) throw new Error("STALE_REF: element has no backend node");
+  const { client } = await openFrameSession(page, frame);
+  try {
+    await client.send("DOM.enable").catch(() => {});
+    const resolved = (await client.send("DOM.resolveNode", {
+      backendNodeId: ref.backendNodeId,
+    })) as { object?: { objectId?: string } };
+    const objectId = resolved.object?.objectId;
+    if (!objectId) throw new Error("STALE_REF: element is gone");
+    await client.send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: "function() { if (this instanceof HTMLElement) this.click(); }",
+    });
+    return "dom";
   } finally {
     await client.detach().catch(() => {});
   }
@@ -240,7 +735,7 @@ export async function actFormOnRef(
 ): Promise<{ ok: boolean; detail: string }> {
   const frame = page.frames()[ref.frameIndex] ?? page.mainFrame();
   if (ref.backendNodeId === undefined) throw new Error("STALE_REF: element has no backend node");
-  const client = await page.context().newCDPSession(frame);
+  const { client } = await openFrameSession(page, frame);
   try {
     await client.send("DOM.enable").catch(() => {});
     const resolved = (await client.send("DOM.resolveNode", {
@@ -503,10 +998,16 @@ export async function captureJpeg(page: Page): Promise<{ data: string; bytes: nu
 }
 
 async function readFrame(page: Page, frame: Frame, frameIndex: number): Promise<AxInput[]> {
-  const client = await page.context().newCDPSession(frame);
+  const session = await openFrameSession(page, frame, true);
+  const { client } = session;
   try {
+    // Without its CDP id, a shared frame would re-read the ancestor's tree.
+    if (session.shared && !session.frameId) return [];
     await client.send("Accessibility.enable").catch(() => {});
-    const tree = (await client.send("Accessibility.getFullAXTree")) as { nodes?: CdpAxNode[] };
+    const tree = (await client.send(
+      "Accessibility.getFullAXTree",
+      session.frameId ? { frameId: session.frameId } : {},
+    )) as { nodes?: CdpAxNode[] };
     const raw = tree.nodes ?? [];
     const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
     const draft = raw.map((node) => ({
@@ -766,7 +1267,12 @@ function typeFn(action: "type" | "select"): string {
   if (action === "select") {
     return `function(label) {
       if (this instanceof HTMLSelectElement) {
-        const option = [...this.options].find((item) => item.label === label || item.value === label || item.text === label);
+        const options = [...this.options];
+        const wanted = String(label || '').trim().toLowerCase();
+        const text = (item) => (item.label || item.text || item.value || '').trim().toLowerCase();
+        const option =
+          options.find((item) => item.label === label || item.value === label || item.text === label) ||
+          (wanted ? options.find((item) => text(item) === wanted) || options.find((item) => text(item).includes(wanted)) : undefined);
         if (!option) return 'miss';
         this.value = option.value;
         this.dispatchEvent(new Event('input', { bubbles: true }));
@@ -794,9 +1300,18 @@ function typeFn(action: "type" | "select"): string {
       return 'value';
     }
     if (this.isContentEditable || this.getAttribute('contenteditable') === 'true') {
-      this.textContent = text;
-      this.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
+      // Let the harness Control+A + insertText so ProseMirror/Lexical/Gmail see real keystrokes.
+      return 'edit';
+    }
+    const inner = this.querySelector("input:not([type=hidden]):not([disabled]), textarea:not([disabled]), [contenteditable='true'], [contenteditable='']");
+    if (inner instanceof HTMLInputElement || inner instanceof HTMLTextAreaElement) {
+      inner.focus();
+      setValue(inner, text);
       return 'value';
+    }
+    if (inner instanceof HTMLElement) {
+      inner.focus();
+      return 'edit';
     }
     return 'focus';
   }`;

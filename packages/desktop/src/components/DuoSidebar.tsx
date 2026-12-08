@@ -1,6 +1,6 @@
 import { Popover } from "@radix-ui/themes";
-import { PanelLeft, Plus, Search, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ChevronDown, MoreHorizontal, PanelLeft, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
 export type DuoSidebarNavItem = {
@@ -22,7 +22,8 @@ export type DuoSidebarBot = {
 type DuoSidebarProps = {
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  navItems: readonly DuoSidebarNavItem[];
+  primaryNavItems: readonly DuoSidebarNavItem[];
+  moreNavItems: readonly DuoSidebarNavItem[];
   activeNavId: string;
   shortcutMod: string;
   bots: readonly DuoSidebarBot[];
@@ -44,10 +45,39 @@ type DuoSidebarProps = {
 
 type LibraryFilter = "agents" | "chats" | "running";
 
+function NavButton({
+  item,
+  active,
+  collapsed,
+  shortcutHint,
+}: {
+  item: DuoSidebarNavItem;
+  active: boolean;
+  collapsed: boolean;
+  shortcutHint: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`duo-sb-nav-btn${active ? " is-active" : ""}`}
+      aria-current={active ? "page" : undefined}
+      disabled={item.disabled}
+      title={`${item.tooltip} · ${shortcutHint}`}
+      onClick={item.onClick}
+    >
+      <span className="duo-sb-nav-icon" aria-hidden="true">
+        {item.icon}
+      </span>
+      {!collapsed && <span className="duo-sb-nav-label">{item.label}</span>}
+    </button>
+  );
+}
+
 export function DuoSidebar({
   collapsed,
   onToggleCollapsed,
-  navItems,
+  primaryNavItems,
+  moreNavItems,
   activeNavId,
   shortcutMod,
   bots,
@@ -67,7 +97,18 @@ export function DuoSidebar({
   connectPanel,
 }: DuoSidebarProps) {
   const [filter, setFilter] = useState<LibraryFilter>("agents");
+  const [moreOpen, setMoreOpen] = useState(false);
   const query = botQuery.trim().toLowerCase();
+
+  const moreActive = useMemo(
+    () => moreNavItems.some((item) => item.id === activeNavId),
+    [moreNavItems, activeNavId],
+  );
+
+  useEffect(() => {
+    if (moreActive) setMoreOpen(true);
+  }, [moreActive]);
+
   let visibleBots = query
     ? bots.filter(
         (bot) => bot.name.toLowerCase().includes(query) || bot.role.toLowerCase().includes(query),
@@ -124,25 +165,52 @@ export function DuoSidebar({
       )}
 
       <nav className="duo-sb-nav" aria-label="Pages">
-        {navItems.map((item, index) => {
-          const active = activeNavId === item.id;
-          return (
+        {primaryNavItems.map((item, index) => (
+          <NavButton
+            key={item.id}
+            item={item}
+            active={activeNavId === item.id}
+            collapsed={collapsed}
+            shortcutHint={`${shortcutMod}${index + 1}`}
+          />
+        ))}
+
+        {moreNavItems.length > 0 && (
+          <div className={`duo-sb-more${moreOpen || moreActive ? " is-open" : ""}`}>
             <button
-              key={item.id}
               type="button"
-              className={`duo-sb-nav-btn${active ? " is-active" : ""}`}
-              aria-current={active ? "page" : undefined}
-              disabled={item.disabled}
-              title={`${item.tooltip} · ${shortcutMod}${index + 1}`}
-              onClick={item.onClick}
+              className={`duo-sb-nav-btn duo-sb-more-toggle${moreActive && !moreOpen ? " is-active" : ""}`}
+              aria-expanded={moreOpen}
+              title="More"
+              onClick={() => setMoreOpen((value) => !value)}
             >
               <span className="duo-sb-nav-icon" aria-hidden="true">
-                {item.icon}
+                <MoreHorizontal className="glyph" />
               </span>
-              {!collapsed && <span className="duo-sb-nav-label">{item.label}</span>}
+              {!collapsed && <span className="duo-sb-nav-label">More</span>}
+              {!collapsed && (
+                <ChevronDown
+                  className={`duo-sb-more-chevron${moreOpen ? " is-open" : ""}`}
+                  size={16}
+                  aria-hidden="true"
+                />
+              )}
             </button>
-          );
-        })}
+            <div className={`duo-sb-more-panel${moreOpen ? " is-open" : ""}`} aria-hidden={!moreOpen}>
+              <div className="duo-sb-more-inner">
+                {moreNavItems.map((item, index) => (
+                  <NavButton
+                    key={item.id}
+                    item={item}
+                    active={activeNavId === item.id}
+                    collapsed={collapsed}
+                    shortcutHint={`${shortcutMod}${primaryNavItems.length + index + 1}`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </nav>
 
       <div className="duo-sb-section">

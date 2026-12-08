@@ -65,13 +65,16 @@ import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import {
   type ToolLogEntry,
+  UNVERIFIED_TURN_NUDGE,
   browserFailureMessage,
+  computerResultFlags,
   countBrowserActions,
   detectFallbacks,
   enforceHonestSummary,
   filterCatalogForComputerMode,
   isBrowserDisconnectError,
   isComputerModeTask,
+  shouldHoldTurnForUnverified,
 } from "./computer-mode.ts";
 import {
   describeConnectedConnectors,
@@ -298,6 +301,7 @@ function activityLabelFor(name: string, args: Record<string, unknown>): string {
   if (note) return note;
   if (name === "Computer" || action !== name) {
     if (action === "plan") return "Updating the plan";
+    if (action === "marks") return "Painting screen marks";
     if (action === "click" || action === "double_click")
       return query ? `Clicking “${query}”` : `Clicking${mark}`;
     if (action === "type") return query ? `Typing in “${query}”` : "Typing";
@@ -315,6 +319,31 @@ function activityLabelFor(name: string, args: Record<string, unknown>): string {
   if (name === "BrowserScreenshot") return "Looking at the screen";
   if (name === "BrowserScroll") return "Scrolling";
   return action;
+}
+
+/** When Computer returns nextAction after a stuck loop, surface it in the live activity strip. */
+function nextActionActivityLabel(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const row = result as {
+    nextAction?: unknown;
+    blockedSignature?: unknown;
+    result?: { nextAction?: unknown; blockedSignature?: unknown };
+  };
+  const next =
+    row.nextAction && typeof row.nextAction === "object"
+      ? (row.nextAction as Record<string, unknown>)
+      : row.result?.nextAction && typeof row.result.nextAction === "object"
+        ? (row.result.nextAction as Record<string, unknown>)
+        : null;
+  if (!next) return undefined;
+  const action = typeof next.action === "string" ? next.action : "next";
+  const ref = typeof next.ref === "string" ? next.ref : "";
+  const url = typeof next.url === "string" ? next.url.slice(0, 40) : "";
+  if (action === "click" && ref) return `Try ${ref} next`;
+  if (action === "navigate" && url) return `Try opening ${url}`;
+  if (action === "marks") return "Try marks next";
+  if (action === "snapshot") return "Snapshot again";
+  return `Try ${action} next`;
 }
 
 function toolModality(result: unknown): "text" | "screenshot" | undefined {
@@ -943,6 +972,7 @@ ${server.cachedTools
   let desktopUsedThisTurn = false;
   const userPromptText = String(turnRow?.input?.prompt ?? "");
   const toolLog: ToolLogEntry[] = [];
+  let unverifiedHolds = 0;
   let browserConnectFailed: string | null = null;
   let livePlan = "";
   let liveChecklist: Array<{
@@ -1734,13 +1764,14 @@ ${server.cachedTools
         if (BROWSER_TOOLS.has(tc.name)) {
           const thumb = shots?.[0]?.data;
           const modality = toolModality(tr.result);
+          const nextHint = nextActionActivityLabel(tr.result);
           ctx.send({
             type: "activity",
             agentId: ctx.agentId,
             runId: ctx.runId,
             step: stepIndex + 1,
             stepBudget,
-            label: activityLabelFor(tc.name, tc.args),
+            label: nextHint ?? activityLabelFor(tc.name, tc.args),
             ...(livePlan ? { plan: livePlan } : {}),
             ...(liveChecklist.length ? { checklist: liveChecklist } : {}),
             ...(thumb && thumb.length <= 48_000 ? { thumbnail: thumb } : {}),
@@ -1824,11 +1855,28 @@ ${server.cachedTools
 
         if (!tr.isError && BROWSER_TOOLS.has(tc.name)) desktopUsedThisTurn = true;
 
+        const resultFlags = computerResultFlags(tc.args, tr.result);
+        const askUserFlag =
+          tr.result && typeof tr.result === "object" && "askUser" in tr.result
+            ? Boolean((tr.result as { askUser?: unknown }).askUser)
+            : false;
         toolLog.push({
           name: tc.name,
           args: tc.args,
           ok: !tr.isError,
           ...(tr.isError ? { error: toolErrorMessage(tr.result) || "tool error" } : {}),
+          ...resultFlags,
+          ...(!tr.isError && typeof tr.result === "object" && tr.result
+            ? {
+                result: String(
+                  (tr.result as { outline?: unknown; expectation?: unknown; message?: unknown })
+                    .outline ??
+                    (tr.result as { expectation?: unknown }).expectation ??
+                    (tr.result as { message?: unknown }).message ??
+                    "",
+                ).slice(0, 4_000),
+              }
+            : {}),
         });
         for (const line of detectFallbacks(toolLog.slice(-1))) {
           ctx.send({
@@ -1839,6 +1887,53 @@ ${server.cachedTools
             stepBudget,
             label: line,
           });
+        }
+
+        // Auto-handoff when Computer asks for the user (login/captcha/password/auth wall).
+        if (
+          !tr.isError &&
+          askUserFlag &&
+          (tc.name === "Computer" || tc.name === "SecureHandoff") &&
+          tc.name !== "SecureHandoff"
+        ) {
+          const reason = String(
+            (tr.result as { message?: unknown })?.message ??
+              "Login, captcha, or verification needs the user",
+          ).slice(0, 240);
+          ctx.send({
+            type: "activity",
+            agentId: ctx.agentId,
+            runId: ctx.runId,
+            step: stepIndex + 1,
+            stepBudget,
+            label: `Secure handoff: ${reason}`.slice(0, 120),
+          });
+          const returned = await requestHandoff(ctx, reason);
+          exchangeMessages.push({
+            role: "tool",
+            content: JSON.stringify({
+              ...(typeof tr.result === "object" && tr.result ? tr.result : { result: tr.result }),
+              askUser: true,
+              handoff: returned ? "returned" : "cancelled",
+              instruction: returned
+                ? "User returned control. Screenshot/snapshot again. If askUser is still true, call SecureHandoff again. Otherwise continue the task."
+                : "Handoff cancelled. Do not guess passwords or captchas. SendToUser with what blocked you.",
+            }),
+            toolCallId: tc.id,
+            name: tc.name,
+          });
+          ctx.send({
+            type: "toolEnd",
+            agentId: ctx.agentId,
+            runId: ctx.runId,
+            toolName: tc.name,
+            result: presentToolResult({
+              askUser: true,
+              handoff: returned ? "returned" : "cancelled",
+              message: reason,
+            }),
+          });
+          continue;
         }
 
         if (tc.name === "SendToUser" && !tr.isError) {
@@ -1861,10 +1956,32 @@ ${server.cachedTools
               });
             }
           }
-          if (honesty.blocked && computerMode && countBrowserActions(toolLog) === 0) {
+          const unverifiedClaim = honesty.unverified === true;
+          if (
+            honesty.blocked &&
+            !unverifiedClaim &&
+            computerMode &&
+            countBrowserActions(toolLog) === 0
+          ) {
             endTurnFlag = true;
             stoppedOnTools = true;
           }
+          // An unverified success claim is delivered with its note. The turn stays open a
+          // bounded number of times; it never force-ends a message sent with endTurn false.
+          const holdTurn = shouldHoldTurnForUnverified({
+            unverified: unverifiedClaim,
+            endTurn,
+            computerMode,
+            holds: unverifiedHolds,
+          });
+          if (holdTurn) unverifiedHolds += 1;
+          const deliverEndTurn = holdTurn
+            ? false
+            : unverifiedClaim
+              ? endTurn
+              : honesty.blocked
+                ? true
+                : endTurn;
           sendToUserContents.push(content);
           if (ctx.bot.role === "subagent") {
             ctx.subagentResult = content;
@@ -1875,10 +1992,15 @@ ${server.cachedTools
               agentId: ctx.agentId,
               runId: ctx.runId,
               content,
-              endTurn: honesty.blocked ? true : endTurn,
+              endTurn: deliverEndTurn,
             });
           }
-          if (endTurn || honesty.blocked) endTurnFlag = true;
+          if (holdTurn) {
+            endTurnFlag = false;
+            exchangeMessages.push({ role: "user", content: UNVERIFIED_TURN_NUDGE });
+          } else if (deliverEndTurn) {
+            endTurnFlag = true;
+          }
         }
 
         exchangeMessages.push({

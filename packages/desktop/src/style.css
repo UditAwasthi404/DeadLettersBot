@@ -624,28 +624,68 @@ html[data-platform="darwin"] .brand {
   border-radius: var(--legacy-size-40);
 }
 
+.agent-avatar .kitty-mark {
+  display: block;
+  overflow: visible;
+}
+
+.agent-avatar .kitty-mark-face {
+  fill: var(--kitty-face, #f8f4ff);
+}
+
+.agent-avatar .kitty-mark-eye {
+  fill: var(--kitty-ink, #352e58);
+  stroke: var(--kitty-ink, #352e58);
+}
+
+.agent-avatar .kitty-mark-blush {
+  fill: var(--kitty-blush, rgba(244, 114, 182, 0.45));
+}
+
 .agent-avatar.tone-0 {
-  color: var(--tone-teal);
-  background: color-mix(in srgb, var(--tone-teal) 16%, transparent);
-  border-color: color-mix(in srgb, var(--tone-teal) 26%, transparent);
+  color: #7dd3c0;
+  background: color-mix(in srgb, #7dd3c0 18%, transparent);
+  border-color: color-mix(in srgb, #7dd3c0 30%, transparent);
+  --kitty-face: #f3fffb;
+  --kitty-ink: #1f4f46;
+  --kitty-blush: rgba(45, 212, 191, 0.35);
 }
 
 .agent-avatar.tone-1 {
-  color: var(--tone-amber);
-  background: color-mix(in srgb, var(--tone-amber) 16%, transparent);
-  border-color: color-mix(in srgb, var(--tone-amber) 26%, transparent);
+  color: #b4a7f5;
+  background: color-mix(in srgb, #b4a7f5 20%, transparent);
+  border-color: color-mix(in srgb, #b4a7f5 32%, transparent);
+  --kitty-face: #f8f4ff;
+  --kitty-ink: #352e58;
+  --kitty-blush: rgba(196, 181, 253, 0.55);
 }
 
 .agent-avatar.tone-2 {
-  color: var(--tone-blue);
-  background: color-mix(in srgb, var(--tone-blue) 16%, transparent);
-  border-color: color-mix(in srgb, var(--tone-blue) 26%, transparent);
+  color: #8ab4f8;
+  background: color-mix(in srgb, #8ab4f8 18%, transparent);
+  border-color: color-mix(in srgb, #8ab4f8 30%, transparent);
+  --kitty-face: #f3f8ff;
+  --kitty-ink: #1e3a5f;
+  --kitty-blush: rgba(125, 211, 252, 0.45);
 }
 
 .agent-avatar.tone-3 {
-  color: var(--tone-rose);
-  background: color-mix(in srgb, var(--tone-rose) 16%, transparent);
-  border-color: color-mix(in srgb, var(--tone-rose) 26%, transparent);
+  color: #f0a0b0;
+  background: color-mix(in srgb, #f0a0b0 18%, transparent);
+  border-color: color-mix(in srgb, #f0a0b0 30%, transparent);
+  --kitty-face: #fff5f7;
+  --kitty-ink: #5c2430;
+  --kitty-blush: rgba(251, 113, 133, 0.42);
+}
+
+.agent-avatar--agent {
+  padding: 0;
+  overflow: hidden;
+}
+
+.agent-avatar--agent .kitty-mark {
+  width: 100%;
+  height: 100%;
 }
 
 .agent-avatar--user {
@@ -663,11 +703,10 @@ html[data-platform="darwin"] .brand {
   transform: scale(1.03);
 }
 
-.bot-row.selected .agent-avatar {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--on-accent);
-  box-shadow: none;
+.bot-row.selected .agent-avatar,
+.duo-sb-bot.is-selected .agent-avatar {
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+  filter: saturate(1.05);
 }
 
 /* ---- Theme toggle ----------------------------------------------------- */
@@ -3369,10 +3408,25 @@ fieldset input[type="checkbox"] {
 }
 
 .agent-ghost-cursor {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 22px;
+  height: 22px;
+  margin: -2px 0 0 -2px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
   transition: transform 120ms var(--ease-out, var(--ease));
-  border-color: var(--accent);
   mix-blend-mode: normal;
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: transparent;
+  color: var(--accent, #5b8cff);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.85));
+}
+
+.agent-ghost-cursor svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .agent-ghost-cursor.is-click::before {

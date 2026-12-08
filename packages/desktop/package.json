@@ -9,7 +9,7 @@
     "electron": "tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs && electron .",
     "build": "vite build && tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs",
     "typecheck": "tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test": "bun test src/local-daemon.test.ts src/rfb.test.ts && pnpm test:ui",
+    "test": "bun test src/local-daemon.test.ts src/rfb.test.ts src/design/personalization.test.ts && pnpm test:ui",
     "test:ui": "vitest run",
     "lint": "stylelint \"src/**/*.css\" && biome check src/command-palette.tsx src/titlebar.tsx src/design/tokens.ts src/i18n/index.ts vitest.config.ts src/test-setup.ts",
     "start": "node ./ensure-cjs-package.mjs && electron .",

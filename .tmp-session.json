@@ -1,0 +1,5 @@
+{
+  "baseUrl": "http://127.0.0.1:8787",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY2NvdW50SWQiOiIyZWFlYTVkOS1jOTY2LTRlZGItOWUxZC1lZjlhNTVkNWQ0YzMiLCJzdWIiOiJ1ZGl0QGdtYWlsLmNvbSIsInNjb3BlcyI6WyJhZG1pbiJdLCJzZXNzaW9uVmVyc2lvbiI6MCwiZXhwIjoxNzk3MTUzOTQ1fQ.v0rh2Si0gVMMr03dR-JUxkYO5t8TbZSsExuLXWE9Cxk",
+  "accountId": "2eaea5d9-c966-4edb-9e1d-ef9a55d5d4c3"
+}

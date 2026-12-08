@@ -1,20 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type ComputerStep,
+  COMPUTER_DESCRIPTION,
+  COMPUTER_PARAMETERS,
   type TargetElement,
+  assembleComputerBatch,
   compactOlderComputerResults,
+  computerBatchStopReason,
   cssToImage,
   cssToScreen,
   findElement,
   imageToCss,
   interpretClickSelector,
   jpegSize,
+  nextActionFromStuck,
+  treeStuckFingerprint,
   nextJpegQuality,
+  normalizeComputerRequest,
   normalizeKey,
   normalizeNavigateUrl,
   noteStuck,
+  parseComputerRequest,
   presentToolResult,
+  rebaseStuck,
+  refActionSignature,
+  batchSignature,
+  repairRef,
   resolveElement,
 } from "./computer-use.ts";
+
+function normalizedArgs(args: Record<string, unknown>) {
+  const parsed = parseComputerRequest(args);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return normalizeComputerRequest(parsed.request);
+}
 
 const geo = {
   imageWidth: 640,
@@ -193,6 +212,185 @@ describe("computer-use guards", () => {
     expect(third.stuck).toBe(true);
   });
 
+  test("flags the second identical unchanged action and resets when the page changed", () => {
+    const first = noteStuck({ signature: "", fingerprint: "", repeats: 0 }, "click|@e1", "F");
+    expect(first.stuck).toBe(false);
+    const second = noteStuck(first.state, "click|@e1", "F");
+    expect(second.stuck).toBe(true);
+    expect(second.state.repeats).toBe(1);
+    // ArrowDown in a list repeats but moves the highlight: not a loop.
+    const moved = noteStuck(second.state, "click|@e1", "F", true);
+    expect(moved.stuck).toBe(false);
+    expect(moved.state.repeats).toBe(0);
+    const other = noteStuck(second.state, "click|@e2", "F");
+    expect(other.stuck).toBe(false);
+  });
+
+  test("recovery rebases the fingerprint without dropping the repeat count", () => {
+    const stuck = noteStuck(
+      noteStuck({ signature: "", fingerprint: "", repeats: 0 }, "click|@e1", "F").state,
+      "click|@e1",
+      "F",
+    ).state;
+    const rebased = rebaseStuck(stuck, "F-after-tab");
+    expect(rebased.repeats).toBe(1);
+    const next = noteStuck(rebased, "click|@e1", "F-after-tab");
+    expect(next.stuck).toBe(true);
+    expect(next.state.repeats).toBe(2);
+  });
+
+  test("a query bound to a ref, a mark, and the ref itself share one signature", () => {
+    const viaQuery = refActionSignature({ action: "click", query: "Stay", ref: "@e1" }, "@e1");
+    const viaRef = refActionSignature({ action: "click", ref: "@e1" }, "@e1");
+    const viaMark = refActionSignature({ action: "click", mark: 1, ref: "@e1" }, "@e1");
+    const qualified = refActionSignature({ action: "click", ref: "@sabc:e1" }, "@sabc:e1");
+    expect(viaQuery).toBe(viaRef);
+    expect(viaMark).toBe(viaRef);
+    expect(qualified).toBe(viaRef);
+    expect(refActionSignature({ action: "click", ref: "@e2" }, "@e2")).not.toBe(viaRef);
+    expect(refActionSignature({ action: "type", ref: "@e1", text: "hi" }, "@e1")).not.toBe(viaRef);
+  });
+
+  test("batch signature is order sensitive", () => {
+    const ab = batchSignature([
+      { action: "click", ref: "@e1" },
+      { action: "key", key: "Enter" },
+    ]);
+    const ba = batchSignature([
+      { action: "key", key: "Enter" },
+      { action: "click", ref: "@e1" },
+    ]);
+    expect(ab).toContain("batch[");
+    expect(ab).not.toBe(ba);
+    expect(
+      batchSignature([
+        { action: "click", ref: "@e1" },
+        { action: "key", key: "Enter" },
+      ]),
+    ).toBe(ab);
+  });
+
+  test("repairRef cleans wrapped and numeric refs and keeps bare DOM refs", () => {
+    expect(repairRef(5)).toBe("@e5");
+    expect(repairRef("5")).toBe("@e5");
+    expect(repairRef("[@e3]")).toBe("@e3");
+    expect(repairRef("ref=@e7")).toBe("@e7");
+    expect(repairRef("@ e2")).toBe("@e2");
+    expect(repairRef("@e4,")).toBe("@e4");
+    expect(repairRef("e9")).toBe("e9");
+    expect(repairRef("@sabc:e1")).toBe("@sabc:e1");
+  });
+
+  test("normalize repairs soft argument mistakes instead of rejecting the call", () => {
+    const stringMark = normalizedArgs({ action: "click", mark: "5" });
+    expect(stringMark.ok && stringMark.request.ref).toBe("@e5");
+    const badgeMark = normalizedArgs({ action: "click", mark: "@e6" });
+    expect(badgeMark.ok && badgeMark.request.ref).toBe("@e6");
+    const numericRef = normalizedArgs({ action: "click", ref: 3 });
+    expect(numericRef.ok && numericRef.request.ref).toBe("@e3");
+    const dashed = normalizedArgs({ action: "Double-Click", ref: "@e2" });
+    expect(dashed.ok && dashed.request.action).toBe("double_click");
+    const goto = normalizedArgs({ action: "goto", url: "example.com" });
+    expect(goto.ok && goto.request.action).toBe("navigate");
+    expect(goto.ok && goto.request.url).toBe("https://example.com/");
+    const queryUrl = normalizedArgs({ action: "navigate", query: "news.ycombinator.com" });
+    expect(queryUrl.ok && queryUrl.request.url).toBe("https://news.ycombinator.com/");
+    const keyText = normalizedArgs({ action: "key", text: "Enter" });
+    expect(keyText.ok && keyText.request.key).toBe("Enter");
+    const up = normalizedArgs({ action: "scroll", delta: "-300" });
+    expect(up.ok && up.request.delta).toBe(300);
+    expect(up.ok && up.request.direction).toBe("up");
+    const typedValue = normalizedArgs({ action: "type", ref: "@e1", value: "hi" });
+    expect(typedValue.ok && typedValue.request.text).toBe("hi");
+    const xy = normalizedArgs({ action: "click", x: "120", y: "48" });
+    expect(xy.ok && xy.request.x).toBe(120);
+
+    const batch = normalizedArgs({
+      actions: [
+        { action: "Click", mark: "2" },
+        { action: "press", text: "Enter" },
+      ],
+    });
+    expect(batch.ok).toBe(true);
+    if (!batch.ok) return;
+    expect(batch.request.actions?.[0]?.ref).toBe("@e2");
+    expect(batch.request.actions?.[1]?.action).toBe("key");
+    expect(batch.request.actions?.[1]?.key).toBe("Enter");
+  });
+
+  test("normalize rejects a navigate target that is not a web address", () => {
+    const script = normalizedArgs({ action: "navigate", url: "javascript:alert(1)" });
+    expect(script.ok).toBe(false);
+    if (script.ok) return;
+    expect(script.error).toMatch(/http/);
+    expect(script.nextAction).toEqual({ action: "snapshot" });
+    const spaced = normalizedArgs({ action: "navigate", url: "not a url" });
+    expect(spaced.ok).toBe(false);
+    const plainQuery = normalizedArgs({ action: "navigate", query: "weather today" });
+    expect(plainQuery.ok).toBe(false);
+    if (plainQuery.ok) return;
+    expect(plainQuery.error).toMatch(/requires url/);
+    const emptyPlan = normalizedArgs({ action: "plan", plan: "   " });
+    expect(emptyPlan.ok).toBe(false);
+  });
+
+  test("normalizeComputerRequest rejects empty plan and missing navigate url", () => {
+    const emptyPlan = parseComputerRequest({ action: "plan" });
+    expect(emptyPlan.ok).toBe(true);
+    if (!emptyPlan.ok) return;
+    const badPlan = normalizeComputerRequest(emptyPlan.request);
+    expect(badPlan.ok).toBe(false);
+    if (badPlan.ok) return;
+    expect(badPlan.error).toMatch(/plan text/i);
+    expect(badPlan.nextAction).toEqual({ action: "snapshot" });
+
+    const withText = parseComputerRequest({ action: "plan", text: "1. Open site\n2. Click go" });
+    expect(withText.ok).toBe(true);
+    if (!withText.ok) return;
+    const fixed = normalizeComputerRequest(withText.request);
+    expect(fixed.ok).toBe(true);
+    if (!fixed.ok) return;
+    expect(fixed.request.plan).toContain("Open site");
+
+    const noUrl = parseComputerRequest({ action: "navigate" });
+    expect(noUrl.ok).toBe(true);
+    if (!noUrl.ok) return;
+    const badNav = normalizeComputerRequest(noUrl.request);
+    expect(badNav.ok).toBe(false);
+
+    const markOnly = parseComputerRequest({ action: "click", mark: 4 });
+    expect(markOnly.ok).toBe(true);
+    if (!markOnly.ok) return;
+    const withRef = normalizeComputerRequest(markOnly.request);
+    expect(withRef.ok).toBe(true);
+    if (!withRef.ok) return;
+    expect(withRef.request.ref).toBe("@e4");
+  });
+
+  test("nextActionFromStuck prefers alternate click then marks", () => {
+    expect(
+      nextActionFromStuck({
+        repeats: 2,
+        alternate: { ref: "e7", mark: 7 },
+      }),
+    ).toEqual({ action: "click", ref: "@e7", mark: 7 });
+    expect(nextActionFromStuck({ repeats: 2, alternate: null })).toEqual({ action: "marks" });
+    expect(
+      nextActionFromStuck({ repeats: 3, alternate: null, recoveryKind: "scroll" }),
+    ).toEqual({ action: "scroll", direction: "down", delta: 480 });
+    expect(
+      nextActionFromStuck({ repeats: 4, alternate: null, recoveryKind: "keyboard" }),
+    ).toEqual({ action: "key", key: "Tab" });
+  });
+
+  test("tree stuck fingerprint ignores the snapshot id header", () => {
+    const stay = `[text] snapshot sabc page 1/1\n  @e1 button "Stay"\n`;
+    const same = `[text] snapshot sxyz page 1/1\n  @e1 button "Stay"\n`;
+    const other = `[text] snapshot sabc page 1/1\n  @e1 button "Go"\n`;
+    expect(treeStuckFingerprint("http://x", stay)).toBe(treeStuckFingerprint("http://x", same));
+    expect(treeStuckFingerprint("http://x", stay)).not.toBe(treeStuckFingerprint("http://x", other));
+  });
+
   test("keeps a mark on the same control after the DOM order changes", () => {
     const before = [
       element({ ref: "e1", role: "button", name: "Delete", selector: "button.delete" }),
@@ -242,5 +440,209 @@ describe("computer-use guards", () => {
     expect(shown.image).toBeUndefined();
     expect(shown.dataUrl).toBeUndefined();
     expect(shown.elements).toHaveLength(1);
+  });
+});
+
+describe("computer batch", () => {
+  test("schema accepts a batch of micro-steps and still requires a single action", () => {
+    const json = COMPUTER_PARAMETERS.toJSONSchema() as {
+      properties?: {
+        action?: { enum?: string[] };
+        actions?: {
+          maxItems?: number;
+          items?: { properties?: { action?: { enum?: string[] } } };
+        };
+      };
+      required?: string[];
+    };
+    expect(COMPUTER_DESCRIPTION).toContain("Batch up to 5");
+    expect(COMPUTER_DESCRIPTION).toContain("@vN");
+    expect(COMPUTER_DESCRIPTION).toContain("askUser");
+    expect(COMPUTER_DESCRIPTION).toContain("SecureHandoff");
+    expect(json.properties?.action?.enum).toContain("click");
+    expect(json.properties?.action?.enum).toContain("batch");
+    expect(json.required).toContain("action");
+    expect(json.required ?? []).not.toContain("actions");
+    expect(json.properties?.actions?.maxItems).toBe(5);
+    expect(json.properties?.actions?.items?.properties?.action?.enum).toContain("type");
+    expect(json.properties?.actions?.items?.properties?.action?.enum).not.toContain("batch");
+  });
+
+  test("actions without a top-level action run as a batch", () => {
+    const parsed = parseComputerRequest({
+      actions: [
+        { action: "click", mark: 4 },
+        { action: "type", text: "hello" },
+        { action: "key", key: "Enter" },
+      ],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.request.action).toBe("batch");
+    const normalized = normalizeComputerRequest(parsed.request);
+    expect(normalized.ok).toBe(true);
+    if (!normalized.ok) return;
+    expect(normalized.request.actions?.[0]?.ref).toBe("@e4");
+    expect(normalized.request.actions?.[1]?.text).toBe("hello");
+    expect(normalized.request.actions).toHaveLength(3);
+  });
+
+  test("a non-empty actions array overrides a single action", () => {
+    const parsed = parseComputerRequest({
+      action: "click",
+      ref: "@e1",
+      actions: [{ action: "navigate", text: "example.com" }],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const normalized = normalizeComputerRequest(parsed.request);
+    expect(normalized.ok).toBe(true);
+    if (!normalized.ok) return;
+    expect(normalized.request.action).toBe("batch");
+    expect(normalized.request.actions?.[0]?.url).toBe("https://example.com/");
+  });
+
+  test("an empty actions array leaves the single action alone", () => {
+    const parsed = parseComputerRequest({ action: "click", ref: "@e1", actions: [] });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const normalized = normalizeComputerRequest(parsed.request);
+    expect(normalized.ok).toBe(true);
+    if (!normalized.ok) return;
+    expect(normalized.request.action).toBe("click");
+    expect(normalized.request.ref).toBe("@e1");
+  });
+
+  test("normalize rejects an empty batch, a missing step action, and more than 5 steps", () => {
+    const empty = parseComputerRequest({ action: "batch" });
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    const rejected = normalizeComputerRequest(empty.request);
+    expect(rejected.ok).toBe(false);
+    if (rejected.ok) return;
+    expect(rejected.error).toMatch(/actions/i);
+
+    const missing = normalizeComputerRequest({
+      action: "batch",
+      actions: [{ text: "hi" } as ComputerStep],
+    });
+    expect(missing.ok).toBe(false);
+    if (missing.ok) return;
+    expect(missing.error).toMatch(/actions\[0\]/);
+
+    const tooMany = normalizeComputerRequest({
+      action: "batch",
+      actions: Array.from({ length: 6 }, () => ({ action: "wait" as const })),
+    });
+    expect(tooMany.ok).toBe(false);
+    if (tooMany.ok) return;
+    expect(tooMany.error).toMatch(/5/);
+
+    const parsed = parseComputerRequest({
+      action: "batch",
+      actions: Array.from({ length: 6 }, () => ({ action: "wait" })),
+    });
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(parsed.error).toMatch(/5/);
+  });
+
+  test("batch stops on failure, askUser, a dialog, or a missed expect", () => {
+    expect(computerBatchStopReason({ action: "click" }, { ok: true, verified: false })).toBeNull();
+    expect(
+      computerBatchStopReason({ action: "click", expect: "Hello" }, { ok: true, verified: false }),
+    ).toBe("expectation missed");
+    expect(computerBatchStopReason({ action: "type" }, { ok: false, message: "text is required" })).toBe(
+      "text is required",
+    );
+    expect(computerBatchStopReason({ action: "click" }, { ok: false, askUser: true })).toBe("askUser");
+    expect(
+      computerBatchStopReason({ action: "click" }, { ok: true, pendingDialog: { type: "confirm" } }),
+    ).toBe("pendingDialog");
+    expect(computerBatchStopReason({ action: "click" }, { error: "target closed" })).toMatch(/target closed/);
+  });
+
+  test("batch stops on a flagged loop, a budget stop, or a missed expect without verified", () => {
+    expect(
+      computerBatchStopReason(
+        { action: "click" },
+        { ok: false, blockedSignature: "click|@e1||||||", nextAction: { action: "snapshot" } },
+      ),
+    ).toMatch(/repeated no-op/);
+    expect(
+      computerBatchStopReason({ action: "click" }, { stopped: true, budget: "step budget used" }),
+    ).toBe("step budget used");
+    expect(
+      computerBatchStopReason(
+        { action: "navigate", expect: "Welcome" },
+        { ok: true, expectation: 'Did not see "Welcome".' },
+      ),
+    ).toBe("expectation missed");
+    expect(
+      computerBatchStopReason(
+        { action: "navigate", expect: "Welcome" },
+        { ok: true, verified: true, expectation: 'Saw "Welcome".' },
+      ),
+    ).toBeNull();
+  });
+
+  test("batch root keeps a popup that an earlier step opened", () => {
+    const assembled = assembleComputerBatch({
+      planned: 2,
+      stoppedEarly: false,
+      results: [
+        { ok: true, action: "click", popupTabId: "tab-2", download: { name: "a.pdf" } },
+        { ok: true, action: "type" },
+      ],
+    });
+    expect(assembled.popupTabId).toBe("tab-2");
+    expect(assembled.download).toEqual({ name: "a.pdf" });
+    const own = assembleComputerBatch({
+      planned: 2,
+      stoppedEarly: false,
+      results: [
+        { ok: true, action: "click", popupTabId: "tab-2" },
+        { ok: true, action: "click", popupTabId: "tab-3" },
+      ],
+    });
+    expect(own.popupTabId).toBe("tab-3");
+  });
+
+  test("batch result keeps only the last screenshot", () => {
+    const assembled = assembleComputerBatch({
+      planned: 2,
+      stoppedEarly: false,
+      results: [
+        {
+          ok: true,
+          action: "click",
+          outline: "before",
+          image: { mediaType: "image/jpeg", data: "FIRST" },
+        },
+        {
+          ok: true,
+          action: "type",
+          outline: "after",
+          image: { mediaType: "image/jpeg", data: "LAST" },
+          dataUrl: "data:image/jpeg;base64,LAST",
+        },
+      ],
+    }) as {
+      ok: boolean;
+      action: string;
+      outline?: string;
+      image?: { data: string };
+      steps: Array<{ action?: string; outline?: string; image?: unknown; dataUrl?: unknown }>;
+    };
+    expect(assembled.ok).toBe(true);
+    expect(assembled.action).toBe("batch");
+    expect(assembled.outline).toBe("after");
+    expect(assembled.image?.data).toBe("LAST");
+    expect(assembled.steps).toHaveLength(2);
+    expect(assembled.steps[0]?.image).toBeUndefined();
+    expect(assembled.steps[1]?.image).toBeUndefined();
+    expect(assembled.steps[1]?.dataUrl).toBeUndefined();
+    expect(assembled.steps[0]?.outline).toBe("before");
+    expect(assembled.steps[1]?.action).toBe("type");
   });
 });

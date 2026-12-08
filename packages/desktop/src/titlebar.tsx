@@ -18,7 +18,7 @@ export function WindowTitlebar({
     void window.agentOS?.windowControl?.(action).catch(onError);
   };
   return (
-    <div className="window-titlebar">
+    <div className="window-titlebar kitty-chrome">
       <div className="titlebar-leading">
         <button
           type="button"
@@ -42,10 +42,10 @@ export function WindowTitlebar({
         <kbd>{modifier}K</kbd>
       </button>
       {platform && platform !== "darwin" ? (
-        <div className="titlebar-controls">
+        <div className="titlebar-controls kitty-window-controls">
           <button
             type="button"
-            className="titlebar-button"
+            className="titlebar-button kitty-win-btn"
             aria-label={t("minimize")}
             onClick={() => control("minimize")}
           >
@@ -53,7 +53,7 @@ export function WindowTitlebar({
           </button>
           <button
             type="button"
-            className="titlebar-button"
+            className="titlebar-button kitty-win-btn"
             aria-label={t("maximize")}
             onClick={() => control("maximize")}
           >
@@ -61,7 +61,7 @@ export function WindowTitlebar({
           </button>
           <button
             type="button"
-            className="titlebar-button is-close"
+            className="titlebar-button kitty-win-btn is-close"
             aria-label={t("closeWindow")}
             onClick={() => control("close")}
           >

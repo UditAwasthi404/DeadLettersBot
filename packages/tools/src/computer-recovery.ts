@@ -1,6 +1,7 @@
 /** Planner hints and stuck-action recovery. No browser or network access. */
 
 import { type TargetElement, elementKey } from "./computer-use.ts";
+import { visualMarkRef } from "./visual-grounding.ts";
 
 export const PASTE_THRESHOLD = 120;
 
@@ -59,15 +60,132 @@ export function chooseRecovery(repeats: number, userNeeded: string | null): Reco
   };
 }
 
-export function alternateTarget(
-  elements: TargetElement[],
+/**
+ * Scroll or Tab the harness should run itself. Marks, snapshots, and other
+ * nextAction values stay hints for the model.
+ */
+export function autoRecoveryFromNextAction(
+  nextAction: Record<string, unknown> | undefined,
+): { kind: "scroll"; delta: number } | { kind: "tab" } | null {
+  if (!nextAction) return null;
+  if (nextAction.action === "scroll") {
+    const raw =
+      typeof nextAction.delta === "number" && Number.isFinite(nextAction.delta)
+        ? nextAction.delta
+        : 480;
+    const sign = nextAction.direction === "up" ? -1 : 1;
+    return { kind: "scroll", delta: sign * Math.abs(raw) };
+  }
+  if (nextAction.action === "key" && nextAction.key === "Tab") return { kind: "tab" };
+  return null;
+}
+
+export type ExpectRecoveryStep = "wait" | "retry" | "scroll";
+
+const RETRY_SAFE = new Set(["type", "select", "select_option", "set_date", "set_time", "focus"]);
+const CLICK_LIKE = new Set(["click", "double_click", "right_click"]);
+/** A click that may already be in flight on the server is never repeated blindly. */
+const NO_RETRY =
+  /\b(submit|send|post|publish|purchase|buy|pay|order|checkout|delete|remove|confirm|save|sign ?up|register)\b/i;
+
+/**
+ * The one recovery an action gets before an expect miss is reported: wait for
+ * late content, repeat the action when that is harmless, then scroll once.
+ * Typing and choosing a value are safe to repeat. A click repeats only when it
+ * changed nothing and its name does not look like a submit, purchase, or delete.
+ */
+export function expectRecoverySteps(input: {
+  action: string;
+  changed: boolean;
+  targetName?: string;
+  /** The action pressed Enter or otherwise submitted; repeating it would submit twice. */
+  submits?: boolean;
+}): ExpectRecoveryStep[] {
+  const quietClick =
+    CLICK_LIKE.has(input.action) && !input.changed && !NO_RETRY.test(input.targetName ?? "");
+  const repeatable = RETRY_SAFE.has(input.action) || quietClick;
+  return !input.submits && repeatable ? ["wait", "retry", "scroll"] : ["wait", "scroll"];
+}
+
+/** Button or link the tree (or a DOM read) can click. Anchors often arrive as role `a`. */
+const ALTERNATE_ROLES = new Set(["button", "link", "a"]);
+
+export interface AlternateCandidate {
+  ref: string;
+  role: string;
+  name?: string;
+  disabled?: boolean;
+  states?: readonly string[];
+}
+
+function alternateRefKey(ref: string | undefined): string {
+  if (!ref) return "";
+  const match = /(e\d+)$/i.exec(ref.trim());
+  return (match?.[1] ?? ref.trim().replace(/^@/, "")).toLowerCase();
+}
+
+function alternateDisabled(element: AlternateCandidate): boolean {
+  if (element.disabled) return true;
+  return element.states?.includes("disabled") === true;
+}
+
+/** Never offered as a recovery unless the failed control was itself one of these. */
+const RISKY_ALTERNATE =
+  /\b(delete|remove|purchase|buy|pay|checkout|place order|sign out|log ?out|unsubscribe|close account|discard)\b/i;
+
+function alternateIndex(key: string): number | null {
+  const match = /e(\d+)$/.exec(key);
+  return match?.[1] ? Number(match[1]) : null;
+}
+
+function nameWords(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((word) => word.length > 2);
+}
+
+/**
+ * Another enabled button or link, skipping the control that just failed.
+ * A same-named twin (hidden mobile/desktop copies) ranks first, then a name
+ * that shares a word, then the nearest control in tree order.
+ */
+export function alternateTarget<T extends AlternateCandidate>(
+  elements: readonly T[],
   failedRef?: string,
-): TargetElement | null {
-  return (
-    elements.find(
-      (element) => element.role === "button" && !element.disabled && element.ref !== failedRef,
-    ) ?? null
-  );
+  failedName?: string,
+): T | null {
+  const failed = alternateRefKey(failedRef);
+  const failedIndex = failed ? alternateIndex(failed) : null;
+  const wanted = (failedName ?? "").trim().toLowerCase();
+  const wantedWords = nameWords(wanted);
+  const riskyAllowed = Boolean(wanted) && RISKY_ALTERNATE.test(wanted);
+  let best: T | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (let order = 0; order < elements.length; order += 1) {
+    const element = elements[order];
+    if (!element || !ALTERNATE_ROLES.has(element.role)) continue;
+    if (alternateDisabled(element)) continue;
+    const key = alternateRefKey(element.ref);
+    if (failed && key === failed) continue;
+    const name = (element.name ?? "").trim().toLowerCase();
+    if (!riskyAllowed && RISKY_ALTERNATE.test(name)) continue;
+    let score = 0;
+    if (wanted && name === wanted) score += 1_000;
+    else if (wantedWords.length && nameWords(name).some((word) => wantedWords.includes(word))) {
+      score += 500;
+    }
+    const index = alternateIndex(key);
+    const distance =
+      failedIndex !== null && index !== null ? Math.abs(index - failedIndex) : order;
+    score -= Math.min(distance, 400);
+    if (score > bestScore) {
+      best = element;
+      bestScore = score;
+    }
+  }
+  return best;
 }
 
 export function zoomClip(
@@ -89,8 +207,12 @@ export function zoomClip(
   };
 }
 
-/** The painted badge @eN is the same id as the accessibility-tree ref. */
-export function markRef(mark: number | undefined): string | undefined {
+/** Painted badge. @eN matches an accessibility ref. @vN is a visual-grounding mark. */
+export function markRef(
+  mark: number | undefined,
+  kind: "ax" | "visual" = "ax",
+): string | undefined {
+  if (kind === "visual") return visualMarkRef(mark);
   if (mark === undefined || !Number.isInteger(mark) || mark < 1 || mark > 100) return undefined;
   return `@e${mark}`;
 }

@@ -1,7 +1,9 @@
 /**
- * Windows desktop control. UI Automation is read first. A screenshot is the
- * fallback when that tree is empty. Irreversible names stop for confirmation.
- * This host is Linux, so the PowerShell path is not executed here.
+ * Windows desktop control. UI Automation runs only when AGENTOS_NATIVE_UIA=1
+ * or BrowserSession nativeUia is set. The gate defaults off and returns an
+ * empty tree without starting PowerShell. A screenshot is the fallback when
+ * the live tree is empty. Irreversible names stop for confirmation. Other
+ * platforms refuse without calling Windows.
  */
 
 import { execFile } from "node:child_process";
@@ -14,10 +16,40 @@ import { needsIrreversibleConfirm } from "./agent-harness.ts";
 
 const exec = promisify(execFile);
 
+/** Process env that turns on Windows UI Automation. Any other value stays off. */
+export const NATIVE_UIA_ENV = "AGENTOS_NATIVE_UIA";
+
+export interface WindowsDesktopOptions {
+  /** When set, overrides AGENTOS_NATIVE_UIA. Omit it to follow the env var. */
+  nativeUia?: boolean;
+  /** Defaults to process.env. Tests pass a closed env so CI never reads the host flag. */
+  env?: NodeJS.ProcessEnv;
+  /** Defaults to process.platform so tests can exercise the Windows branch without UIA. */
+  platform?: NodeJS.Platform;
+  /** Replaces powershell.exe. Production omits this. */
+  run?: (script: string, env: NodeJS.ProcessEnv) => Promise<string>;
+}
+
 export interface UiNode {
   name: string;
   controlType: string;
   automationId: string;
+  /** Screen pixels from BoundingRectangle, when the dump includes x,y,w,h. */
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+}
+
+const NATIVE_UIA_OFF_MESSAGE =
+  "Native Windows UI Automation is gated off. Set AGENTOS_NATIVE_UIA=1 or pass BrowserSession nativeUia: true to enable it. Nothing was read or clicked.";
+
+/** True when this call may start PowerShell UI Automation. Default is off. */
+export function nativeUiaEnabled(
+  options?: Pick<WindowsDesktopOptions, "nativeUia" | "env">,
+): boolean {
+  if (typeof options?.nativeUia === "boolean") return options.nativeUia;
+  return (options?.env ?? process.env)[NATIVE_UIA_ENV] === "1";
 }
 
 const READ_SCRIPT = `
@@ -30,7 +62,18 @@ function Walk($el, $depth) {
   $type = [string]$el.Current.ControlType.ProgrammaticName
   $id = ([string]$el.Current.AutomationId) -replace "[\\r\\n\\t]", " "
   if ($name -or $id) {
-    Write-Output ($name + "\`t" + $type + "\`t" + $id)
+    $rect = ""
+    try {
+      $b = $el.Current.BoundingRectangle
+      if ($b.Width -gt 0 -or $b.Height -gt 0) {
+        $rect = ([int][Math]::Round($b.X)).ToString() + "," + ([int][Math]::Round($b.Y)).ToString() + "," + ([int][Math]::Round($b.Width)).ToString() + "," + ([int][Math]::Round($b.Height)).ToString()
+      }
+    } catch {
+      $rect = ""
+    }
+    $line = $name + "\`t" + $type + "\`t" + $id
+    if ($rect) { $line = $line + "\`t" + $rect }
+    Write-Output $line
     $script:count++
   }
   if ($depth -ge 3) { return }
@@ -65,17 +108,35 @@ $bmp.Dispose()
 Write-Output $env:KITTY_SHOT
 `;
 
+const BOUNDING_RECT = /^\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*$/;
+
+/** Fourth dump column is x,y,w,h. Lines without it stay name, type, and id. */
+function boundingRectangle(
+  field: string,
+): Pick<UiNode, "x" | "y" | "width" | "height"> | undefined {
+  const match = BOUNDING_RECT.exec(field);
+  if (!match) return undefined;
+  return {
+    x: Number(match[1]),
+    y: Number(match[2]),
+    width: Number(match[3]),
+    height: Number(match[4]),
+  };
+}
+
 export function parseWindowsUiDump(stdout: string): UiNode[] {
   const nodes: UiNode[] = [];
   for (const line of stdout.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const [name = "", controlType = "", automationId = ""] = trimmed.split("\t");
+    const [name = "", controlType = "", automationId = "", rectField = ""] = trimmed.split("\t");
     if (!name && !automationId) continue;
+    const rect = boundingRectangle(rectField);
     nodes.push({
       name: name.slice(0, 160),
       controlType: controlType.slice(0, 80),
       automationId: automationId.slice(0, 80),
+      ...rect,
     });
   }
   return nodes.slice(0, 80);
@@ -106,9 +167,30 @@ async function runPowerShell(script: string, env: NodeJS.ProcessEnv): Promise<st
   return stdout;
 }
 
+function nativeUiaGatedResult(probe: DesktopProbe): Record<string, unknown> {
+  const reason = "native UI Automation is gated off";
+  return {
+    ok: false,
+    action: "desktop",
+    probe: { ...probe, available: false, reason },
+    nodes: [],
+    synthetic: true,
+    modality: "text",
+    reason,
+    message: NATIVE_UIA_OFF_MESSAGE,
+  };
+}
+
 /** Read the Windows UI Automation tree, or say why this host cannot. */
-export async function readWindowsDesktop(query?: string): Promise<Record<string, unknown>> {
-  const probe = desktopAccessibilityPlan(process.platform);
+export async function readWindowsDesktop(
+  query?: string,
+  options: WindowsDesktopOptions = {},
+): Promise<Record<string, unknown>> {
+  const platform = options.platform ?? process.platform;
+  const uiaOn = nativeUiaEnabled(options);
+  const probe = desktopAccessibilityPlan(platform);
+  // Closed gate on Windows returns before any desktop call, including confirm.
+  if (probe.platform === "win32" && !uiaOn) return nativeUiaGatedResult(probe);
   if (query && needsIrreversibleConfirm(query)) {
     return {
       ok: false,
@@ -130,18 +212,21 @@ export async function readWindowsDesktop(query?: string): Promise<Record<string,
       message: probe.reason,
     };
   }
+  const run = options.run ?? runPowerShell;
+  const env = options.env ?? process.env;
   try {
-    const stdout = await runPowerShell(READ_SCRIPT, process.env);
+    const stdout = await run(READ_SCRIPT, env);
     const nodes = parseWindowsUiDump(stdout);
     const observation = desktopObservation({ ...probe, available: nodes.length > 0 }, nodes);
+    const liveProbe = { ...probe, available: nodes.length > 0, reason: observation.reason };
     if (observation.modality === "screenshot") {
       const dir = mkdtempSync(join(tmpdir(), "kitty-desktop-"));
       const shot = join(dir, "screen.png");
-      await runPowerShell(SHOT_SCRIPT, { ...process.env, KITTY_SHOT: shot }).catch(() => "");
+      await run(SHOT_SCRIPT, { ...env, KITTY_SHOT: shot }).catch(() => "");
       return {
         ok: false,
         action: "desktop",
-        probe,
+        probe: liveProbe,
         nodes,
         modality: "screenshot",
         reason: observation.reason,
@@ -149,11 +234,11 @@ export async function readWindowsDesktop(query?: string): Promise<Record<string,
       };
     }
     if (query) {
-      await runPowerShell(INVOKE_SCRIPT, { ...process.env, KITTY_UIA_NAME: query });
+      await run(INVOKE_SCRIPT, { ...env, KITTY_UIA_NAME: query });
       return {
         ok: true,
         action: "desktop",
-        probe,
+        probe: liveProbe,
         invoked: query,
         nodes,
         modality: "text",
@@ -163,20 +248,21 @@ export async function readWindowsDesktop(query?: string): Promise<Record<string,
     return {
       ok: true,
       action: "desktop",
-      probe,
+      probe: liveProbe,
       nodes,
       modality: "text",
       reason: observation.reason,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message.split("\n")[0] : String(err);
+    const reason = message || "UI Automation failed";
     return {
       ok: false,
       action: "desktop",
-      probe,
+      probe: { ...probe, available: false, reason },
       modality: "screenshot",
-      reason: message || "UI Automation failed",
-      message: message || "UI Automation failed",
+      reason,
+      message: reason,
     };
   }
 }

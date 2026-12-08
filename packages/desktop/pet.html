@@ -1,10 +1,21 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="color-scheme" content="dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nimbus Kitty</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("agentos:theme");
+          if (theme !== "light" && theme !== "dark") theme = "dark";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body><div id="root"></div><script type="module" src="/src/pet/entry.tsx"></script></body>
 </html>

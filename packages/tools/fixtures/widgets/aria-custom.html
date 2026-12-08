@@ -122,6 +122,13 @@
         const next = Math.min(10, Number(slider.getAttribute("aria-valuenow") || 0) + 1);
         slider.setAttribute("aria-valuenow", String(next));
       });
+      slider.addEventListener("keydown", (event) => {
+        const now = Number(slider.getAttribute("aria-valuenow") || 0);
+        const next = { ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1, Home: 0, End: 10 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        slider.setAttribute("aria-valuenow", String(Math.max(0, Math.min(10, next))));
+      });
       const trigger = document.querySelector(".date-picker-trigger");
       const cal = document.getElementById("cal");
       trigger.addEventListener("click", () => { cal.hidden = !cal.hidden; });

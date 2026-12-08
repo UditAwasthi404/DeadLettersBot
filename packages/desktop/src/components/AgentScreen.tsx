@@ -89,6 +89,24 @@ function mapFrameToFit(pointer: AgentPointer, fit: FitRect, frameW: number, fram
   };
 }
 
+/** Map frame CSS coords onto the stage, honoring object-fit:contain inside the canvas. */
+function mapPointerToStage(
+  pointer: AgentPointer,
+  stage: HTMLElement,
+  canvas: HTMLCanvasElement,
+  frameW: number,
+  frameH: number,
+): { x: number; y: number } {
+  const stageBounds = stage.getBoundingClientRect();
+  const canvasBounds = canvas.getBoundingClientRect();
+  const content = containRect(canvasBounds.width, canvasBounds.height, frameW, frameH);
+  const mapped = mapFrameToFit(pointer, content, frameW, frameH);
+  return {
+    x: canvasBounds.left - stageBounds.left + mapped.x,
+    y: canvasBounds.top - stageBounds.top + mapped.y,
+  };
+}
+
 export function AgentScreen({
   presentation = "docked",
   mode,
@@ -179,10 +197,6 @@ export function AgentScreen({
             : { width: frameW, height: frameH },
         );
       }
-      if (!overlay) {
-        setFit((prev) => (prev.width === 0 && prev.height === 0 ? prev : { x: 0, y: 0, width: 0, height: 0, scale: 0 }));
-        return;
-      }
       const bounds = stage.getBoundingClientRect();
       const next = containRect(bounds.width, bounds.height, frameW, frameH);
       setFit((prev) =>
@@ -213,13 +227,26 @@ export function AgentScreen({
   }, [frameSize.width, frameSize.height, overlay, presentation, phase]);
 
   useEffect(() => {
-    if (!watching || !overlay || !agentPointer || fit.width < 1) {
+    if (!watching || !agentPointer) {
       setGhost(null);
       return;
     }
-    const mapped = mapFrameToFit(agentPointer, fit, frameSize.width, frameSize.height);
-    setGhost({ ...mapped, click: agentPointer.click });
-  }, [watching, overlay, agentPointer, fit, frameSize.width, frameSize.height]);
+    const stage = stageRef.current;
+    const canvas = canvasNodeRef.current;
+    const frameW = canvas && canvas.width > 0 ? canvas.width : frameSize.width;
+    const frameH = canvas && canvas.height > 0 ? canvas.height : frameSize.height;
+    if (stage && canvas && frameW > 0 && frameH > 0) {
+      const mapped = mapPointerToStage(agentPointer, stage, canvas, frameW, frameH);
+      setGhost({ ...mapped, click: agentPointer.click });
+      return;
+    }
+    if (fit.width >= 1) {
+      const mapped = mapFrameToFit(agentPointer, fit, frameW, frameH);
+      setGhost({ ...mapped, click: agentPointer.click });
+      return;
+    }
+    setGhost(null);
+  }, [watching, agentPointer, fit, frameSize.width, frameSize.height, presentation, phase]);
 
   const trackCursor = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!controlling) return;
@@ -530,12 +557,14 @@ export function AgentScreen({
                 aria-hidden="true"
               />
             )}
-            {watching && overlay && ghost && (
+            {watching && ghost && (
               <div
                 className={`agent-ghost-cursor${ghost.click ? " is-click" : ""}`}
                 style={{ transform: `translate(${ghost.x}px, ${ghost.y}px)` }}
                 aria-hidden="true"
-              />
+              >
+                <MousePointer2 size={20} strokeWidth={2.4} aria-hidden="true" />
+              </div>
             )}
             <div className="agent-desktop-backdrop" aria-hidden="true">
               <img src={deskImage} alt="" />

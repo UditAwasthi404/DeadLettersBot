@@ -504,13 +504,20 @@ body,
 }
 
 .duo-sb-bot .agent-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-md);
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
   border: var(--hairline-width) solid var(--border-subtle);
+  overflow: hidden;
   transition:
     transform var(--d-base) var(--ease-spring),
-    box-shadow var(--d-base) var(--ease-standard);
+    box-shadow var(--d-base) var(--ease-standard),
+    filter var(--d-fast) var(--ease-standard);
+}
+
+.duo-sb-bot .agent-avatar .kitty-mark {
+  width: 40px;
+  height: 40px;
 }
 
 .duo-sb-bot.is-selected .agent-avatar {
@@ -1820,6 +1827,281 @@ button.primary:active:not(:disabled),
 }
 
 /* ==========================================================================
+   Kitty chrome (non-OS window chrome) + sidebar More + panel motion
+   ========================================================================== */
+
+.window-titlebar.kitty-chrome {
+  border-bottom: 1px solid var(--border-subtle) !important;
+  background: linear-gradient(180deg, var(--bg-elevated), var(--bg-app)) !important;
+}
+
+.kitty-window-controls {
+  gap: 6px !important;
+  padding-inline: 10px !important;
+}
+
+.kitty-win-btn {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 10px !important;
+  background: var(--bg-highlight) !important;
+  color: var(--text-subdued) !important;
+  transition:
+    transform var(--d-fast) var(--ease-spring),
+    background-color var(--d-fast) var(--ease-standard),
+    color var(--d-fast) var(--ease-standard) !important;
+}
+
+.kitty-win-btn:hover {
+  transform: translateY(-1px) scale(1.04);
+  color: #fff !important;
+  background: var(--bg-card-hover) !important;
+}
+
+.kitty-win-btn.is-close:hover {
+  background: var(--danger) !important;
+  color: #1a0b0b !important;
+}
+
+.duo-sb-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  flex: 0 0 auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.duo-sb-more {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.duo-sb-more-toggle {
+  justify-content: flex-start;
+}
+
+.duo-sb-more-chevron {
+  margin-left: auto;
+  transition: transform var(--d-base) var(--ease-spring);
+  opacity: 0.7;
+}
+
+.duo-sb-more-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.duo-sb-more-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition:
+    grid-template-rows var(--d-medium) var(--ease-decel),
+    opacity var(--d-fast) var(--ease-standard),
+    transform var(--d-base) var(--ease-decel);
+}
+
+.duo-sb-more-panel.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.duo-sb-more-inner {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+
+.duo-sb-nav-btn {
+  transition:
+    background-color var(--d-fast) var(--ease-standard),
+    color var(--d-fast) var(--ease-standard),
+    transform var(--d-instant) var(--ease-spring) !important;
+}
+
+.duo-sb-nav-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.duo-sb-bot,
+.duo-sb-account,
+.sp-chip {
+  transition:
+    background-color var(--d-fast) var(--ease-standard),
+    color var(--d-fast) var(--ease-standard),
+    transform var(--d-fast) var(--ease-spring),
+    box-shadow var(--d-fast) var(--ease-standard) !important;
+}
+
+.kitty-panel-enter {
+  animation: g-fade-rise var(--d-base) var(--ease-decel) both;
+}
+
+.settings-view .settings-card {
+  animation: g-fade-rise var(--d-medium) var(--ease-decel) both;
+}
+
+.settings-view .settings-card:nth-child(2) {
+  animation-delay: 40ms;
+}
+.settings-view .settings-card:nth-child(3) {
+  animation-delay: 80ms;
+}
+.settings-view .settings-card:nth-child(4) {
+  animation-delay: 120ms;
+}
+.settings-view .settings-card:nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.settings-copy {
+  margin: 0 0 12px;
+  color: var(--text-subdued);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.settings-link-row {
+  flex-wrap: wrap;
+}
+
+.theme-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.theme-toggle-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-subdued);
+}
+
+.theme-toggle-track {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--bg-highlight);
+  border: 1px solid var(--border-subtle);
+  width: fit-content;
+}
+
+.theme-toggle-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-subdued);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--d-fast) var(--ease-standard),
+    color var(--d-fast) var(--ease-standard),
+    transform var(--d-instant) var(--ease-spring);
+}
+
+.theme-toggle-option:hover {
+  color: var(--text-base);
+  background: var(--bg-card-hover);
+}
+
+.theme-toggle-option.is-active {
+  background: var(--bg-panel);
+  color: var(--text-base);
+  box-shadow: var(--shadow-1);
+}
+
+.theme-toggle-option:active {
+  transform: scale(0.98);
+}
+
+/* Light-mode hardcode fixes for Spotify-era #fff / #000 chips */
+:root[data-theme="light"] .duo-sb-nav-btn.is-active,
+:root[data-theme="light"] .duo-sb-nav-btn:hover:not(.is-active),
+:root[data-theme="light"] .sp-icon-btn:hover,
+:root[data-theme="light"] .duo-sb-icon-btn:hover,
+:root[data-theme="light"] .titlebar-button:hover,
+:root[data-theme="light"] .composer-icon:hover {
+  color: var(--text-base) !important;
+}
+
+:root[data-theme="light"] .sp-chip {
+  color: var(--text-base);
+}
+
+:root[data-theme="light"] .sp-chip.is-active {
+  background: var(--text-base);
+  color: var(--bg-panel);
+}
+
+:root[data-theme="light"] .sp-btn-secondary:hover:not(:disabled),
+:root[data-theme="light"] .share-pill:hover:not(:disabled),
+:root[data-theme="light"] .screen-toggle:hover:not(:disabled) {
+  border-color: var(--text-base) !important;
+}
+
+:root[data-theme="light"] .sp-play {
+  color: #fff;
+}
+
+:root[data-theme="light"] .window-titlebar.kitty-chrome {
+  background: linear-gradient(180deg, #ffffff, var(--bg-base)) !important;
+}
+
+:root[data-theme="light"] .kitty-win-btn:hover {
+  color: var(--text-base) !important;
+}
+
+:root[data-theme="light"] .sp-main,
+:root[data-theme="light"] .sp-left,
+:root[data-theme="light"] .sp-right {
+  box-shadow: var(--shadow-1);
+}
+
+.sp-main > .messages,
+.sp-main .memory-view {
+  scroll-behavior: smooth;
+}
+
+.chat-header,
+.sp-main-header {
+  transition:
+    background-color var(--d-fast) var(--ease-standard),
+    box-shadow var(--d-base) var(--ease-standard),
+    min-height var(--d-base) var(--ease-decel) !important;
+}
+
+.composer-dock,
+.composer {
+  transition:
+    border-color var(--d-fast) var(--ease-standard),
+    box-shadow var(--d-base) var(--ease-standard),
+    transform var(--d-fast) var(--ease-spring) !important;
+}
+
+.message,
+.tool-card,
+.aos-toast {
+  animation: g-fade-rise var(--d-base) var(--ease-decel) both;
+}
+
+/* ==========================================================================
    Reduced-motion accessibility override
    ========================================================================== */
 
@@ -1839,7 +2121,10 @@ button.primary:active:not(:disabled),
   .duo-sb-bot.is-running .agent-avatar,
   .duo-sb-account.is-online .duo-sb-account-dot,
   .working-row,
-  .working-dot {
+  .working-dot,
+  .kitty-panel-enter,
+  .settings-view .settings-card,
+  .duo-sb-more-panel {
     animation: none !important;
     transition: none !important;
   }

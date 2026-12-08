@@ -33,7 +33,17 @@ const INTERACTIVE = new Set([
   "time",
 ]);
 
-const TEXT = new Set(["statictext", "heading", "label", "paragraph", "listitem", "cell"]);
+const TEXT = new Set([
+  "statictext",
+  "heading",
+  "label",
+  "paragraph",
+  "listitem",
+  "cell",
+  "alert",
+  "status",
+  "tooltip",
+]);
 
 const POOR_ROLES = new Set(["canvas", "video", "image", "graphics-document", "graphics-symbol"]);
 
@@ -96,6 +106,8 @@ interface Built {
   frameIndex: number;
   interactive: boolean;
   children: Built[];
+  /** Header/nav/search controls that render placement keeps on page 1. */
+  slot?: "top-chrome";
 }
 
 export function estimateTokens(text: string): number {
@@ -187,36 +199,140 @@ export function findRefByName(refs: readonly AxRef[], query: string): AxRef | nu
   return byRole.length === 1 ? (byRole[0] ?? null) : null;
 }
 
-/** Prefer Accept/Reject cookie controls so consent walls do not strand an empty or dialog-only tree. */
-const CONSENT_PATTERNS = [
+/** Unambiguous cookie choices: picked even without surrounding cookie text. */
+const COOKIE_CHOICES = [
   /^accept all cookies$/i,
+  /^(?:accept|allow)(?: all)? cookies$/i,
+  /^reject (?:optional |all |non-essential |additional |unnecessary )?cookies$/i,
+  /^(?:only|use only|allow only) (?:essential|necessary|required) cookies$/i,
+  /^(?:essential|necessary|strictly necessary|required) cookies only$/i,
+  /^decline (?:optional |all |non-essential )?cookies$/i,
+  /^(?:accept|allow|reject|decline|refuse)\b(?!.*\b(?:settings|preferences|policy|manage|customi[sz]e)\b).*\bcookies?\b/i,
+];
+
+/**
+ * Generic dismiss names. Only picked inside a container that reads like a
+ * cookie/consent notice, so an invitation's "Accept" is never auto-clicked.
+ */
+const CONSENT_CHOICES = [
   /^accept all$/i,
-  /^reject optional cookies$/i,
   /^reject all$/i,
-  /^only essential cookies$/i,
   /^only essential$/i,
-  /^agree and (continue|proceed)$/i,
+  /^(?:agree|accept) (?:and|&) (?:continue|proceed|close)$/i,
   /^i agree$/i,
   /^allow all$/i,
   /^got it$/i,
+  /^i accept$/i,
   /^accept$/i,
+  /^agree$/i,
+  /^(?:ok|okay|i understand)$/i,
+  /^(?:accept|allow) all\b|^reject (?:all|optional)\b|^i agree\b|^agree\b/i,
 ];
 
+/** Cookie/tracking wording only: "you consent to our Terms" must not auto-click "I agree". */
+const CONSENT_TEXT =
+  /\bcookies?\b|\bgdpr\b|your privacy|privacy (?:choices|settings|preferences|options)|legitimate interest|store and\/or access information|manage consent|consent (?:preferences|settings|choices|options)|tracking technolog|similar technologies/i;
+
+interface ConsentScope {
+  /** Controls inside a small container that reads like a cookie/consent notice. */
+  scoped: Set<string>;
+  /** Controls on a page that is nothing but a short consent notice. */
+  page: Set<string>;
+  /** A dialog or alert dialog reads like a consent notice. */
+  dialog: boolean;
+}
+
+const consentScopes = new Map<string, ConsentScope>();
+
+function controlKey(node: { frameIndex?: number; backendNodeId?: number }): string {
+  return node.backendNodeId === undefined ? "" : `${node.frameIndex ?? 0}:${node.backendNodeId}`;
+}
+
+/** Takes the uncompacted tree, before main-content reordering moves a banner's buttons away from its text. */
+function scanConsent(root: Built): ConsentScope {
+  const scope: ConsentScope = { scoped: new Set(), page: new Set(), dialog: false };
+  const texts = new Map<Built, { text: string; size: number }>();
+  const textOf = (node: Built): { text: string; size: number } => {
+    const known = texts.get(node);
+    if (known) return known;
+    let text = node.name;
+    let size = node.name.length;
+    for (const child of node.children) {
+      const inner = textOf(child);
+      size += inner.size + 1;
+      if (text.length < 2_000) text = `${text} ${inner.text}`.slice(0, 2_000);
+    }
+    const value = { text, size };
+    texts.set(node, value);
+    return value;
+  };
+  const pageRoot = (node: Built) =>
+    node === root || (node.role === "rootwebarea" && node.frameIndex === 0);
+  const visit = (node: Built, inside: boolean): void => {
+    let here = inside;
+    const modal = node.role === "dialog" || node.role === "alertdialog";
+    if (!node.interactive && !pageRoot(node) && (!here || modal)) {
+      const { text, size } = textOf(node);
+      if (CONSENT_TEXT.test(text) && (modal || size <= 6_000)) {
+        here = true;
+        if (modal) scope.dialog = true;
+      }
+    }
+    if (node.interactive && here) {
+      const key = controlKey(node);
+      if (key) scope.scoped.add(key);
+    }
+    for (const child of node.children) visit(child, here);
+  };
+  visit(root, false);
+  // A whole short page counts only without a notice container, and only from
+  // prose: a footer "Cookie policy" link must not make "Accept" look like consent.
+  const prose = (node: Built): string =>
+    node.interactive ? "" : [node.name, ...node.children.map(prose)].filter(Boolean).join(" ");
+  const whole = textOf(root);
+  if (!scope.scoped.size && whole.size <= 3_000 && CONSENT_TEXT.test(prose(root))) {
+    const collect = (node: Built): void => {
+      const key = node.interactive ? controlKey(node) : "";
+      if (key) scope.page.add(key);
+      for (const child of node.children) collect(child);
+    };
+    collect(root);
+  }
+  return scope;
+}
+
 export function findConsentRef(refs: readonly AxRef[]): AxRef | null {
-  const buttons = refs.filter(
+  const controls = refs.filter(
     (ref) => ref.role === "button" || ref.role === "link" || ref.role === "menuitem",
   );
-  for (const pattern of CONSENT_PATTERNS) {
-    const hit = buttons.find((ref) => pattern.test(ref.name.trim()));
-    if (hit) return hit;
-  }
+  const pick = (pool: readonly AxRef[], patterns: readonly RegExp[]): AxRef | null => {
+    for (const pattern of patterns) {
+      const hit = pool.find((ref) => pattern.test(ref.name.trim()));
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const strong = pick(controls, COOKIE_CHOICES);
+  if (strong) return strong;
+  const scope = consentScopes.get(refs[0]?.snapshotId ?? "");
+  if (!scope) return null;
   return (
-    buttons.find((ref) => /accept all|reject optional|only essential|agree/i.test(ref.name)) ?? null
+    pick(
+      controls.filter((ref) => scope.scoped.has(controlKey(ref))),
+      CONSENT_CHOICES,
+    ) ??
+    pick(
+      controls.filter((ref) => scope.page.has(controlKey(ref))),
+      CONSENT_CHOICES,
+    )
   );
 }
 
 export function looksLikeConsentWall(snap: AxSnapshot): boolean {
   if (findConsentRef(snap.refs)) return true;
+  const scope = consentScopes.get(snap.snapshotId);
+  // A footer "Your privacy choices" link is not a wall; a consent dialog is.
+  if (scope) return scope.dialog;
   const blob = snap.outline.toLowerCase();
   return (
     blob.includes("your privacy") ||
@@ -224,6 +340,21 @@ export function looksLikeConsentWall(snap: AxSnapshot): boolean {
     blob.includes("reject optional cookies") ||
     (blob.includes("cookie") && blob.includes("consent"))
   );
+}
+
+/** Guidance for an empty tree or a consent notice that settle could not clear. */
+export function perceptionHint(snap: AxSnapshot): string | null {
+  if (snap.refs.length === 0 && snap.poor && /empty/i.test(snap.poorReason ?? "")) {
+    return "Accessibility tree is empty (still loading, or drawn on a canvas). Use the attached screenshot: click visible controls by x/y (dismiss any cookie banner first), then snapshot again. Do not stop the task.";
+  }
+  const consent = findConsentRef(snap.refs);
+  if (consent) {
+    return `A cookie/consent notice is still open. Click ${consent.ref} "${consent.name.slice(0, 60)}", then snapshot again.`;
+  }
+  if (looksLikeConsentWall(snap)) {
+    return "A cookie/consent dialog is still open. Click its accept or reject button from the snapshot refs (or by x/y on a screenshot), then snapshot again.";
+  }
+  return null;
 }
 
 export interface AxMatch {
@@ -354,6 +485,21 @@ export function readableFromSnapshot(snap: AxSnapshot, target: string | undefine
 
 /** Keep the assembled root so find/read/expect can search every page of the same snapshot. */
 const snapRootCache = new Map<string, Built>();
+const SNAPSHOT_CACHE = 64;
+
+/** Long sessions snapshot thousands of times; keep only the newest trees. */
+function remember(snapshotId: string, root: Built, consent: ConsentScope): void {
+  snapRootCache.delete(snapshotId);
+  snapRootCache.set(snapshotId, root);
+  consentScopes.delete(snapshotId);
+  consentScopes.set(snapshotId, consent);
+  while (snapRootCache.size > SNAPSHOT_CACHE) {
+    const oldest = snapRootCache.keys().next().value;
+    if (oldest === undefined) break;
+    snapRootCache.delete(oldest);
+    consentScopes.delete(oldest);
+  }
+}
 
 export function buildSnapshot(
   nodes: readonly AxInput[],
@@ -369,10 +515,13 @@ export function buildSnapshot(
   const budget = options.tokenBudget ?? AX_TOKEN_BUDGET;
   const assembled = assemble(nodes);
   const built = assembled ? prioritizeMainContent(assembled) : null;
-  if (built) snapRootCache.set(snapshotId, built);
+  if (assembled && built) {
+    remember(snapshotId, built, scanConsent(assemble(nodes, false) ?? assembled));
+  }
   const poor = assess(nodes, built, options.signals);
-  const lines = built ? render(built, snapshotId, options.expandRef) : [];
-  const pages = paginate(lines, Math.max(120, budget * 4 - 64));
+  const budgetChars = Math.max(120, budget * 4 - 64);
+  const lines = built ? render(built, options.expandRef, budgetChars) : [];
+  const pages = paginate(lines, budgetChars);
   const pageCount = Math.max(1, pages.length);
   const page = Math.min(Math.max(1, options.page ?? 1), pageCount);
   const body = pages[page - 1] ?? [];
@@ -397,8 +546,9 @@ export function buildSnapshot(
 export function fullOutlineText(snap: AxSnapshot, tokenBudget = AX_TOKEN_BUDGET): string {
   const root = snapRootCache.get(snap.snapshotId);
   if (!root) return snap.outline;
-  const lines = render(root, snap.snapshotId, undefined);
-  const pages = paginate(lines, Math.max(120, tokenBudget * 4 - 64));
+  const budgetChars = Math.max(120, tokenBudget * 4 - 64);
+  const lines = render(root, undefined, budgetChars);
+  const pages = paginate(lines, budgetChars);
   return pages.flat().join("\n");
 }
 
@@ -420,15 +570,19 @@ function roleAliases(query: string): string[] {
  * collapsed chrome line for banner/nav/footer that expand can open.
  */
 function prioritizeMainContent(root: Built): Built {
-  const flatten = (node: Built): Built[] => {
-    if (node.role === "group" && !node.name && !node.interactive) {
-      return node.children.flatMap((child) => flatten(child));
-    }
-    return [node];
-  };
+  // Document roots are transparent too: each iframe adds one beside the page's own.
+  const transparent = (node: Built) =>
+    (node.role === "group" && !node.name && !node.interactive) || DOCUMENT_ROLES.has(node.role);
+  const flatten = (node: Built): Built[] =>
+    transparent(node) ? node.children.flatMap((child) => flatten(child)) : [node];
   const top = flatten(root);
   if (top.length <= 1 && root.children.length === 0) return root;
-  const nodes = top.length > 1 ? top : root.children.length ? root.children : [root];
+  const nodes =
+    (transparent(root) && top.length > 0) || top.length > 1
+      ? top
+      : root.children.length
+        ? root.children
+        : [root];
   const main: Built[] = [];
   const chrome: Built[] = [];
   const other: Built[] = [];
@@ -437,9 +591,37 @@ function prioritizeMainContent(root: Built): Built {
     else if (CHROME_ROLES.has(node.role) || isChromeName(node)) chrome.push(node);
     else other.push(node);
   }
-  const body = main.length ? [...main, ...other] : other.length ? other : nodes;
+  // Only chrome on the page: show it as the body instead of collapsing everything.
+  if (!main.length && !other.length) return nodes.length === 1 ? (nodes[0] ?? root) : group(nodes);
+  const body = [...main, ...other];
+  const controls = (regions: Built[], name: string, slot?: Built["slot"]): Built[] => {
+    const leaves = regions.flatMap((region) => collectInteractiveLeaves(region));
+    if (!leaves.length) return [];
+    return [
+      {
+        role: "group",
+        name,
+        value: "",
+        states: [],
+        frameIndex: leaves[0]?.frameIndex ?? 0,
+        interactive: false,
+        children: leaves,
+        ...(slot ? { slot } : {}),
+      } satisfies Built,
+    ];
+  };
+  // Header/nav/search controls stay clickable on page 1 (render moves them up);
+  // footer/aside controls follow the body; the rest of chrome collapses to one line.
+  const topControls = controls(chrome.filter(isTopChrome), "header/nav controls", "top-chrome");
+  const bottomControls = controls(
+    chrome.filter((region) => !isTopChrome(region)),
+    "footer controls",
+  );
+  const chromeWithoutControls = chrome
+    .map((region) => stripInteractiveLeaves(region))
+    .filter((region): region is Built => Boolean(region));
   const collapsedChrome =
-    chrome.length > 0
+    chromeWithoutControls.length > 0
       ? [
           {
             role: "disclosure",
@@ -448,14 +630,66 @@ function prioritizeMainContent(root: Built): Built {
             states: [],
             frameIndex: chrome[0]?.frameIndex ?? 0,
             interactive: true,
-            children: chrome,
+            children: chromeWithoutControls,
           } satisfies Built,
         ]
       : [];
-  // Prefer article body before chrome so page 1 shows headlines, not site nav.
-  const ordered = [...body, ...collapsedChrome];
+  const ordered = [...body, ...topControls, ...bottomControls, ...collapsedChrome];
   if (ordered.length === 1) return ordered[0] ?? root;
   return group(ordered);
+}
+
+/** Roots of a document. Frames add one per iframe. */
+const DOCUMENT_ROLES = new Set(["rootwebarea", "webarea"]);
+
+/** Chrome whose controls must stay on page 1. */
+const TOP_CHROME_ROLES = new Set(["banner", "navigation", "search"]);
+
+function isTopChrome(node: Built): boolean {
+  const name = node.name.toLowerCase();
+  if (name.includes("footer")) return false;
+  if (TOP_CHROME_ROLES.has(node.role)) return true;
+  if (node.role === "contentinfo" || node.role === "complementary") return false;
+  return (
+    name.includes("header") ||
+    name.includes("navigation") ||
+    name === "nav" ||
+    name.includes("cookie") ||
+    name.includes("consent")
+  );
+}
+
+/** Flatten interactive descendants for always-visible chrome control lines. */
+function collectInteractiveLeaves(node: Built): Built[] {
+  const out: Built[] = [];
+  const walk = (current: Built) => {
+    if (
+      current.interactive &&
+      current.role !== "disclosure" &&
+      current.role !== "group" &&
+      current.role !== "scrollarea"
+    ) {
+      out.push({ ...current, children: [] });
+    }
+    for (const child of current.children) walk(child);
+  };
+  walk(node);
+  return out;
+}
+
+/** Remove interactive leaves already surfaced in header/nav controls. */
+function stripInteractiveLeaves(node: Built): Built | null {
+  const children = node.children
+    .map((child) => stripInteractiveLeaves(child))
+    .filter((child): child is Built => Boolean(child));
+  const isLeafControl =
+    node.interactive &&
+    node.role !== "disclosure" &&
+    node.role !== "group" &&
+    node.role !== "scrollarea";
+  if (isLeafControl) return children.length ? group(children) : null;
+  if (!node.interactive && !node.name && !node.value && children.length === 0) return null;
+  return { ...node, children };
 }
 
 function isNamedMain(node: Built): boolean {
@@ -491,7 +725,8 @@ function promoteMainLinks(node: Built): Built {
   };
 }
 
-function assemble(nodes: readonly AxInput[]): Built | null {
+/** `compactTree: false` keeps unnamed wrappers, so a cookie banner's div still bounds its buttons. */
+function assemble(nodes: readonly AxInput[], compactTree = true): Built | null {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const childIds = new Set(nodes.flatMap((node) => node.childIds));
   const root = nodes.find((node) => !childIds.has(node.id)) ?? nodes[0];
@@ -523,7 +758,7 @@ function assemble(nodes: readonly AxInput[]): Built | null {
       interactive: INTERACTIVE.has(node.role.toLowerCase()),
       children,
     };
-    return compact(prune(built));
+    return compactTree ? compact(prune(built)) : prune(built);
   };
   const built = (roots.length ? roots : root ? [root] : [])
     .map((node) => walk(node))
@@ -553,13 +788,22 @@ function prune(node: Built): Built | null {
   return { ...node, children };
 }
 
+/** Real pages rarely name <main>/<header>/<nav>; ordering and consent scoping need them anyway. */
+const KEEP_UNNAMED = new Set([...MAIN_ROLES, ...CHROME_ROLES, "dialog", "alertdialog"]);
+
 function compact(node: Built | null): Built | null {
   if (!node) return null;
   const children = node.children.flatMap((child) => {
     const next = compact(child);
     if (!next) return [];
     // An unnamed wrapper adds no information. Promote its children.
-    if (!next.interactive && !next.name && !next.value && next.states.length === 0)
+    if (
+      !next.interactive &&
+      !next.name &&
+      !next.value &&
+      next.states.length === 0 &&
+      !KEEP_UNNAMED.has(next.role)
+    )
       return next.children;
     return [next];
   });
@@ -592,33 +836,97 @@ function countInteractive(node: Built): number {
   );
 }
 
-function render(root: Built, _snapshotId: string, expandRef: string | undefined): string[] {
+interface Line {
+  text: string;
+  depth: number;
+  slot?: Built["slot"];
+}
+
+const LIFT_FIRST = /^\s*@e\d+ (?:searchbox|textbox|combobox|button)\b/;
+
+function render(root: Built, expandRef: string | undefined, budgetChars: number): string[] {
   const target = expandRef ? parseRef(expandRef)?.key : undefined;
-  const lines: string[] = [];
+  const lines: Line[] = [];
   const counter = { n: 1 };
   let missing = Boolean(target);
-  const walk = (node: Built, depth: number, emit: boolean): void => {
+  const walk = (node: Built, depth: number, emit: boolean, slot: Built["slot"]): void => {
     const ref = node.interactive ? `@e${counter.n++}` : "";
     const enter = Boolean(target && ref === target);
     const show = emit || enter;
+    const here = node.slot ?? slot;
     if (enter) missing = false;
     if (show && node.role !== "group") {
       const states = node.states.length ? ` [${node.states.join(" ")}]` : "";
       const value = node.value ? ` = "${node.value}"` : "";
       const name = node.name ? ` "${node.name}"` : "";
-      lines.push(
-        `${"  ".repeat(depth)}${ref ? `${ref} ` : ""}${node.role}${name}${value}${states}`,
-      );
+      lines.push({
+        text: `${"  ".repeat(depth)}${ref ? `${ref} ` : ""}${node.role}${name}${value}${states}`,
+        depth,
+        ...(here ? { slot: here } : {}),
+      });
     }
     const nextDepth = node.role === "group" || !show ? depth : depth + 1;
     // Collapsed header/nav/footer stays one line unless expand targets it.
     const childEmit =
       node.role === "disclosure" && !enter && !target ? false : show;
-    for (const child of node.children) walk(child, nextDepth, childEmit);
+    for (const child of node.children) walk(child, nextDepth, childEmit, here);
   };
-  walk(root, 0, !target);
+  walk(root, 0, !target, undefined);
   if (missing) return [`missing ${expandRef}`];
-  return lines;
+  return target ? lines.map((line) => line.text) : placeTopChrome(lines, budgetChars);
+}
+
+/**
+ * Header/nav/search controls come after the body in tree order, so a long article
+ * would push the site search and sign-in past page 1. Move them up to just under
+ * half a page in. Ref numbers stay in tree order.
+ */
+function placeTopChrome(lines: Line[], budgetChars: number): string[] {
+  const start = lines.findIndex((line) => line.slot === "top-chrome");
+  if (start < 0) return lines.map((line) => line.text);
+  // A mega-menu must not flood page 1: lift about a third of a page, fields and buttons first.
+  const room = Math.floor(budgetChars * 0.35);
+  const rank = (line: Line) => (LIFT_FIRST.test(line.text) ? 0 : 1);
+  const ranked = lines.filter((line) => line.slot === "top-chrome").sort((a, b) => rank(a) - rank(b));
+  const lifted = new Set<Line>();
+  let spent = 0;
+  for (const line of ranked) {
+    spent += line.text.length + 1;
+    if (spent > room && lifted.size > 0) break;
+    lifted.add(line);
+  }
+  const top = lines.filter((line) => lifted.has(line));
+  const body = lines.slice(0, start);
+  const rest = lines.slice(start).filter((line) => !lifted.has(line));
+  const reserve = Math.floor(budgetChars * 0.45);
+  let at = body.length;
+  let used = 0;
+  for (let index = 0; index < body.length; index += 1) {
+    used += (body[index]?.text.length ?? 0) + 1;
+    if (used >= reserve) {
+      at = index + 1;
+      break;
+    }
+  }
+  // Prefer a shallow boundary so one nested list is not split around the controls.
+  for (let index = at; index < Math.min(body.length, at + 12); index += 1) {
+    if ((body[index]?.depth ?? 0) <= 1) {
+      at = index;
+      break;
+    }
+  }
+  const placed =
+    at >= body.length
+      ? [...body, ...top, ...rest]
+      : [
+          ...body.slice(0, at),
+          { text: "[header/nav]", depth: 0 },
+          ...top,
+          { text: "[page continues]", depth: 0 },
+          ...body.slice(at),
+          ...rest,
+        ];
+  return placed.map((line) => line.text);
 }
 
 function assignRefs(root: Built, snapshotId: string): AxRef[] {

@@ -20,6 +20,7 @@ import { ThemeController } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
+import "./design/personalization.css";
 import "./design/tokens.css";
 import "./shell.css";
 import "./components.css";
@@ -74,7 +75,7 @@ function Preview() {
             <DuoSidebar
               collapsed={sidebarCollapsed}
               onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-              navItems={[
+              primaryNavItems={[
                 {
                   id: "chat",
                   label: "Chat",
@@ -83,6 +84,15 @@ function Preview() {
                   onClick: () => setView("idle"),
                 },
                 {
+                  id: "settings",
+                  label: "Settings",
+                  tooltip: "Settings",
+                  icon: <ShieldCheck size={16} />,
+                  onClick: () => setView("settings"),
+                },
+              ]}
+              moreNavItems={[
+                {
                   id: "security",
                   label: "Security",
                   tooltip: "Security",
@@ -90,7 +100,7 @@ function Preview() {
                   onClick: () => setView("settings"),
                 },
               ]}
-              activeNavId={settings ? "security" : "chat"}
+              activeNavId={settings ? "settings" : "chat"}
               shortcutMod="Ctrl+"
               bots={[
                 { id: "ada", name: "Main", role: "Assistant", running },
