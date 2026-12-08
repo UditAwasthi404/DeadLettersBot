@@ -58,7 +58,8 @@ describe("accessibility snapshots", () => {
     const second = buildSnapshot(nodes, { snapshotId: "sbig", page: 2, tokenBudget: 200 });
     expect(first.truncated).toBe(true);
     expect(first.pages).toBeGreaterThan(1);
-    expect(first.tokens).toBeLessThanOrEqual(200 + estimateTokens("[text] snapshot"));
+    expect(first.outline).toMatch(/PAGE 1\/\d+, more content below: call snapshot with page=2 or scroll/);
+    expect(first.tokens).toBeLessThanOrEqual(200 + estimateTokens("[text] snapshot") + 40);
     expect(second.outline).not.toContain('"Item 1"');
     expect(second.outline).toContain("Item");
     expect(first.refs.length).toBe(80);

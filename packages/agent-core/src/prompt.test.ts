@@ -68,9 +68,14 @@ describe("renderSystemPrompt", () => {
 describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
   test("substitutes bot name in base persona", () => {
     const s = buildDefaultSections(bot({ name: "Nova" }));
-    expect(s.base).toContain("You are Nova, an AI agent");
+    expect(s.base).toContain("You are DeadLetterBot, a desktop agent");
+    expect(s.base).toContain("Nova");
     expect(s.base).not.toContain("[BOT_NAME]");
     expect(s.base).toContain("not a chatbot");
+    expect(s.base).toContain("activity frames only");
+    expect(s.base).toContain("one final SendToUser with endTurn=true");
+    expect(s.base).toContain("markdown table");
+    expect(s.base).not.toContain("Report meaningful progress via SendToUser");
     expect(s.base).toContain("Computer");
     expect(s.computer).toContain("Default to Computer");
     expect(s.computer).toContain("navigate");
@@ -149,6 +154,12 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(c).toContain("take a fresh snapshot before acting");
     expect(c).toContain("Do not type secrets");
     expect(c).toContain("type with submit:true presses Enter");
+    expect(c).toContain("PAGE p/N, more content below");
+    expect(c).toContain('action "extract" with query');
+    expect(c).toContain("full list on the site");
+    expect(c).toContain("next snapshot page");
+    expect(c).toContain("Internshala");
+    expect(c).toContain("NestJS stays NestJS");
   });
 
   test("assembleTurnAction appends text, image URIs, and name markers", () => {

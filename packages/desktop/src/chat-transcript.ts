@@ -9,6 +9,12 @@ export type TranscriptItem = {
   /** How this step looked at the screen. */
   modality?: "text" | "screenshot";
   runId?: string;
+  /** SendToUser endTurn: false = mid-turn narration; true = final reply bubble. */
+  endTurn?: boolean;
+  createdAt?: string;
+  nonce?: string;
+  /** Persisted turn duration for finished activity summaries. */
+  durationMs?: number;
 };
 
 export type ActivityStatus = "live" | "done" | "stopped";
@@ -150,18 +156,25 @@ export function groupTranscript<T extends TranscriptItem>(
       continue;
     }
 
-    // Assistant: fold short mid-turn narration into the activity; otherwise it's final.
+    // Assistant: fold only explicit mid-turn narration (endTurn=false) or short
+    // text that still has tools after it. Never fold just because activeRunId is set.
     const rest = items.slice(index + 1);
     const nextUser = rest.findIndex((row) => row.role === "user");
     const untilUser = nextUser >= 0 ? rest.slice(0, nextUser) : rest;
     const toolsAfter = untilUser.some((row) => row.role === "tool" && !row.approval);
-    const liveTurn =
-      Boolean(options.activeRunId) &&
-      (item.runId === options.activeRunId ||
-        (!item.runId && Boolean(turnId)) ||
-        item.runId === turnId);
+    const isFinal =
+      item.endTurn === true ||
+      (item.endTurn !== false &&
+        !toolsAfter &&
+        (looksLikeFinalAnswer(item.content) || !isShortNarration(item.content)));
+    const foldNarration =
+      item.endTurn === false ||
+      (!isFinal &&
+        isShortNarration(item.content) &&
+        !looksLikeFinalAnswer(item.content) &&
+        toolsAfter);
 
-    if (isShortNarration(item.content) && !looksLikeFinalAnswer(item.content) && (toolsAfter || liveTurn)) {
+    if (foldNarration) {
       ensureTurn(item, index);
       steps.push(item);
       continue;

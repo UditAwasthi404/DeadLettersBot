@@ -62,8 +62,20 @@ export {
   summarizeMutations,
 } from "./change-observation.ts";
 export type { ObservationMode } from "./change-observation.ts";
-export { validateSubgoal, validatorPrompt } from "./validator.ts";
+export { validateSubgoal, validatorPrompt, validateListAnswer } from "./validator.ts";
 export type { ValidatorVerdict, ValidatorResult } from "./validator.ts";
+export {
+  truncationFooter,
+  outlineHasMorePages,
+} from "./a11y-snapshot.ts";
+export {
+  extractStructured,
+  normalizeExtractRequest,
+  heuristicExtractRows,
+  parseExtractJson,
+  defaultExtractFields,
+} from "./page-extract.ts";
+export type { ExtractRow, ExtractRequest, ExtractResult } from "./page-extract.ts";
 export {
   createManager,
   assignNext,

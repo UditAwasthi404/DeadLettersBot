@@ -1,6 +1,6 @@
 # WebVoyager subset baseline (dry)
 
-Generated 2026-12-08T08:48:41.478Z
+Generated 2026-12-08T10:31:07.328Z
 
 pass@1: 2/10
 mean steps: 1.00

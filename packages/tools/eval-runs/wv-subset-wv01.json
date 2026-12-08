@@ -1,6 +1,6 @@
 {
   "runId": "wv-subset-wv01",
-  "startedAt": "2026-12-08T08:48:41.477Z",
+  "startedAt": "2026-12-08T10:31:07.326Z",
   "task": "Open the article about the Python programming language and report the first sentence.",
   "site": "Wikipedia",
   "steps": [
@@ -37,6 +37,6 @@
     "E1_cache": true
   },
   "notes": [],
-  "endedAt": "2026-12-08T08:48:41.477Z",
+  "endedAt": "2026-12-08T10:31:07.326Z",
   "pass": true
 }

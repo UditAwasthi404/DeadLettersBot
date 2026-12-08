@@ -1,6 +1,6 @@
 {
   "runId": "wv-subset-wv08",
-  "startedAt": "2026-12-08T08:48:41.478Z",
+  "startedAt": "2026-12-08T10:31:07.327Z",
   "task": "Open one technology story and report its headline after the click.",
   "site": "BBC",
   "steps": [
@@ -37,6 +37,6 @@
     "E1_cache": true
   },
   "notes": [],
-  "endedAt": "2026-12-08T08:48:41.478Z",
+  "endedAt": "2026-12-08T10:31:07.327Z",
   "pass": false
 }

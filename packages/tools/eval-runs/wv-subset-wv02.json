@@ -1,6 +1,6 @@
 {
   "runId": "wv-subset-wv02",
-  "startedAt": "2026-12-08T08:48:41.477Z",
+  "startedAt": "2026-12-08T10:31:07.326Z",
   "task": "Search for Ada Lovelace and report her year of birth from the infobox.",
   "site": "Wikipedia",
   "steps": [
@@ -37,6 +37,6 @@
     "E1_cache": true
   },
   "notes": [],
-  "endedAt": "2026-12-08T08:48:41.477Z",
+  "endedAt": "2026-12-08T10:31:07.326Z",
   "pass": false
 }

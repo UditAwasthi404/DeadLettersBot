@@ -1,6 +1,31 @@
 @import "../design/tokens.css";
+@import "../design/ultron.css";
 
 * { box-sizing: border-box; }
+
+.nimbus-ultron-avatar {
+  display: grid;
+  place-items: center;
+  width: 118px;
+  height: 118px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 31, 61, 0.45);
+  animation: ultron-eye-glow 2.4s ease-in-out infinite;
+  box-shadow: 0 0 12px rgba(255, 31, 61, 0.35);
+}
+.nimbus-ultron-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.nimbus-ultron-avatar--s { width: 96px; height: 96px; }
+.nimbus-ultron-avatar--l { width: 136px; height: 136px; }
+.nimbus-kitty.is-hidden { display: none; }
+.nimbus-kitty-button.is-ultron {
+  background: transparent;
+}
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
 body {
   color: var(--text-base);

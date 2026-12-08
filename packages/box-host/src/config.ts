@@ -133,7 +133,7 @@ export function validateRuntimeConfig(): void {
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     errors.push("PORT must be an integer from 1 to 65535");
   positiveInteger("BOT_STEP_BUDGET", 50, errors, 500);
-  positiveInteger("BOT_TOKEN_BUDGET", 200_000, errors, 5_000_000);
+  positiveInteger("BOT_TOKEN_BUDGET", 1_000_000, errors, 5_000_000);
   positiveInteger("BOT_TIME_BUDGET_MS", 900_000, errors, 3_600_000);
   positiveInteger("RUN_SHELL_TIMEOUT_MS", 120_000, errors, 3_600_000);
   const contextTokens = Number(process.env.MODEL_CONTEXT_TOKENS ?? 128_000);

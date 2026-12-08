@@ -53,7 +53,7 @@
   },
   "build": {
     "appId": "dev.agentos.desktop",
-    "productName": "Kitty",
+    "productName": "DeadLetterBot",
     "directories": {
       "buildResources": "build",
       "output": "release"

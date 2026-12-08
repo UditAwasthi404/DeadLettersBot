@@ -70,6 +70,7 @@ import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import {
   type ToolLogEntry,
+  TRUNCATED_SNAPSHOT_NUDGE,
   UNVERIFIED_TURN_NUDGE,
   browserFailureMessage,
   computerResultFlags,
@@ -80,6 +81,7 @@ import {
   isBrowserDisconnectError,
   isComputerModeTask,
   shouldHoldTurnForUnverified,
+  shouldNudgeTruncatedSnapshot,
 } from "./computer-mode.ts";
 import {
   describeConnectedConnectors,
@@ -93,7 +95,7 @@ import { withSpan, withTraceParent } from "./telemetry.ts";
 import { deliverWebhookEvent } from "./webhooks.ts";
 
 const BOT_STEP_BUDGET = Number(process.env.BOT_STEP_BUDGET ?? 50);
-const BOT_TOKEN_BUDGET = Number(process.env.BOT_TOKEN_BUDGET ?? 200_000);
+const BOT_TOKEN_BUDGET = Number(process.env.BOT_TOKEN_BUDGET ?? 1_000_000);
 const BOT_TIME_BUDGET_MS = Number(process.env.BOT_TIME_BUDGET_MS ?? 900_000);
 
 const BROWSER_TOOLS = new Set([
@@ -978,6 +980,7 @@ ${server.cachedTools
   const userPromptText = String(turnRow?.input?.prompt ?? "");
   const toolLog: ToolLogEntry[] = [];
   let unverifiedHolds = 0;
+  let truncationHolds = 0;
   let browserConnectFailed: string | null = null;
   let livePlan = "";
   let liveChecklist: Array<{
@@ -1993,6 +1996,7 @@ ${server.cachedTools
           const honesty = enforceHonestSummary(rawContent, toolLog, {
             computerMode,
             browserConnectFailed: endTurn ? browserConnectFailed : null,
+            userPrompt: userPromptText,
           });
           const content = honesty.content;
           if (honesty.notes.length) {
@@ -2019,13 +2023,22 @@ ${server.cachedTools
           }
           // An unverified success claim is delivered with its note. The turn stays open a
           // bounded number of times; it never force-ends a message sent with endTurn false.
-          const holdTurn = shouldHoldTurnForUnverified({
+          const holdUnverified = shouldHoldTurnForUnverified({
             unverified: unverifiedClaim,
             endTurn,
             computerMode,
             holds: unverifiedHolds,
           });
-          if (holdTurn) unverifiedHolds += 1;
+          const holdTruncated = shouldNudgeTruncatedSnapshot({
+            summary: rawContent,
+            endTurn,
+            computerMode,
+            log: toolLog,
+            holds: truncationHolds,
+          });
+          if (holdUnverified) unverifiedHolds += 1;
+          if (holdTruncated) truncationHolds += 1;
+          const holdTurn = holdUnverified || holdTruncated;
           const deliverEndTurn = holdTurn
             ? false
             : unverifiedClaim
@@ -2048,7 +2061,10 @@ ${server.cachedTools
           }
           if (holdTurn) {
             endTurnFlag = false;
-            exchangeMessages.push({ role: "user", content: UNVERIFIED_TURN_NUDGE });
+            exchangeMessages.push({
+              role: "user",
+              content: holdTruncated ? TRUNCATED_SNAPSHOT_NUDGE : UNVERIFIED_TURN_NUDGE,
+            });
           } else if (deliverEndTurn) {
             endTurnFlag = true;
           }

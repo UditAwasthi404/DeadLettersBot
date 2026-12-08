@@ -26,6 +26,7 @@ import {
   auditLog,
   bots,
   connectorAccounts,
+  conversations,
   incrementCounter,
   mcpServers,
   automationShadows,
@@ -52,7 +53,7 @@ import type { BrowserSession } from "@agentos/tools/browser";
 import type { VMManager } from "@agentos/vm-manager";
 import { SpanStatusCode } from "@opentelemetry/api";
 import { apiReference } from "@scalar/hono-api-reference";
-import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createBunWebSocket } from "hono/bun";
@@ -2039,6 +2040,132 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     return bot ? c.json(bot) : c.json({ error: "not found" }, 404);
   });
 
+  app.get("/v1/conversations", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const botId = c.req.query("botId");
+    if (!botId) return c.json({ error: "botId is required" }, 400);
+    const [bot] = await deps.db
+      .select({ id: bots.id })
+      .from(bots)
+      .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
+      .limit(1);
+    if (!bot) return c.json({ error: "not found" }, 404);
+    const rows = await deps.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.botId, botId))
+      .orderBy(desc(conversations.updatedAt));
+    return c.json({
+      items: rows.map((row) => ({
+        id: row.id,
+        botId: row.botId,
+        title: row.title,
+        titleSource: row.titleSource,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+    });
+  });
+
+  app.post("/v1/conversations", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      botId?: string;
+      title?: string;
+    };
+    const botId = typeof body.botId === "string" ? body.botId : c.req.query("botId");
+    if (!botId) return c.json({ error: "botId is required" }, 400);
+    const [bot] = await deps.db
+      .select({ id: bots.id })
+      .from(bots)
+      .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
+      .limit(1);
+    if (!bot) return c.json({ error: "not found" }, 404);
+    const title =
+      typeof body.title === "string" && body.title.trim()
+        ? body.title.trim().slice(0, 80)
+        : "New chat";
+    const titleSource = typeof body.title === "string" && body.title.trim() ? "user" : "auto";
+    const [row] = await deps.db
+      .insert(conversations)
+      .values({ botId, title, titleSource })
+      .returning();
+    if (!row) return c.json({ error: "failed" }, 500);
+    return c.json(
+      {
+        id: row.id,
+        botId: row.botId,
+        title: row.title,
+        titleSource: row.titleSource,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      },
+      201,
+    );
+  });
+
+  app.patch("/v1/conversations/:id", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const id = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as { title?: string };
+    const title = typeof body.title === "string" ? body.title.trim().slice(0, 80) : "";
+    if (!title) return c.json({ error: "title is required" }, 400);
+    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
+    if (!owned) return c.json({ error: "not found" }, 404);
+    const [row] = await deps.db
+      .update(conversations)
+      .set({ title, titleSource: "user", updatedAt: new Date() })
+      .where(eq(conversations.id, id))
+      .returning();
+    if (!row) return c.json({ error: "not found" }, 404);
+    return c.json({
+      id: row.id,
+      botId: row.botId,
+      title: row.title,
+      titleSource: row.titleSource,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    });
+  });
+
+  app.delete("/v1/conversations/:id", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const id = c.req.param("id");
+    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
+    if (!owned) return c.json({ error: "not found" }, 404);
+    const turnRows = await deps.db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.conversationId, id));
+    const turnIds = turnRows.map((row) => row.id);
+    await deps.db.transaction(async (tx) => {
+      if (turnIds.length) {
+        await tx.delete(memoryEvidence).where(inArray(memoryEvidence.turnId, turnIds));
+        await tx.delete(steps).where(inArray(steps.turnId, turnIds));
+        await tx.delete(turns).where(inArray(turns.id, turnIds));
+      }
+      await tx.delete(conversations).where(eq(conversations.id, id));
+    });
+    return c.json({ deleted: true });
+  });
+
+  app.get("/v1/conversations/:id/history", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const id = c.req.param("id");
+    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
+    if (!owned) return c.json({ error: "not found" }, 404);
+    const limitRaw = Number(c.req.query("limit") ?? "50");
+    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 50;
+    const cursor = c.req.query("cursor") ?? undefined;
+    const history = await loadConversationHistory(deps.db, {
+      conversationId: id,
+      botId: owned.botId,
+      limit,
+      cursor,
+    });
+    return c.json(history);
+  });
+
   app.get("/v1/bots/:botId/history", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
     const botId = c.req.param("botId");
@@ -2049,84 +2176,13 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       .limit(1);
     if (!bot) return c.json({ error: "not found" }, 404);
 
-    const recentTurns = await deps.db
-      .select({ id: turns.id, runId: turns.runId, type: turns.type, input: turns.input })
-      .from(turns)
-      .where(eq(turns.botId, botId))
-      .orderBy(desc(turns.createdAt))
-      .limit(50);
-    if (!recentTurns.length) return c.json({ items: [] });
-
-    const turnIds = recentTurns.map((turn) => turn.id);
-    const snapshots = await deps.db
-      .select({ turnId: steps.turnId, index: steps.index, modelMessages: steps.modelMessages })
-      .from(steps)
-      .where(inArray(steps.turnId, turnIds))
-      .orderBy(asc(steps.index));
-    const lastSnapshot = new Map<string, (typeof snapshots)[number]>();
-    for (const snapshot of snapshots) lastSnapshot.set(snapshot.turnId, snapshot);
-
-    const items: Array<{
-      id: string;
-      runId: string;
-      agentId: string;
-      role: "user" | "assistant";
-      content: string;
-    }> = [];
-    for (const turn of recentTurns.reverse()) {
-      if (turn.type === "user" && turn.input.prompt.trim())
-        items.push({
-          id: `${turn.runId}:user`,
-          runId: turn.runId,
-          agentId: botId,
-          role: "user",
-          content: turn.input.prompt,
-        });
-      const messages = lastSnapshot.get(turn.id)?.modelMessages;
-      if (!Array.isArray(messages)) continue;
-      let latestUserMessage = -1;
-      for (let index = 0; index < messages.length; index += 1) {
-        const message = messages[index];
-        if (message && typeof message === "object" && "role" in message && message.role === "user")
-          latestUserMessage = index;
-      }
-      for (let index = latestUserMessage + 1; index < messages.length; index += 1) {
-        const message = messages[index];
-        if (!message || typeof message !== "object" || !("role" in message)) continue;
-        const assistant = message as { role?: unknown; content?: unknown; toolCalls?: unknown };
-        if (assistant.role !== "assistant") continue;
-        if (typeof assistant.content === "string" && assistant.content.trim())
-          items.push({
-            id: `${turn.runId}:assistant:${index}`,
-            runId: turn.runId,
-            agentId: botId,
-            role: "assistant",
-            content: assistant.content,
-          });
-        if (!Array.isArray(assistant.toolCalls)) continue;
-        for (const call of assistant.toolCalls) {
-          if (!call || typeof call !== "object" || !("name" in call) || call.name !== "SendToUser")
-            continue;
-          const args =
-            "args" in call && call.args && typeof call.args === "object" ? call.args : null;
-          if (
-            !args ||
-            !("content" in args) ||
-            typeof args.content !== "string" ||
-            !args.content.trim()
-          )
-            continue;
-          items.push({
-            id: `${turn.runId}:send:${index}:${items.length}`,
-            runId: turn.runId,
-            agentId: botId,
-            role: "assistant",
-            content: args.content,
-          });
-        }
-      }
-    }
-    return c.json({ items });
+    const conversation = await ensureLatestConversation(deps.db, botId);
+    const history = await loadConversationHistory(deps.db, {
+      conversationId: conversation.id,
+      botId,
+      limit: 50,
+    });
+    return c.json({ ...history, conversationId: conversation.id });
   });
 
   app.delete("/v1/bots/:botId", async (c) => {
@@ -2213,6 +2269,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
         await tx.delete(steps).where(inArray(steps.turnId, turnIds));
         await tx.delete(turns).where(inArray(turns.id, turnIds));
       }
+      await tx.delete(conversations).where(eq(conversations.botId, botId));
       await tx
         .update(auditLog)
         .set({ botId: null })
@@ -2858,6 +2915,275 @@ interface FrameCtx extends GatewayDeps {
   send: (frame: ServerFrame) => void;
 }
 
+type HistoryItem = {
+  id: string;
+  runId: string;
+  agentId: string;
+  role: "user" | "assistant" | "tool";
+  content: string;
+  toolName?: string;
+  createdAt?: string;
+  endTurn?: boolean;
+  nonce?: string;
+  durationMs?: number;
+};
+
+async function conversationOwnedByAccount(
+  db: Database,
+  conversationId: string,
+  accountId: string,
+): Promise<{ id: string; botId: string } | null> {
+  const [row] = await db
+    .select({ id: conversations.id, botId: conversations.botId })
+    .from(conversations)
+    .innerJoin(bots, eq(bots.id, conversations.botId))
+    .where(
+      and(
+        eq(conversations.id, conversationId),
+        eq(bots.accountId, accountId),
+        ne(bots.role, "subagent"),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+async function ensureLatestConversation(
+  db: Database,
+  botId: string,
+): Promise<{ id: string; title: string; titleSource: string }> {
+  const [existing] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.botId, botId))
+    .orderBy(desc(conversations.updatedAt))
+    .limit(1);
+  if (existing) {
+    return {
+      id: existing.id,
+      title: existing.title,
+      titleSource: existing.titleSource,
+    };
+  }
+  const [created] = await db
+    .insert(conversations)
+    .values({ botId, title: "New chat", titleSource: "auto" })
+    .returning();
+  if (!created) throw new Error("failed to create conversation");
+  return { id: created.id, title: created.title, titleSource: created.titleSource };
+}
+
+function autoTitleFromPrompt(prompt: string): string {
+  const trimmed = prompt.trim().replace(/\s+/g, " ");
+  if (!trimmed) return "New chat";
+  return trimmed.length <= 40 ? trimmed : `${trimmed.slice(0, 37).trimEnd()}…`;
+}
+
+async function maybeAutoTitleConversation(
+  db: Database,
+  conversationId: string,
+  prompt: string,
+): Promise<void> {
+  const [row] = await db
+    .select({ titleSource: conversations.titleSource, title: conversations.title })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1);
+  if (!row || row.titleSource !== "auto") return;
+  if (row.title && row.title !== "New chat") return;
+  const title = autoTitleFromPrompt(prompt);
+  if (!title || title === "New chat") return;
+  await db
+    .update(conversations)
+    .set({ title, updatedAt: new Date() })
+    .where(and(eq(conversations.id, conversationId), eq(conversations.titleSource, "auto")));
+}
+
+async function loadConversationHistory(
+  db: Database,
+  opts: { conversationId: string; botId: string; limit: number; cursor?: string },
+): Promise<{ items: HistoryItem[]; nextCursor?: string; conversationId: string }> {
+  const conditions = [eq(turns.conversationId, opts.conversationId)];
+  if (opts.cursor) {
+    const cursorDate = new Date(opts.cursor);
+    if (!Number.isNaN(cursorDate.getTime())) conditions.push(lt(turns.createdAt, cursorDate));
+  }
+  const recentTurns = await db
+    .select({
+      id: turns.id,
+      runId: turns.runId,
+      type: turns.type,
+      input: turns.input,
+      createdAt: turns.createdAt,
+      settledAt: turns.settledAt,
+    })
+    .from(turns)
+    .where(and(...conditions))
+    .orderBy(desc(turns.createdAt))
+    .limit(opts.limit + 1);
+
+  const page = recentTurns.slice(0, opts.limit);
+  const nextCursor =
+    recentTurns.length > opts.limit
+      ? page[page.length - 1]?.createdAt.toISOString()
+      : undefined;
+  if (!page.length) return { items: [], conversationId: opts.conversationId, nextCursor };
+
+  const turnIds = page.map((turn) => turn.id);
+  const snapshots = await db
+    .select({
+      turnId: steps.turnId,
+      index: steps.index,
+      modelMessages: steps.modelMessages,
+      toolCalls: steps.toolCalls,
+      toolResults: steps.toolResults,
+    })
+    .from(steps)
+    .where(inArray(steps.turnId, turnIds))
+    .orderBy(asc(steps.index));
+
+  const lastSnapshot = new Map<string, (typeof snapshots)[number]>();
+  const stepsByTurn = new Map<string, (typeof snapshots)[number][]>();
+  for (const snapshot of snapshots) {
+    lastSnapshot.set(snapshot.turnId, snapshot);
+    const list = stepsByTurn.get(snapshot.turnId) ?? [];
+    list.push(snapshot);
+    stepsByTurn.set(snapshot.turnId, list);
+  }
+
+  const items: HistoryItem[] = [];
+  for (const turn of page.reverse()) {
+    const createdAt = turn.createdAt.toISOString();
+    const durationMs =
+      turn.settledAt instanceof Date
+        ? Math.max(0, turn.settledAt.getTime() - turn.createdAt.getTime())
+        : undefined;
+    const nonce =
+      typeof turn.input?.nonce === "string" && turn.input.nonce ? turn.input.nonce : undefined;
+
+    if (turn.type === "user" && turn.input.prompt.trim()) {
+      items.push({
+        id: `${turn.runId}:user`,
+        runId: turn.runId,
+        agentId: opts.botId,
+        role: "user",
+        content: turn.input.prompt,
+        createdAt,
+        nonce,
+      });
+    }
+
+    const turnSteps = stepsByTurn.get(turn.id) ?? [];
+    for (const step of turnSteps) {
+      const calls = Array.isArray(step.toolCalls) ? step.toolCalls : [];
+      const results = Array.isArray(step.toolResults) ? step.toolResults : [];
+      for (let callIndex = 0; callIndex < calls.length; callIndex += 1) {
+        const call = calls[callIndex];
+        if (!call || typeof call !== "object" || !("name" in call)) continue;
+        const name = typeof call.name === "string" ? call.name : "tool";
+        if (name === "SendToUser") continue;
+        const result = results[callIndex];
+        const resultText =
+          result && typeof result === "object" && "content" in result
+            ? typeof result.content === "string"
+              ? result.content
+              : JSON.stringify(result.content ?? result)
+            : typeof result === "string"
+              ? result
+              : "";
+        items.push({
+          id: `${turn.runId}:tool:${step.index}:${callIndex}`,
+          runId: turn.runId,
+          agentId: opts.botId,
+          role: "tool",
+          toolName: name,
+          content: summarizeHistoryTool(name, resultText),
+          createdAt,
+          durationMs,
+        });
+      }
+    }
+
+    const messages = lastSnapshot.get(turn.id)?.modelMessages;
+    if (!Array.isArray(messages)) {
+      if (typeof durationMs === "number") {
+        for (let i = items.length - 1; i >= 0; i -= 1) {
+          const item = items[i];
+          if (item?.runId === turn.runId && item.role === "tool") {
+            item.durationMs = durationMs;
+            break;
+          }
+        }
+      }
+      continue;
+    }
+
+    let latestUserMessage = -1;
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (message && typeof message === "object" && "role" in message && message.role === "user")
+        latestUserMessage = index;
+    }
+    for (let index = latestUserMessage + 1; index < messages.length; index += 1) {
+      const message = messages[index];
+      if (!message || typeof message !== "object" || !("role" in message)) continue;
+      const assistant = message as {
+        role?: unknown;
+        content?: unknown;
+        toolCalls?: unknown;
+      };
+      if (assistant.role !== "assistant") continue;
+      if (typeof assistant.content === "string" && assistant.content.trim()) {
+        items.push({
+          id: `${turn.runId}:assistant:${index}`,
+          runId: turn.runId,
+          agentId: opts.botId,
+          role: "assistant",
+          content: assistant.content,
+          createdAt,
+          endTurn: false,
+          durationMs,
+        });
+      }
+      if (!Array.isArray(assistant.toolCalls)) continue;
+      for (const call of assistant.toolCalls) {
+        if (!call || typeof call !== "object" || !("name" in call) || call.name !== "SendToUser")
+          continue;
+        const args =
+          "args" in call && call.args && typeof call.args === "object" ? call.args : null;
+        if (
+          !args ||
+          !("content" in args) ||
+          typeof args.content !== "string" ||
+          !args.content.trim()
+        )
+          continue;
+        const endTurn =
+          "endTurn" in args ? Boolean(args.endTurn) : true;
+        items.push({
+          id: `${turn.runId}:send:${index}:${items.length}`,
+          runId: turn.runId,
+          agentId: opts.botId,
+          role: "assistant",
+          content: args.content,
+          createdAt,
+          endTurn,
+          durationMs,
+        });
+      }
+    }
+  }
+
+  return { items, conversationId: opts.conversationId, nextCursor };
+}
+
+function summarizeHistoryTool(name: string, content: string): string {
+  const trimmed = content.trim();
+  if (!trimmed) return name;
+  const oneLine = trimmed.replace(/\s+/g, " ");
+  return oneLine.length > 160 ? `${name}: ${oneLine.slice(0, 157)}…` : `${name}: ${oneLine}`;
+}
+
 async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<void> {
   switch (frame.type) {
     case "sendPrompt":
@@ -2996,6 +3322,24 @@ async function handleSendPrompt(
     }
   }
 
+  let conversationId = frame.conversationId?.trim() || "";
+  if (conversationId) {
+    const owned = await conversationOwnedByAccount(ctx.db, conversationId, ctx.accountId);
+    if (!owned || owned.botId !== frame.agentId) {
+      ctx.send({
+        type: "error",
+        agentId: frame.agentId,
+        runId: "",
+        code: "conversation_not_found",
+        message: "conversation not found for bot",
+      });
+      return;
+    }
+  } else {
+    const latest = await ensureLatestConversation(ctx.db, frame.agentId);
+    conversationId = latest.id;
+  }
+
   const turnId = crypto.randomUUID();
   const runId = crypto.randomUUID();
   let durable = true;
@@ -3003,6 +3347,7 @@ async function handleSendPrompt(
     await ctx.db.insert(turns).values({
       id: turnId,
       botId: frame.agentId,
+      conversationId,
       runId,
       type: "user",
       input: {
@@ -3012,6 +3357,11 @@ async function handleSendPrompt(
       },
       state: "pending",
     });
+    await maybeAutoTitleConversation(ctx.db, conversationId, frame.prompt);
+    await ctx.db
+      .update(conversations)
+      .set({ updatedAt: new Date() })
+      .where(eq(conversations.id, conversationId));
   } catch (err) {
     durable = false;
     logger.warn({ nonce: frame.nonce, ...loggedError(err) }, "turn input was not saved durably");

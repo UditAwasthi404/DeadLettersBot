@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   COMPUTER_MODE_BLOCKED_TOOLS,
   MAX_UNVERIFIED_TURN_HOLDS,
+  TRUNCATED_SNAPSHOT_NUDGE,
   UNVERIFIED_TURN_NUDGE,
   browserFailureMessage,
   computerModeBlockReason,
@@ -13,8 +14,11 @@ import {
   honestReportNotes,
   isBrowserDisconnectError,
   isComputerModeTask,
+  isSiteEscapeAnswer,
   latestComputerVerdict,
+  listAnswerIncomplete,
   shouldHoldTurnForUnverified,
+  shouldNudgeTruncatedSnapshot,
   successfulNavigateCount,
   summaryClaimsSuccess,
 } from "./computer-mode.ts";
@@ -293,6 +297,55 @@ describe("honest endTurn walk-back", () => {
       opts,
     );
     expect(okFalse.blocked).toBe(true);
+  });
+
+  test('rejects "full list on the site" data-extraction escapes', () => {
+    expect(
+      isSiteEscapeAnswer(
+        "Found 100 listings for node.js on Indeed. The full list is on the site.",
+      ),
+    ).toBe(true);
+    const note = listAnswerIncomplete(
+      "Found 100 listings for node.js. The full list is on the site.",
+      "find me 10 NestJS internships",
+    );
+    expect(note).toMatch(/thin answer|incomplete list/i);
+    const enforced = enforceHonestSummary(
+      "Found 100 listings for node.js. The full list is on the site.",
+      [
+        {
+          name: "Computer",
+          args: { action: "navigate", url: "https://indeed.com" },
+          ok: true,
+          verified: true,
+          result: "Indeed",
+        },
+      ],
+      { computerMode: true, userPrompt: "find me 10 NestJS internships" },
+    );
+    expect(enforced.blocked).toBe(true);
+    expect(enforced.content).toMatch(/site|rows/i);
+  });
+
+  test("nudges when giving up on a truncated snapshot", () => {
+    expect(TRUNCATED_SNAPSHOT_NUDGE).toMatch(/page/i);
+    expect(
+      shouldNudgeTruncatedSnapshot({
+        summary: "Accessibility tree only shows sponsored ads, cannot extract top 3. Stopped.",
+        endTurn: true,
+        computerMode: true,
+        holds: 0,
+        log: [
+          {
+            name: "Computer",
+            args: { action: "snapshot" },
+            ok: true,
+            result:
+              "[text] snapshot s1 page 1/4\n@e1 link \"Sponsored\"\nPAGE 1/4, more content below: call snapshot with page=2 or scroll",
+          },
+        ],
+      }),
+    ).toBe(true);
   });
 
   test("honest failure admissions end the turn instead of looping", () => {

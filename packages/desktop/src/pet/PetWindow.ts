@@ -55,6 +55,12 @@ function readSettings(path: string): PetSettings {
       ...DEFAULT_PET_SETTINGS,
       ...raw,
       size: raw.size === "S" || raw.size === "L" ? raw.size : "M",
+      brandTheme: ((): PetSettings["brandTheme"] => {
+        const theme = String(raw.brandTheme ?? "");
+        if (theme === "kitty" || theme === "ultron" || theme === "deadletter") return theme;
+        if (theme === "ultron-kitty") return "ultron";
+        return "deadletter";
+      })(),
       recentPrompts: Array.isArray(raw.recentPrompts)
         ? raw.recentPrompts.filter((item): item is string => typeof item === "string").slice(0, 3)
         : [],
@@ -356,8 +362,10 @@ export class PetWindow {
     this.updateTrayMenu();
     if (!this.settings.enabled) this.petWindow?.hide();
     else if (!this.manualHidden) this.showPet();
-    this.options.getMainWindow()?.webContents.send("pet:settings", this.getSettings());
-    this.publish({ type: "settings", settings: this.getSettings() });
+    const snapshot = this.getSettings();
+    this.options.getMainWindow()?.webContents.send("pet:settings", snapshot);
+    this.petWindow?.webContents.send("pet:settings", snapshot);
+    this.publish({ type: "settings", settings: snapshot });
     this.publishSleepState();
   }
 

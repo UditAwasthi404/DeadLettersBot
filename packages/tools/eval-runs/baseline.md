@@ -1,6 +1,6 @@
 # CU eval baseline
 
-Generated 2026-12-08T08:48:41.478Z
+Generated 2026-12-08T10:31:07.327Z
 
 | runId | task | steps | tokens | costUsd | pass | failure | cacheHits | validatorDone |
 |---|---|---:|---:|---:|---|---|---:|---:|

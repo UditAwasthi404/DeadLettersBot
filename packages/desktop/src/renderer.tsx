@@ -49,6 +49,7 @@ import type { ClerkBridge } from "./ClerkBoundary.tsx";
 import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { UpdateBanner } from "./UpdateBanner.tsx";
+import { appendAssistantDelta } from "./append-assistant-delta.ts";
 import { activityLabel } from "./chat-transcript.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
@@ -61,7 +62,8 @@ import {
 } from "./components/AgentScreen.tsx";
 import { AppButton } from "./components/AppButton.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
-import { DuoSidebar } from "./components/DuoSidebar.tsx";
+import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
+import type { ConversationListItem } from "./conversation-buckets.ts";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
@@ -81,6 +83,8 @@ import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
 import "./design/personalization.css";
+import "./design/themes.css";
+import "./design/ultron.css";
 import "./shell.css";
 import "./components.css";
 import "./grok.css";
@@ -528,7 +532,13 @@ interface ChatItem {
   /** Base64 JPEG from the computer action, already size-capped by the runner. */
   thumbnail?: string;
   modality?: "text" | "screenshot";
+  endTurn?: boolean;
+  createdAt?: string;
+  nonce?: string;
+  durationMs?: number;
 }
+
+type ConversationCacheEntry = { items: ChatItem[]; scrollTop: number };
 interface ConfirmationDialogState {
   title: string;
   description: string;
@@ -629,7 +639,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     const stopTask = window.agentOS.pet.onFocusTask(({ agentId, runId }) => {
       if (agentId) setBotId(agentId);
       if (runId) setActiveRun(runId);
-      setItems([]);
       showWorkspace("chat");
     });
     return () => { active = false; stopSettings(); stopOpen(); stopTask(); };
@@ -647,10 +656,33 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [token, setToken] = useState("");
   const [status, setStatus] = useState("disconnected");
   const [bots, setBots] = useState<Bot[]>([]);
-  const [botId, setBotId] = useState("");
+  const [botId, setBotId] = useState(() => {
+    try {
+      return localStorage.getItem("agentos:last-bot-id") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [conversationId, setConversationId] = useState(() => {
+    try {
+      return localStorage.getItem("agentos:last-conversation-id") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [conversations, setConversations] = useState<ConversationListItem[]>([]);
+  const conversationCacheRef = useRef<Map<string, ConversationCacheEntry>>(new Map());
   useEffect(() => {
     void window.agentOS.pet.setContext(botId);
   }, [botId]);
+  useEffect(() => {
+    try {
+      if (botId) localStorage.setItem("agentos:last-bot-id", botId);
+      if (conversationId) localStorage.setItem("agentos:last-conversation-id", conversationId);
+    } catch {
+      /* ignore */
+    }
+  }, [botId, conversationId]);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [draft, setDraft] = useState("");
   const [activeRun, setActiveRun] = useState("");
@@ -888,6 +920,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             content: frame.content ?? "",
             runId: frame.runId,
             agentId: frame.agentId,
+            endTurn: frame.endTurn,
+            createdAt: new Date().toISOString(),
           },
         ]);
       } else if (frame.type === "activity") {
@@ -1124,7 +1158,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   useEffect(() => {
     if (!signedIn || !botId || !baseUrl || !token) {
-      setItems([]);
+      setConversations([]);
       return;
     }
     let active = true;
@@ -1132,45 +1166,89 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       .apiRequest({
         baseUrl,
         token,
-        path: `/v1/bots/${encodeURIComponent(botId)}/history`,
+        path: `/v1/conversations?botId=${encodeURIComponent(botId)}`,
       })
       .then((result) => {
-        if (!active || !result || typeof result !== "object" || !("items" in result)) return;
-        const history = (result.items as ChatItem[]).filter(
-          (item) =>
-            item &&
-            typeof item.id === "string" &&
-            typeof item.runId === "string" &&
-            (item.role === "user" || item.role === "assistant") &&
-            typeof item.content === "string",
-        );
-        setItems((current) => {
-          const live = current.filter(
-            (item) =>
-              item.role === "tool" ||
-              !history.some(
-                (saved) =>
-                  saved.runId === item.runId &&
-                  saved.role === item.role &&
-                  (saved.content === item.content ||
-                    (item.role === "assistant" && saved.content.startsWith(item.content))),
-              ),
-          );
-          return [...history, ...live];
-        });
+        if (!active) return;
+        setConversations(parseConversationList(result));
       })
-      .catch((err: unknown) => {
-        if (active)
-          setError(
-            `Could not restore chat history: ${err instanceof Error ? err.message : String(err)}`,
-          );
+      .catch(() => {
+        if (active) setConversations([]);
       });
     return () => {
       active = false;
     };
   }, [baseUrl, botId, signedIn, token]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the item list is the scroll trigger; the ref is stable.
+  useEffect(() => {
+    if (!signedIn || !botId || !baseUrl || !token) return;
+    let active = true;
+    const targetId = conversationId;
+    const cached = targetId ? conversationCacheRef.current.get(targetId) : undefined;
+    if (cached) {
+      setItems(cached.items);
+      requestAnimationFrame(() => {
+        const node = scrollRef.current;
+        if (node && typeof cached.scrollTop === "number") node.scrollTop = cached.scrollTop;
+      });
+    }
+    void (async () => {
+      try {
+        let id = targetId;
+        if (!id) {
+          const list = await window.agentOS.apiRequest({
+            baseUrl,
+            token,
+            path: `/v1/conversations?botId=${encodeURIComponent(botId)}`,
+          });
+          if (!active) return;
+          const rows = parseConversationList(list);
+          setConversations(rows);
+          id = rows[0]?.id ?? "";
+          if (!id) {
+            const created = await window.agentOS.apiRequest({
+              baseUrl,
+              token,
+              path: "/v1/conversations",
+              method: "POST",
+              body: { botId },
+            });
+            if (!active) return;
+            const row = parseConversation(created);
+            if (!row) return;
+            setConversations([row]);
+            id = row.id;
+          }
+          setConversationId(id);
+        }
+        const result = await window.agentOS.apiRequest({
+          baseUrl,
+          token,
+          path: `/v1/conversations/${encodeURIComponent(id)}/history?limit=80`,
+        });
+        if (!active || !result || typeof result !== "object" || !("items" in result)) return;
+        if ("conversationId" in result && typeof result.conversationId === "string") {
+          setConversationId(result.conversationId);
+        }
+        const history = normalizeHistoryItems(result.items as ChatItem[]);
+        setItems((current) => mergeHistoryWithLive(history, current));
+        conversationCacheRef.current.set(id, {
+          items: history,
+          scrollTop: scrollRef.current?.scrollTop ?? 0,
+        });
+      } catch (err: unknown) {
+        if (active)
+          setError(
+            `Could not restore chat history: ${err instanceof Error ? err.message : String(err)}`,
+          );
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [baseUrl, botId, conversationId, signedIn, token]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follow items + live labels; scrollRef is stable.
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
@@ -1180,7 +1258,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     } else {
       setShowJumpToLatest(node.scrollHeight - node.scrollTop - node.clientHeight > 80);
     }
-  }, [items]);
+  }, [items, agentActivity, activeRun]);
 
   useEffect(() => window.agentOS.onUpdateReady(() => setUpdateReady(true)), []);
 
@@ -2784,6 +2862,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if ((!prompt && attachments.length === 0) || !botId) return;
     const names = attachments.map((file) => file.name).join("\n");
     const optimisticMessageId = crypto.randomUUID();
+    const nonce = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
     setItems((old) => [
       ...old,
       {
@@ -2791,6 +2871,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         role: "user",
         content: [prompt, names].filter(Boolean).join("\n"),
         agentId: botId,
+        nonce,
+        createdAt,
       },
     ]);
     setDraft("");
@@ -2808,8 +2890,28 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         agentId: botId,
         prompt,
         attachments,
-        nonce: crypto.randomUUID(),
+        nonce,
+        ...(conversationId ? { conversationId } : {}),
       });
+      if (conversationId) {
+        setConversations((rows) => {
+          const next = rows.map((row) =>
+            row.id === conversationId
+              ? {
+                  ...row,
+                  title:
+                    row.titleSource === "user" || (row.title && row.title !== "New chat")
+                      ? row.title
+                      : prompt.trim().slice(0, 40) || row.title,
+                  updatedAt: createdAt,
+                }
+              : row,
+          );
+          return next.sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          );
+        });
+      }
     } catch (err) {
       setItems((old) => old.filter((item) => item.id !== optimisticMessageId));
       setDraft((current) => current || prompt);
@@ -2820,6 +2922,118 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       runStartedAt.current = 0;
     } finally {
       setSendingPrompt(false);
+    }
+  }
+
+  async function refreshConversations(forBotId = botId): Promise<ConversationListItem[]> {
+    if (!forBotId || !token || !baseUrl) {
+      setConversations([]);
+      return [];
+    }
+    const result = await window.agentOS.apiRequest({
+      baseUrl,
+      token,
+      path: `/v1/conversations?botId=${encodeURIComponent(forBotId)}`,
+    });
+    const rows = parseConversationList(result);
+    setConversations(rows);
+    return rows;
+  }
+
+  function cacheCurrentConversation() {
+    if (!conversationId) return;
+    conversationCacheRef.current.set(conversationId, {
+      items,
+      scrollTop: scrollRef.current?.scrollTop ?? 0,
+    });
+  }
+
+  async function selectConversation(nextId: string) {
+    if (!nextId || nextId === conversationId) {
+      showWorkspace("chat");
+      return;
+    }
+    cacheCurrentConversation();
+    const cached = conversationCacheRef.current.get(nextId);
+    if (cached) setItems(cached.items);
+    setConversationId(nextId);
+    showWorkspace("chat");
+  }
+
+  async function createNewChat() {
+    if (!botId || !token) return;
+    cacheCurrentConversation();
+    try {
+      const created = await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: "/v1/conversations",
+        method: "POST",
+        body: { botId },
+      });
+      const row = parseConversation(created);
+      if (!row) throw new Error("Could not create chat");
+      setConversations((rows) => [row, ...rows.filter((item) => item.id !== row.id)]);
+      conversationCacheRef.current.set(row.id, { items: [], scrollTop: 0 });
+      setItems([]);
+      setDraft("");
+      setPendingFiles([]);
+      setAgentActivity("");
+      setActiveRun("");
+      setConversationId(row.id);
+      showWorkspace("chat");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function renameConversation(id: string, title: string) {
+    if (!token) return;
+    try {
+      const updated = await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/conversations/${encodeURIComponent(id)}`,
+        method: "PATCH",
+        body: { title },
+      });
+      const row = parseConversation(updated);
+      if (!row) return;
+      setConversations((rows) => rows.map((item) => (item.id === id ? row : item)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function deleteConversation(id: string) {
+    if (!token) return;
+    const confirmed = await requestConfirmation(
+      "Delete chat?",
+      "This permanently deletes the conversation and its turns.",
+      "Delete chat",
+      true,
+    );
+    if (!confirmed) return;
+    try {
+      await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/conversations/${encodeURIComponent(id)}`,
+        method: "DELETE",
+      });
+      conversationCacheRef.current.delete(id);
+      const remaining = conversations.filter((row) => row.id !== id);
+      setConversations(remaining);
+      if (conversationId === id) {
+        const next = remaining[0];
+        if (next) {
+          setConversationId(next.id);
+        } else {
+          await createNewChat();
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -3111,37 +3325,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   };
 
   async function clearChat() {
-    if (!items.length && !draft.trim() && pendingFiles.length === 0) {
-      setNotice("Chat is already empty");
+    if (conversationId) {
+      await deleteConversation(conversationId);
       return;
     }
-    const confirmed = await requestConfirmation(
-      "Clear chat?",
-      "This removes the messages on screen for this bot. It does not delete memory or skills.",
-      "Clear chat",
-      true,
-    );
-    if (!confirmed) return;
-    if (activeRun && botId) {
-      void window.agentOS.send({
-        type: "interrupt",
-        agentId: botId,
-        runId: activeRun,
-      });
-    }
-    setItems([]);
-    setDraft("");
-    setPendingFiles([]);
-    setLivePlan([]);
-    setActionTimeline([]);
-    setAgentPointer(null);
-    setAgentActivity("");
-    setStepProgress(null);
-    setError("");
-    setShowJumpToLatest(false);
-    setComposerMultiline(false);
-    if (composerRef.current) composerRef.current.style.height = "";
-    showWorkspace("chat");
+    await createNewChat();
   }
 
   const allNavItems = [...primaryNavItems, ...moreNavItems];
@@ -3169,8 +3357,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       label: bot.name,
       group: "Bots",
       run: () => {
+        cacheCurrentConversation();
         setBotId(bot.id);
-        setItems([]);
+        setConversationId("");
         showWorkspace("chat");
       },
     })),
@@ -3181,11 +3370,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       run: () => setRightCollapsed((value) => !value),
     },
     {
-      id: "clear-chat",
-      label: "Clear chat",
+      id: "new-chat",
+      label: "New chat",
       group: "Actions",
       run: () => {
-        void clearChat();
+        void createNewChat();
       },
     },
     ...(botId
@@ -3238,19 +3427,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     (screenMode === "view" &&
       (screenPresentation === "fullscreen" || screenPresentation === "expanded"));
 
-  useEffect(() => {
-    const dock = composerDockRef.current;
-    const messages = scrollRef.current;
-    if (!dock || !messages) return;
-    const sync = () => {
-      const pad = Math.round(dock.getBoundingClientRect().height) + 24;
-      messages.style.paddingBottom = `${pad}px`;
-    };
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(dock);
-    return () => observer.disconnect();
-  }, [workspace, draft, pendingFiles.length, composerMultiline, computerInMain]);
+  // Composer is in-flow; keep a fixed ~16px gap under messages (no dock-height padding).
 
   const startPanelResize = (side: "left" | "right", event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -3491,8 +3668,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         botQuery={botQuery}
         onBotQueryChange={setBotQuery}
         onSelectBot={(id) => {
+          cacheCurrentConversation();
           setBotId(id);
-          setItems([]);
+          setConversationId("");
           showWorkspace("chat");
         }}
         onNewBot={() => {
@@ -3504,6 +3682,29 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         }}
         canCreateBot={Boolean(token)}
         canDeleteBot={Boolean(token)}
+        conversations={conversations.map(
+          (row): DuoSidebarConversation => ({
+            ...row,
+            preview: conversationCacheRef.current
+              .get(row.id)
+              ?.items.filter((item) => item.role === "user" || item.role === "assistant")
+              .at(-1)
+              ?.content.slice(0, 72),
+          }),
+        )}
+        selectedConversationId={conversationId}
+        onSelectConversation={(id) => {
+          void selectConversation(id);
+        }}
+        onNewChat={() => {
+          void createNewChat();
+        }}
+        onRenameConversation={(id, title) => {
+          void renameConversation(id, title);
+        }}
+        onDeleteConversation={(id) => {
+          void deleteConversation(id);
+        }}
         accountName={accountName}
         connected={status === "connected"}
         gatewayLabel={gatewayHost(baseUrl)}
@@ -3596,12 +3797,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {workspace === "chat" && (
                 <AppButton
                   type="button"
-                  aria-label="Clear chat"
-                  title="Clear chat"
-                  disabled={!items.length && !draft.trim() && pendingFiles.length === 0}
-                  onClick={() => void clearChat()}
+                  aria-label="New chat"
+                  title="New chat"
+                  disabled={!botId || !token}
+                  onClick={() => void createNewChat()}
                 >
-                  <Trash2 size={16} aria-hidden="true" />
+                  <Plus size={16} aria-hidden="true" />
                 </AppButton>
               )}
               <AppButton
@@ -6459,28 +6660,56 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-function appendAssistantDelta(
-  items: ChatItem[],
-  pending: { runId: string; agentId?: string; text: string },
-): ChatItem[] {
-  const idx = items.findIndex((item) => item.role === "assistant" && item.runId === pending.runId);
-  if (idx < 0) {
-    return [
-      ...items,
-      {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: pending.text,
-        runId: pending.runId,
-        agentId: pending.agentId,
-      },
-    ];
-  }
-  const next = items.slice();
-  const current = next[idx];
-  if (!current) return items;
-  next[idx] = { ...current, content: current.content + pending.text };
-  return next;
+function parseConversation(value: unknown): ConversationListItem | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.id !== "string" || typeof row.botId !== "string") return null;
+  if (typeof row.title !== "string") return null;
+  const createdAt =
+    typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString();
+  const updatedAt =
+    typeof row.updatedAt === "string" ? row.updatedAt : createdAt;
+  return {
+    id: row.id,
+    botId: row.botId,
+    title: row.title,
+    titleSource: row.titleSource === "user" ? "user" : "auto",
+    createdAt,
+    updatedAt,
+  };
+}
+
+function parseConversationList(value: unknown): ConversationListItem[] {
+  if (!value || typeof value !== "object" || !("items" in value)) return [];
+  const items = (value as { items: unknown }).items;
+  if (!Array.isArray(items)) return [];
+  return items.map(parseConversation).filter((row): row is ConversationListItem => Boolean(row));
+}
+
+function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
+  return items.filter(
+    (item) =>
+      item &&
+      typeof item.id === "string" &&
+      typeof item.runId === "string" &&
+      (item.role === "user" || item.role === "assistant" || item.role === "tool") &&
+      typeof item.content === "string",
+  );
+}
+
+function mergeHistoryWithLive(history: ChatItem[], current: ChatItem[]): ChatItem[] {
+  const live = current.filter((item) => {
+    if (item.role === "tool" && !history.some((saved) => saved.id === item.id)) return true;
+    if (item.nonce && history.some((saved) => saved.nonce === item.nonce)) return false;
+    return !history.some(
+      (saved) =>
+        saved.runId === item.runId &&
+        saved.role === item.role &&
+        (saved.content === item.content ||
+          (item.role === "assistant" && saved.content.startsWith(item.content))),
+    );
+  });
+  return [...history, ...live];
 }
 
 function planStringToSteps(plan: string, currentStep?: number): PlanStep[] {

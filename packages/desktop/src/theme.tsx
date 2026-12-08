@@ -2,19 +2,32 @@ import { Theme } from "@radix-ui/themes";
 import * as React from "react";
 import {
   applyPersonalization,
+  applySpecialEdition,
   DEFAULT_CHAT_BACKGROUND,
   DEFAULT_COMPANION_MARK,
   DEFAULT_PALETTE,
+  exitSpecialEdition,
+  isUltronSpecialEdition,
+  readSpecialEditionSnapshot,
   readStoredChatBackground,
   readStoredCompanionMark,
   readStoredPalette,
   STORAGE_CHAT_BG,
   STORAGE_MARK,
   STORAGE_PALETTE,
+  writeSpecialEditionSnapshot,
   type ChatBackgroundId,
   type CompanionMarkId,
   type PaletteId,
+  type PersonalizationSnapshot,
 } from "./design/personalization.ts";
+import {
+  applyBrandTheme,
+  brandThemeById,
+  readStoredBrandTheme,
+  STORAGE_BRAND_THEME,
+  type BrandThemeId,
+} from "./design/brand-themes.ts";
 
 export type ThemeMode = "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
@@ -48,6 +61,12 @@ type ThemeContextValue = {
   setChatBackground: (id: ChatBackgroundId) => void;
   companionMark: CompanionMarkId;
   setCompanionMark: (id: CompanionMarkId) => void;
+  brandTheme: BrandThemeId;
+  setBrandTheme: (id: BrandThemeId) => void;
+  specialEditionActive: boolean;
+  activateSpecialEdition: (edition?: "ultron") => void;
+  exitSpecialEditionTheme: () => void;
+  playSpecialTransition: boolean;
 };
 
 const ThemeModeContext = React.createContext<ThemeContextValue | null>(null);
@@ -55,7 +74,8 @@ const ThemeModeContext = React.createContext<ThemeContextValue | null>(null);
 export function ThemeController({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = React.useState<ThemeMode>(() => {
     if (typeof document === "undefined") return "dark";
-    const initial = readStoredMode();
+    const initialPalette = readStoredPalette();
+    const initial = isUltronSpecialEdition(initialPalette) ? "dark" : readStoredMode();
     applyTheme(initial);
     return initial;
   });
@@ -75,6 +95,15 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     return readStoredCompanionMark();
   });
 
+  const [brandTheme, setBrandThemeState] = React.useState<BrandThemeId>(() => {
+    if (typeof document === "undefined") return "deadletter";
+    const initial = readStoredBrandTheme();
+    applyBrandTheme(initial);
+    return initial;
+  });
+
+  const [playSpecialTransition, setPlaySpecialTransition] = React.useState(false);
+
   React.useLayoutEffect(() => {
     if (typeof document === "undefined") return;
     applyPersonalization({
@@ -84,15 +113,35 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const setMode = React.useCallback((next: ThemeMode) => {
-    setModeState(next);
-    applyTheme(next);
+  const persistSnapshot = React.useCallback((next: PersonalizationSnapshot) => {
+    setPaletteState(next.palette);
+    setChatBackgroundState(next.chatBackground);
+    setCompanionMarkState(next.markId);
+    setModeState(next.mode);
+    applyTheme(next.mode);
     try {
-      localStorage.setItem(STORAGE_KEY, next);
+      localStorage.setItem(STORAGE_PALETTE, next.palette);
+      localStorage.setItem(STORAGE_CHAT_BG, next.chatBackground);
+      localStorage.setItem(STORAGE_MARK, next.markId);
+      localStorage.setItem(STORAGE_KEY, next.mode);
     } catch {
       // ignore
     }
   }, []);
+
+  const setMode = React.useCallback(
+    (next: ThemeMode) => {
+      if (isUltronSpecialEdition(palette) && next === "light") return;
+      setModeState(next);
+      applyTheme(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // ignore
+      }
+    },
+    [palette],
+  );
 
   const setPalette = React.useCallback((next: PaletteId) => {
     setPaletteState(next);
@@ -100,6 +149,15 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
       localStorage.setItem(STORAGE_PALETTE, next);
     } catch {
       // ignore
+    }
+    if (isUltronSpecialEdition(next)) {
+      setModeState("dark");
+      applyTheme("dark");
+      try {
+        localStorage.setItem(STORAGE_KEY, "dark");
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -112,6 +170,23 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setBrandTheme = React.useCallback((next: BrandThemeId) => {
+    setBrandThemeState(next);
+    applyBrandTheme(next);
+    const theme = brandThemeById(next);
+    if (theme.darkOnly) {
+      setModeState("dark");
+      applyTheme("dark");
+    }
+    try {
+      localStorage.setItem(STORAGE_BRAND_THEME, next);
+      if (theme.darkOnly) localStorage.setItem(STORAGE_KEY, "dark");
+    } catch {
+      // ignore
+    }
+    void window.agentOS?.pet?.updateSettings?.({ brandTheme: next });
+  }, []);
+
   const setCompanionMark = React.useCallback((next: CompanionMarkId) => {
     setCompanionMarkState(next);
     try {
@@ -121,9 +196,33 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const activateSpecialEdition = React.useCallback(
+    (edition: "ultron" = "ultron") => {
+      const current: PersonalizationSnapshot = {
+        palette,
+        chatBackground,
+        markId: companionMark,
+        mode,
+      };
+      const { next, snapshot } = applySpecialEdition(edition, current);
+      writeSpecialEditionSnapshot(snapshot);
+      setPlaySpecialTransition(true);
+      window.setTimeout(() => setPlaySpecialTransition(false), 600);
+      persistSnapshot(next);
+    },
+    [palette, chatBackground, companionMark, mode, persistSnapshot],
+  );
+
+  const exitSpecialEditionTheme = React.useCallback(() => {
+    const restored = exitSpecialEdition(readSpecialEditionSnapshot());
+    writeSpecialEditionSnapshot(null);
+    persistSnapshot(restored);
+  }, [persistSnapshot]);
+
   const cycle = React.useCallback(() => {
+    if (isUltronSpecialEdition(palette)) return;
     setMode(mode === "dark" ? "light" : "dark");
-  }, [mode, setMode]);
+  }, [mode, setMode, palette]);
 
   React.useEffect(() => {
     applyTheme(mode);
@@ -131,7 +230,11 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     applyPersonalization({ palette, chatBackground, markId: companionMark });
-  }, [palette, chatBackground, companionMark]);
+    applyBrandTheme(brandTheme);
+  }, [palette, chatBackground, companionMark, brandTheme]);
+
+  const specialEditionActive = brandTheme === "ultron" || isUltronSpecialEdition(palette);
+  const accentColor = brandThemeById(brandTheme).radixAccent;
 
   const value = React.useMemo<ThemeContextValue>(
     () => ({
@@ -145,6 +248,12 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
       setChatBackground,
       companionMark,
       setCompanionMark,
+      brandTheme,
+      setBrandTheme,
+      specialEditionActive,
+      activateSpecialEdition,
+      exitSpecialEditionTheme,
+      playSpecialTransition,
     }),
     [
       mode,
@@ -156,13 +265,20 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
       setChatBackground,
       companionMark,
       setCompanionMark,
+      brandTheme,
+      setBrandTheme,
+      specialEditionActive,
+      activateSpecialEdition,
+      exitSpecialEditionTheme,
+      playSpecialTransition,
     ],
   );
 
   return (
     <ThemeModeContext.Provider value={value}>
-      <Theme appearance={mode} accentColor="blue" grayColor="slate" radius="large">
+      <Theme appearance={mode} accentColor={accentColor} grayColor="slate" radius="large">
         {children}
+        {playSpecialTransition ? <div className="ultron-scan-wipe" aria-hidden="true" /> : null}
       </Theme>
     </ThemeModeContext.Provider>
   );

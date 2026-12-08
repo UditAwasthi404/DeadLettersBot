@@ -22,6 +22,7 @@ import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/personalization.css";
+import "./design/ultron.css";
 import "./design/tokens.css";
 import "./shell.css";
 import "./components.css";

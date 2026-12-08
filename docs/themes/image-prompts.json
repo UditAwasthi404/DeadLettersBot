@@ -1,0 +1,41 @@
+{
+  "modelNote": "Resolve the model with GET https://api.x.ai/v1/image-generation-models before POST /v1/images/generations.",
+  "images": [
+    {
+      "id": "deadletter-welcome-hero",
+      "out": "packages/desktop/src/assets/deadletter/deadletter-welcome-hero.webp",
+      "size": "1920x1080",
+      "prompt": "Dark navy desktop scene, soft blue glow #7C9CFF, floating paper envelopes turning into thin data streams, minimal, no text, no logos, no watermark."
+    },
+    {
+      "id": "deadletter-auth-backdrop",
+      "out": "packages/desktop/src/assets/deadletter/deadletter-auth-backdrop.webp",
+      "size": "1920x1080",
+      "prompt": "Wide dark navy backdrop, faint ruled paper and airmail edges, blue glow, no text, no logos, no watermark."
+    },
+    {
+      "id": "deadletter-agent-desk",
+      "out": "packages/desktop/src/assets/deadletter/deadletter-agent-desk.jpg",
+      "size": "match agent-desk.jpg",
+      "prompt": "A quiet desk seen from above, navy and paper white, one envelope, soft blue light, no text, no logos, no watermark."
+    },
+    {
+      "id": "ultron-welcome-hero",
+      "out": "packages/desktop/src/assets/ultron/ultron-welcome-hero.webp",
+      "size": "1920x1080",
+      "prompt": "Pitch black cinematic frame, chrome plates, red rim light #FF1F3D, angular AI head silhouette, no text, no logos, no watermark."
+    },
+    {
+      "id": "ultron-auth-backdrop",
+      "out": "packages/desktop/src/assets/ultron/ultron-auth-backdrop.webp",
+      "size": "1920x1080",
+      "prompt": "Black chrome wall with thin red seams and a faint red envelope sigil, dramatic rim light, no text, no logos, no watermark."
+    },
+    {
+      "id": "ultron-agent-desk",
+      "out": "packages/desktop/src/assets/ultron/ultron-agent-desk.jpg",
+      "size": "match agent-desk.jpg",
+      "prompt": "Dark desk, chrome device, red edge light, cinematic, no text, no logos, no watermark."
+    }
+  ]
+}

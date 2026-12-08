@@ -1,8 +1,21 @@
 export type PetSize = "S" | "M" | "L";
 
+export type PetMood =
+  | "idle"
+  | "hover"
+  | "listening"
+  | "thinking"
+  | "working"
+  | "success"
+  | "attention"
+  | "error"
+  | "sleeping";
+
 export interface PetSettings {
   enabled: boolean;
   size: PetSize;
+  /** Active product theme. The pet window reads this on load and on every update. */
+  brandTheme: "deadletter" | "kitty" | "ultron";
   shortcut: string;
   sound: boolean;
   doNotDisturb: boolean;
@@ -21,6 +34,7 @@ export interface PetSettings {
 export const DEFAULT_PET_SETTINGS: PetSettings = {
   enabled: true,
   size: "M",
+  brandTheme: "deadletter",
   shortcut: "Ctrl+Shift+Space",
   sound: false,
   doNotDisturb: false,

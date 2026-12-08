@@ -499,7 +499,7 @@ button.primary:active:not(:disabled),
   flex: 1 1 auto;
   width: min(var(--composer-max), 100%);
   margin: 0 auto;
-  padding: 8px 24px 24px !important;
+  padding: 8px 24px 16px !important;
   max-width: var(--composer-max) !important;
   box-sizing: border-box;
 }
@@ -507,7 +507,7 @@ button.primary:active:not(:disabled),
 .sp-main > .messages.sp-scroll {
   width: 100%;
   max-width: none !important;
-  padding: 8px 24px 80px !important;
+  padding: 8px 24px 16px !important;
 }
 
 .sp-main > .messages.sp-scroll > .welcome,
@@ -574,8 +574,37 @@ button.primary:active:not(:disabled),
   border: 0 !important;
   border-radius: 16px !important;
   padding: 8px 12px !important;
-  max-width: min(520px, 78%) !important;
+  max-width: 70% !important;
   box-shadow: none !important;
+}
+
+.message.user .message-content.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
+}
+
+.message.user .message-show-more {
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, #fff 72%, transparent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.message-time {
+  display: none;
+  margin-top: 4px;
+  color: var(--text-muted, #888);
+  font-size: 11px;
+}
+
+.message:hover .message-time {
+  display: block;
 }
 
 .activity-row,

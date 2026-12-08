@@ -526,7 +526,8 @@ export function buildSnapshot(
   const page = Math.min(Math.max(1, options.page ?? 1), pageCount);
   const body = pages[page - 1] ?? [];
   const header = `[text] snapshot ${snapshotId} page ${page}/${pageCount}${poor.poor ? " poor" : ""}`;
-  const outline = [header, ...body].join("\n");
+  const footer = truncationFooter(page, pageCount);
+  const outline = [header, ...body, ...(footer ? [footer] : [])].join("\n");
   return {
     snapshotId,
     outline,
@@ -540,6 +541,20 @@ export function buildSnapshot(
     bytes: outline.length,
     tokens: estimateTokens(outline),
   };
+}
+
+/** Loud truncation cue so the model must page or scroll instead of giving up on page 1. */
+export function truncationFooter(page: number, pageCount: number): string {
+  if (pageCount <= 1) return "";
+  if (page < pageCount) {
+    return `PAGE ${page}/${pageCount}, more content below: call snapshot with page=${page + 1} or scroll`;
+  }
+  return `PAGE ${page}/${pageCount}, end of snapshot`;
+}
+
+/** True when an outline/result still has unread snapshot pages. */
+export function outlineHasMorePages(outline: string): boolean {
+  return /PAGE\s+\d+\/\d+,\s+more content below/i.test(outline);
 }
 
 /** Full outline text across every page — used when expect/find must not stop at page 1. */

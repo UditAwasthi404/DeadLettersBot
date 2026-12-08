@@ -1,11 +1,13 @@
 import { type PointerEvent, StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { BrandThemeId } from "../design/brand-themes.ts";
 import { NimbusKitty } from "./NimbusKitty";
 import { PetBubble } from "./PetBubble";
 import { PetInput } from "./PetInput";
 import type { PetSettings } from "./types";
 import { DEFAULT_PET_SETTINGS } from "./types";
 import { usePetState } from "./usePetState";
+import "../design/themes.css";
 import "./pet.css";
 
 const DRAG_THRESHOLD_PX = 5;
@@ -38,8 +40,20 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function readBrandTheme(): BrandThemeId {
+  try {
+    const raw = localStorage.getItem("agentos:brand-theme");
+    if (raw === "kitty" || raw === "ultron" || raw === "deadletter") return raw;
+    if (raw === "ultron-kitty" || localStorage.getItem("agentos:palette") === "ultron") return "ultron";
+  } catch {
+    // ignore
+  }
+  return "deadletter";
+}
+
 function PetApp() {
   const [settings, setSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
+  const [skin, setSkin] = useState<BrandThemeId>(readBrandTheme);
   const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
   const [carried, setCarried] = useState(false);
   const [settling, setSettling] = useState(false);
@@ -67,13 +81,27 @@ function PetApp() {
       if (active) setSettings(next);
     });
     const stop = window.agentOS.pet.onEvent((event) => {
-      if (event.type === "settings") setSettings(event.settings);
+      if (event.type === "settings") {
+        setSettings(event.settings);
+        if (event.settings.brandTheme) {
+          setSkin(event.settings.brandTheme);
+          document.documentElement.dataset.brandTheme = event.settings.brandTheme;
+        }
+      }
     });
     return () => {
       active = false;
       stop();
     };
   }, []);
+
+  useEffect(() => {
+    const apply = (next: BrandThemeId) => {
+      setSkin(next);
+      document.documentElement.dataset.brandTheme = next;
+    };
+    apply(settings.brandTheme || readBrandTheme());
+  }, [settings.brandTheme]);
 
   useEffect(() => {
     if (pet.mood === "success" && previousMood.current !== "success" && pet.settings.sound)
@@ -252,6 +280,7 @@ function PetApp() {
           mood={pet.mood}
           size={pet.settings.size}
           queuedCount={pet.queuedCount}
+          skin={skin}
           onActivate={() => {
             if (dragMoved.current) {
               dragMoved.current = false;
