@@ -4,6 +4,7 @@ import { nextDebouncedLabel } from "../chat-transcript.ts";
 type LiveActivityProps = {
   label: string;
   stepCount?: number;
+  exiting?: boolean;
 };
 
 const MIN_LABEL_MS = 600;
@@ -12,7 +13,7 @@ const MIN_LABEL_MS = 600;
  * One live progress bubble: current step label with soft crossfade, shimmer, and
  * a pulsing lavender dot. Debounces fast label bursts (≥600ms on screen).
  */
-export function LiveActivity({ label, stepCount = 0 }: LiveActivityProps) {
+export function LiveActivity({ label, stepCount = 0, exiting = false }: LiveActivityProps) {
   const [shown, setShown] = useState(() => label.trim() || "Thinking…");
   const [fadeKey, setFadeKey] = useState(0);
   const shownRef = useRef(shown);
@@ -25,7 +26,18 @@ export function LiveActivity({ label, stepCount = 0 }: LiveActivityProps) {
   }, [shown]);
 
   useEffect(() => {
-    const next = label.trim() || "Thinking…";
+    const raw = label.trim() || "Thinking…";
+    const ultron =
+      typeof document !== "undefined" && document.documentElement.dataset.palette === "ultron";
+    const next = ultron
+      ? /think/i.test(raw)
+        ? "computing…"
+        : /search|open|navig/i.test(raw)
+          ? "scanning…"
+          : /type|click|fill|act/i.test(raw)
+            ? "infiltrating…"
+            : "computing…"
+      : raw;
 
     const apply = (candidate: string) => {
       const result = nextDebouncedLabel({
@@ -59,7 +71,11 @@ export function LiveActivity({ label, stepCount = 0 }: LiveActivityProps) {
   }, [label]);
 
   return (
-    <output className="live-activity" role="status" aria-live="polite">
+    <output
+      className={`live-activity${exiting ? " is-exiting" : ""}`}
+      role="status"
+      aria-live="polite"
+    >
       <i className="live-activity-dot" aria-hidden="true" />
       <span className="live-activity-label-wrap">
         <span key={fadeKey} className="live-activity-label live-activity-label-enter">

@@ -97,6 +97,80 @@ describe("groupTranscript turn grouping", () => {
       expect(activity.durationMs).toBe(42_000);
     }
   });
+
+  it("keeps short endTurn=true replies as bubbles while a live turn continues", () => {
+    const rows = groupTranscript(
+      [
+        { id: "u", role: "user", content: "hi" },
+        {
+          id: "a",
+          role: "assistant",
+          content: "Quick check.",
+          runId: "run1",
+          endTurn: true,
+        },
+      ],
+      { activeRunId: "run1", liveLabel: "Thinking…" },
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["message", "message", "activity"]);
+    expect(rows[1]).toMatchObject({ kind: "message", item: { id: "a" } });
+    const live = rows[2];
+    expect(live?.kind).toBe("activity");
+    if (live?.kind === "activity") expect(live.status).toBe("live");
+  });
+
+  it("folds endTurn=false narration into the activity", () => {
+    const rows = groupTranscript([
+      { id: "u", role: "user", content: "do it" },
+      {
+        id: "n",
+        role: "assistant",
+        content: "Looking now…",
+        runId: "run1",
+        endTurn: false,
+      },
+      tool("a", "Computer", JSON.stringify({ action: "click", query: "Save" })),
+      {
+        id: "m",
+        role: "assistant",
+        content: "Saved the file successfully.",
+        runId: "run1",
+        endTurn: true,
+      },
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["message", "activity", "message"]);
+    const activity = rows[1];
+    if (activity?.kind === "activity") {
+      expect(activity.steps.map((step) => step.id)).toEqual(["n", "a"]);
+    }
+  });
+
+  it("uses per-item durationMs on finished activity steps after reload", () => {
+    const rows = groupTranscript([
+      { id: "u", role: "user", content: "go" },
+      {
+        id: "a",
+        role: "tool",
+        toolName: "Computer",
+        content: "{}",
+        runId: "run1",
+        durationMs: 12_000,
+      },
+      {
+        id: "m",
+        role: "assistant",
+        content: "Here is the result table.",
+        runId: "run1",
+        endTurn: true,
+        durationMs: 12_000,
+      },
+    ]);
+    const activity = rows.find((row) => row.kind === "activity");
+    expect(activity?.kind).toBe("activity");
+    if (activity?.kind === "activity") {
+      expect(activitySummaryLabel(activity.steps, "done", 12_000)).toBe("Worked for 12s · 1 step");
+    }
+  });
 });
 
 describe("labels and debounce", () => {

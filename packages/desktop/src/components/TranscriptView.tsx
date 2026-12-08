@@ -1,12 +1,12 @@
-import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
+import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { groupTranscript, windowRange } from "../chat-transcript.ts";
-import { ActivityGroup } from "./ActivityGroup.tsx";
+import { ActivityGroup, useActivityExit } from "./ActivityGroup.tsx";
 import { ChatMessage, type ChatMessageData } from "./ChatMessage.tsx";
 import { LiveActivity } from "./LiveActivity.tsx";
 
-/** Approximate row height for virtualization (summary line is shorter than capsules). */
-const ROW_HEIGHT = 56;
-const WINDOW_AFTER = 48;
+/** Only window very long transcripts; under this, render every row. */
+const VIRTUALIZE_AFTER = 200;
+const ROW_HEIGHT = 72;
 
 type TranscriptViewProps = {
   items: readonly ChatMessageData[];
@@ -48,9 +48,30 @@ export function TranscriptView({
     [items, activeRunId, workingLabel, turnDurationMs, turnStopped],
   );
   const paddingRef = useRef(0);
+  const hasLiveRow = rows.some((row) => row.kind === "activity" && row.status === "live");
+  const showFallbackLive = Boolean(activeRunId) && !hasLiveRow;
+  const liveVisible = hasLiveRow || showFallbackLive;
+  const liveExiting = useActivityExit(liveVisible);
+  const [goneLive, setGoneLive] = useState(false);
+  const prevLive = useRef(liveVisible);
+
+  useLayoutEffect(() => {
+    if (liveVisible) {
+      setGoneLive(false);
+      prevLive.current = true;
+      return;
+    }
+    if (prevLive.current && !liveVisible) {
+      const timer = window.setTimeout(() => setGoneLive(true), 180);
+      prevLive.current = false;
+      return () => window.clearTimeout(timer);
+    }
+    prevLive.current = false;
+  }, [liveVisible]);
+
   const range =
-    rows.length >= WINDOW_AFTER && stickToBottom
-      ? windowRange(rows.length + (activeRunId ? 1 : 0), 0, 720, ROW_HEIGHT, 6, true)
+    rows.length >= VIRTUALIZE_AFTER && stickToBottom
+      ? windowRange(rows.length, 0, 720, ROW_HEIGHT, 6, true)
       : null;
 
   useLayoutEffect(() => {
@@ -67,7 +88,6 @@ export function TranscriptView({
   const start = range?.start ?? 0;
   const end = range?.end ?? rows.length;
   const visible = rows.slice(start, Math.min(end, rows.length));
-  const hasLiveRow = rows.some((row) => row.kind === "activity" && row.status === "live");
 
   return (
     <>
@@ -77,20 +97,25 @@ export function TranscriptView({
       {visible.map((row, index) => {
         if (row.kind === "activity") {
           if (row.status === "live") {
+            if (goneLive && !liveVisible) return null;
             return (
               <LiveActivity
                 key={row.id}
                 label={workingLabel || row.label || "Thinking…"}
                 stepCount={row.stepCount}
+                exiting={liveExiting || (!liveVisible && !goneLive)}
               />
             );
           }
+          const duration =
+            row.durationMs ??
+            row.steps.find((step) => typeof step.durationMs === "number")?.durationMs;
           return (
             <ActivityGroup
               key={row.id}
               steps={row.steps}
               status={row.status}
-              durationMs={row.durationMs}
+              durationMs={duration}
             />
           );
         }
@@ -105,8 +130,12 @@ export function TranscriptView({
           />
         );
       })}
-      {activeRunId && !hasLiveRow ? (
-        <LiveActivity label={workingLabel || "Thinking…"} stepCount={0} />
+      {showFallbackLive && !goneLive ? (
+        <LiveActivity
+          label={workingLabel || "Thinking…"}
+          stepCount={0}
+          exiting={liveExiting || (!liveVisible && !goneLive)}
+        />
       ) : null}
       {range && range.paddingBottom > 0 && (
         <div className="transcript-spacer" style={{ height: range.paddingBottom }} />

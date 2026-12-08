@@ -12,6 +12,8 @@ export interface SendPromptFrame {
   prompt: string;
   attachments: Attachment[];
   nonce: string;
+  /** When set, attach the turn to this conversation; otherwise latest/open for the bot. */
+  conversationId?: string;
   routingOptions?: {
     machineId?: string;
     priority?: boolean;

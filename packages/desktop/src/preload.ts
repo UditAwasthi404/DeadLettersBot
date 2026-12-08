@@ -79,9 +79,12 @@ contextBridge.exposeInMainWorld("agentOS", {
     updateRecentPrompt: (prompt: string) => ipcRenderer.invoke("pet:recent-prompt", prompt) as Promise<PetSettings>,
     setExpanded: (expanded: boolean) => ipcRenderer.invoke("pet:set-expanded", expanded) as Promise<void>,
     setInteractive: (interactive: boolean) => ipcRenderer.invoke("pet:set-interactive", interactive) as Promise<void>,
-    dragStart: (point: { x: number; y: number }) => ipcRenderer.invoke("pet:drag-start", point) as Promise<void>,
-    dragMove: (point: { x: number; y: number }) => ipcRenderer.invoke("pet:drag-move", point) as Promise<void>,
-    dragEnd: () => ipcRenderer.invoke("pet:drag-end") as Promise<void>,
+    dragStart: () => {
+      ipcRenderer.send("pet:drag-start");
+    },
+    dragEnd: () => {
+      ipcRenderer.send("pet:drag-end");
+    },
     focusMain: () => ipcRenderer.invoke("pet:focus-main") as Promise<void>,
     focusTask: (task: { agentId?: string; runId?: string }) => ipcRenderer.invoke("pet:focus-task", task) as Promise<void>,
     resetPosition: () => ipcRenderer.invoke("pet:reset-position") as Promise<void>,

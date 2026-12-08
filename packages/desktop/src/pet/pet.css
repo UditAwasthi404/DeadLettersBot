@@ -1,6 +1,31 @@
 @import "../design/tokens.css";
+@import "../design/ultron.css";
 
 * { box-sizing: border-box; }
+
+.nimbus-ultron-avatar {
+  display: grid;
+  place-items: center;
+  width: 118px;
+  height: 118px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 31, 61, 0.45);
+  animation: ultron-eye-glow 2.4s ease-in-out infinite;
+  box-shadow: 0 0 12px rgba(255, 31, 61, 0.35);
+}
+.nimbus-ultron-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.nimbus-ultron-avatar--s { width: 96px; height: 96px; }
+.nimbus-ultron-avatar--l { width: 136px; height: 136px; }
+.nimbus-kitty.is-hidden { display: none; }
+.nimbus-kitty-button.is-ultron {
+  background: transparent;
+}
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
 body {
   color: var(--text-base);
@@ -10,9 +35,45 @@ body {
 }
 button, textarea { font: inherit; }
 button { color: inherit; }
-.pet-root { position: relative; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
+.pet-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+  --carry-tilt: 0deg;
+}
 .pet-air { position: absolute; inset: 0; pointer-events: none; }
-.pet-kitty-dock { position: absolute; right: 0; bottom: 0; width: 160px; height: 160px; display: grid; place-items: center; pointer-events: none; }
+.pet-kitty-dock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transform-origin: 50% 62%;
+}
+.pet-root.is-carried .pet-kitty-dock {
+  will-change: transform;
+  transform: scale(1.05) rotate(var(--carry-tilt));
+  transition: transform 80ms linear;
+}
+.pet-root.is-carried .kitty-body,
+.pet-root.is-carried .kitty-tail,
+.pet-root.is-carried .kitty-ear-left,
+.pet-root.is-carried .kitty-paw-left,
+.pet-root.is-carried .kitty-paw-right,
+.pet-root.is-carried .kitty-zzz,
+.pet-root.is-carried .kitty-attention-badge {
+  animation-play-state: paused;
+}
+.pet-root.is-settling .pet-kitty-dock {
+  will-change: transform;
+  animation: pet-drop-settle 250ms var(--ease-spring, cubic-bezier(0.34, 1.4, 0.64, 1)) both;
+}
 .nimbus-kitty-button { display: grid; width: 160px; height: 160px; place-items: center; padding: 0; border: 0; background: transparent; pointer-events: none; }
 .nimbus-kitty {
   width: 160px;
@@ -244,8 +305,20 @@ button { color: inherit; }
 @keyframes kitty-sweat { 0%, 100% { transform: translateY(0); opacity: 0.75; } 50% { transform: translateY(4px); opacity: 1; } }
 @keyframes kitty-zzz { 0%, 100% { opacity: 0.5; transform: translateY(4px); } 50% { opacity: 1; transform: translateY(-4px); } }
 @keyframes pet-bubble-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes pet-drop-settle {
+  0% { transform: scale(1.05) rotate(0deg); }
+  55% { transform: scale(0.97) rotate(0deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .kitty-pupil { transition: none; }
+  .pet-root.is-carried .pet-kitty-dock,
+  .pet-root.is-settling .pet-kitty-dock {
+    transform: none;
+    animation: none;
+    transition: none;
+    will-change: auto;
+  }
 }

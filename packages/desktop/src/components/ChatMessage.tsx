@@ -1,17 +1,8 @@
 import { Button } from "@radix-ui/themes";
-import {
-  Check,
-  Copy,
-  CornerUpLeft,
-  MoreHorizontal,
-  ShieldAlert,
-  Smile,
-  Wrench,
-} from "lucide-react";
+import { Check, Copy, CornerUpLeft, ShieldAlert, Wrench } from "lucide-react";
 import * as React from "react";
+import AssistantMarkdown from "../AssistantMarkdown.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-
-const AssistantMarkdown = React.lazy(() => import("../AssistantMarkdown.tsx"));
 
 export type ChatMessageData = {
   id: string;
@@ -23,6 +14,10 @@ export type ChatMessageData = {
   thumbnail?: string;
   modality?: "text" | "screenshot";
   runId?: string;
+  endTurn?: boolean;
+  createdAt?: string;
+  nonce?: string;
+  durationMs?: number;
 };
 
 type ChatMessageProps = {
@@ -61,7 +56,29 @@ function CopyButton({ text, compact = false }: { text: string; compact?: boolean
   );
 }
 
+function formatMessageTime(iso?: string): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessageProps) {
+  const [expanded, setExpanded] = React.useState(false);
+  const contentRef = React.useRef<HTMLDivElement | null>(null);
+  const [clamped, setClamped] = React.useState(false);
+
+  React.useLayoutEffect(() => {
+    if (item.role !== "user" || expanded) {
+      setClamped(false);
+      return;
+    }
+    const node = contentRef.current;
+    if (!node) return;
+    const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight) || 20;
+    setClamped(node.scrollHeight > lineHeight * 8 + 4);
+  }, [item.content, item.role, expanded]);
+
   if (item.role === "tool") {
     const awaitingApproval = item.approval !== undefined;
     return (
@@ -105,6 +122,7 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
   }
 
   const assistant = item.role === "assistant";
+  const timeLabel = formatMessageTime(item.createdAt);
   return (
     <article
       className={`message ${item.role}`}
@@ -116,20 +134,26 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
           <span>{assistant ? botName : "You"}</span>
           {assistant && <CopyButton text={item.content} />}
         </div>
-        <div className={`message-content${assistant ? " markdown-content" : ""}`}>
+        <div
+          ref={contentRef}
+          className={`message-content${assistant ? " markdown-content" : ""}${
+            !assistant && clamped && !expanded ? " is-clamped" : ""
+          }`}
+        >
           {assistant ? (
-            <React.Suspense fallback={<span className="markdown-loading">Formatting reply…</span>}>
-              <AssistantMarkdown content={item.content} onError={onError} />
-            </React.Suspense>
+            <AssistantMarkdown content={item.content} onError={onError} />
           ) : (
             item.content
           )}
         </div>
+        {!assistant && clamped && !expanded ? (
+          <button type="button" className="message-show-more" onClick={() => setExpanded(true)}>
+            Show more
+          </button>
+        ) : null}
+        {timeLabel ? <time className="message-time">{timeLabel}</time> : null}
         {assistant && (
           <div className="message-actions">
-            <button type="button" aria-label="React" title="React">
-              <Smile size={14} aria-hidden="true" />
-            </button>
             <button
               type="button"
               aria-label="Reply"
@@ -144,9 +168,6 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
               <CornerUpLeft size={14} aria-hidden="true" />
             </button>
             <CopyButton text={item.content} compact />
-            <button type="button" aria-label="More" title="More">
-              <MoreHorizontal size={14} aria-hidden="true" />
-            </button>
           </div>
         )}
       </div>
@@ -154,13 +175,4 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
   );
 }
 
-export const ChatMessage = React.memo(ChatMessageView, (prev, next) => {
-  return (
-    prev.item.id === next.item.id &&
-    prev.item.role === next.item.role &&
-    prev.item.content === next.item.content &&
-    prev.item.toolName === next.item.toolName &&
-    prev.item.approval?.actionId === next.item.approval?.actionId &&
-    prev.botName === next.botName
-  );
-});
+export const ChatMessage = React.memo(ChatMessageView);

@@ -1361,17 +1361,31 @@ html[data-platform="win32"] .chat-header {
 }
 
 .markdown-content table {
-  display: block;
+  display: table;
+  width: 100%;
   max-width: 100%;
-  overflow: auto;
   border-collapse: collapse;
   font-size: var(--fs-13);
+  overflow: auto;
+}
+
+.markdown-content .table-wrap,
+.markdown-content > table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown-content .table-wrap > table {
+  display: table;
+  width: 100%;
 }
 
 .markdown-content th,
 .markdown-content td {
-  padding: var(--legacy-size-44) var(--legacy-size-1);
-  border: var(--legacy-size-10) solid var(--hairline);
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
 }
@@ -1379,6 +1393,10 @@ html[data-platform="win32"] .chat-header {
 .markdown-content th {
   background: var(--fill-2);
   font-weight: 560;
+}
+
+.markdown-content tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--fill-2) 45%, transparent);
 }
 
 .markdown-content input[type="checkbox"] {

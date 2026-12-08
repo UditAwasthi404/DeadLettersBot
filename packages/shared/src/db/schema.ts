@@ -70,6 +70,21 @@ export const bots = pgTable(
   (t) => [index("bots_account_id_idx").on(t.accountId)],
 );
 
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bots.id),
+    title: text("title").notNull().default("New chat"),
+    titleSource: text("title_source").$type<"auto" | "user">().notNull().default("auto"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("conversations_bot_id_idx").on(t.botId)],
+);
+
 export const turns = pgTable(
   "turns",
   {
@@ -77,6 +92,7 @@ export const turns = pgTable(
     botId: uuid("bot_id")
       .notNull()
       .references(() => bots.id),
+    conversationId: uuid("conversation_id").references(() => conversations.id),
     runId: text("run_id").notNull(),
     type: text("type").$type<"user" | "peer" | "routine" | "wake" | "subagent">().notNull(),
     input: jsonb("input")
@@ -118,6 +134,7 @@ export const turns = pgTable(
     index("turns_bot_id_idx").on(t.botId),
     index("turns_run_id_idx").on(t.runId),
     index("turns_state_idx").on(t.state),
+    index("turns_conversation_id_idx").on(t.conversationId),
   ],
 );
 

@@ -2,7 +2,7 @@ import { Moon, Sun } from "lucide-react";
 import { useThemeMode, type ThemeMode } from "../theme.tsx";
 
 export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
-  const { mode, setMode } = useThemeMode();
+  const { mode, setMode, specialEditionActive } = useThemeMode();
 
   const select = (next: ThemeMode) => {
     setMode(next);
@@ -16,7 +16,12 @@ export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
           type="button"
           className={`theme-toggle-option${mode === "light" ? " is-active" : ""}`}
           aria-pressed={mode === "light"}
-          title="Light"
+          title={
+            specialEditionActive
+              ? "Ultron Special Edition is dark-only"
+              : "Light"
+          }
+          disabled={specialEditionActive}
           onClick={() => select("light")}
         >
           <Sun size={16} aria-hidden="true" />

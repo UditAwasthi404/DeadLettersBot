@@ -1,5 +1,6 @@
 /** In-app companion / brand marks for Kitty personalization. */
 
+import ultronCat from "../assets/ultron/ultron-cat.jpg";
 import type { CompanionMarkId } from "../design/personalization.ts";
 
 export type CompanionMarkProps = {
@@ -161,12 +162,62 @@ function MarkBody({ id }: { id: CompanionMarkId }) {
           <circle cx="18.5" cy="14.8" r="1.05" className="kitty-mark-eye" />
         </>
       );
+    case "ultron-cat":
+      return (
+        <>
+          <defs>
+            <clipPath id="ultron-cat-clip">
+              <circle cx="16" cy="16" r="14" />
+            </clipPath>
+          </defs>
+          <circle cx="16" cy="16" r="14" fill="#0a0a0c" />
+          <image
+            href={ultronCat}
+            x="2"
+            y="2"
+            width="28"
+            height="28"
+            preserveAspectRatio="xMidYMid slice"
+            clipPath="url(#ultron-cat-clip)"
+          />
+        </>
+      );
     default:
+      if (id.startsWith("letter-")) {
+        return (
+          <>
+            <rect x="4" y="8" width="24" height="16" rx="2" className="kitty-mark-fur" fill="#eef1f8" />
+            <path d="M4 8 16 16 28 8" className="kitty-mark-face" fill="none" stroke="#7c9cff" />
+            <circle cx="16" cy="16" r="2" className="kitty-mark-blush" fill="#ff6b6b" />
+          </>
+        );
+      }
+      if (id.startsWith("sentinel-")) {
+        return (
+          <>
+            <path d="M16 4 28 10v12L16 28 4 22V10z" className="kitty-mark-fur" fill="#2a2d33" />
+            <path d="M10 14h12" className="kitty-mark-eye" stroke="#ff1f3d" strokeWidth="2" />
+            <circle cx="16" cy="10" r="1.5" className="kitty-mark-blush" fill="#ff1f3d" />
+          </>
+        );
+      }
       return <Face ear="M8 13 7 6l7 4 2-4 2 4 7-4-1 7" />;
   }
 }
 
 export function CompanionMark({ id = "kitty-classic", size = 20, className }: CompanionMarkProps) {
+  if (id === "ultron-cat") {
+    return (
+      <img
+        src={ultronCat}
+        alt=""
+        width={size}
+        height={size}
+        className={`${className ?? ""} companion-mark-ultron`.trim()}
+        aria-hidden="true"
+      />
+    );
+  }
   return (
     <svg
       className={className}

@@ -41,13 +41,7 @@ export function ActivityGroup({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="activity-title">
-          {summary}
-          <span className="activity-summary-chevron" aria-hidden="true">
-            {" "}
-            ›
-          </span>
-        </span>
+        <span className="activity-title">{summary}</span>
         <ChevronRight size={14} aria-hidden="true" className={open ? "is-open" : ""} />
       </button>
       {open && (
@@ -80,7 +74,7 @@ export function ActivityGroup({
   );
 }
 
-/** Hook helper for exit animation timing (fade + height ~220ms). */
+/** Hook helper for exit animation timing (fade ~180ms). */
 export function useActivityExit(visible: boolean, onGone?: () => void): boolean {
   const [exiting, setExiting] = useState(false);
   useEffect(() => {
@@ -89,7 +83,7 @@ export function useActivityExit(visible: boolean, onGone?: () => void): boolean 
       return;
     }
     setExiting(true);
-    const timer = window.setTimeout(() => onGone?.(), 220);
+    const timer = window.setTimeout(() => onGone?.(), 180);
     return () => window.clearTimeout(timer);
   }, [visible, onGone]);
   return exiting;

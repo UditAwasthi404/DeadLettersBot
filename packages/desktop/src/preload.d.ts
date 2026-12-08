@@ -51,9 +51,8 @@ declare global {
         updateRecentPrompt(prompt: string): Promise<PetSettings>;
         setExpanded(expanded: boolean): Promise<void>;
         setInteractive(interactive: boolean): Promise<void>;
-        dragStart(point: { x: number; y: number }): Promise<void>;
-        dragMove(point: { x: number; y: number }): Promise<void>;
-        dragEnd(): Promise<void>;
+        dragStart(): void;
+        dragEnd(): void;
         focusMain(): Promise<void>;
         focusTask(task: { agentId?: string; runId?: string }): Promise<void>;
         resetPosition(): Promise<void>;

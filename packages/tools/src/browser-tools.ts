@@ -109,6 +109,7 @@ import {
   waitForText,
   writeClipboard,
 } from "./harness-session.ts";
+import { extractStructured, normalizeExtractRequest } from "./page-extract.ts";
 import {
   attachRefsToModel,
   buildFormModel,
@@ -286,6 +287,8 @@ export interface BrowserSessionOptions {
    * Default off. The accessibility tree stays primary.
    */
   visualGrounding?: boolean;
+  /** Optional cheap-model ask used by Computer action extract (E2 extract route). */
+  askExtract?: (prompt: string) => Promise<string>;
 }
 
 export class BrowserSession {
@@ -3167,8 +3170,32 @@ export class BrowserSession {
       return { ok: dismissed.length > 0, action: "dismiss_overlays", dismissed };
     }
     if (request.action === "extract") {
+      const structured = normalizeExtractRequest({
+        query: request.query,
+        text: request.text,
+        fields: request.fields,
+        maxItems: request.maxItems,
+      });
+      if (structured) {
+        const extracted = await extractStructured(page, structured, this.options.askExtract);
+        if (extracted.count < structured.maxItems) {
+          // Vision companion: capture the viewport so the model can read visible cards.
+          const buffer = await page.screenshot({ type: "jpeg", quality: 55 }).catch(() => null);
+          if (buffer) {
+            return {
+              ...extracted,
+              observationBytes: buffer.length,
+              image: { mimeType: "image/jpeg", data: buffer.toString("base64") },
+              modality: "screenshot",
+              modalityReason: "extract under-delivered; screenshot attached for visible cards",
+              visualHint: VISUAL_GROUNDING_HINT,
+            };
+          }
+        }
+        return extracted;
+      }
       const rows = await extractTables(page);
-      return { ok: rows.length > 0, action: "extract", rows, modality: "text" };
+      return { ok: rows.length > 0, action: "extract", rows, modality: "text", method: "tables" };
     }
     if (request.action === "print_pdf") {
       const dir = this.options.downloadDir ?? tmpdir();

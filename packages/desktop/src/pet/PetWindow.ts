@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   BrowserWindow,
@@ -12,6 +13,7 @@ import {
   ipcMain,
   screen,
 } from "electron";
+import { dragOffset, nextDragBounds } from "./drag-math";
 import { createNimbusKittyIcon } from "./icon";
 import {
   DEFAULT_PET_SETTINGS,
@@ -19,6 +21,10 @@ import {
   type PetNotice,
   type PetSettings,
 } from "./types";
+
+const PET_DRAG_TICK_MS = 8;
+const PET_DRAG_MAX_MS = 10_000;
+const PET_POSITION_SAVE_MS = 120;
 
 type PetAttachment = { id: string; name: string; mimeType: string; sizeBytes: number; uri: string };
 type ApprovalChoice = "allow" | "deny" | "allow_session";
@@ -49,6 +55,12 @@ function readSettings(path: string): PetSettings {
       ...DEFAULT_PET_SETTINGS,
       ...raw,
       size: raw.size === "S" || raw.size === "L" ? raw.size : "M",
+      brandTheme: ((): PetSettings["brandTheme"] => {
+        const theme = String(raw.brandTheme ?? "");
+        if (theme === "kitty" || theme === "ultron" || theme === "deadletter") return theme;
+        if (theme === "ultron-kitty") return "ultron";
+        return "deadletter";
+      })(),
       recentPrompts: Array.isArray(raw.recentPrompts)
         ? raw.recentPrompts.filter((item): item is string => typeof item === "string").slice(0, 3)
         : [],
@@ -95,7 +107,17 @@ export class PetWindow {
   private manualHidden = false;
   private expanded = false;
   private interactive = false;
-  private dragging: { cursor: { x: number; y: number }; window: PetPosition } | null = null;
+  private dragging: {
+    offset: PetPosition;
+    width: number;
+    height: number;
+    lastX: number;
+    lastY: number;
+    startedAt: number;
+  } | null = null;
+  private dragTimer: ReturnType<typeof setInterval> | null = null;
+  private dragSafetyCleanup: (() => void) | null = null;
+  private positionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private shortcut = "";
   private lastStep = "";
   private lastStepAt = 0;
@@ -340,8 +362,10 @@ export class PetWindow {
     this.updateTrayMenu();
     if (!this.settings.enabled) this.petWindow?.hide();
     else if (!this.manualHidden) this.showPet();
-    this.options.getMainWindow()?.webContents.send("pet:settings", this.getSettings());
-    this.publish({ type: "settings", settings: this.getSettings() });
+    const snapshot = this.getSettings();
+    this.options.getMainWindow()?.webContents.send("pet:settings", snapshot);
+    this.petWindow?.webContents.send("pet:settings", snapshot);
+    this.publish({ type: "settings", settings: snapshot });
     this.publishSleepState();
   }
 
@@ -476,8 +500,10 @@ export class PetWindow {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        backgroundThrottling: false,
       },
     });
+    this.petWindow.webContents.setBackgroundThrottling(false);
     this.petWindow.setAlwaysOnTop(true, "screen-saver");
     this.petWindow.setIgnoreMouseEvents(true, { forward: true });
     const devUrl = this.options.devUrl ?? (!app.isPackaged ? "http://127.0.0.1:5173" : undefined);
@@ -493,6 +519,8 @@ export class PetWindow {
       this.publishSleepState();
     });
     this.petWindow.on("closed", () => {
+      this.stopDragLoop();
+      this.dragging = null;
       this.petWindow = null;
     });
     if (!app.isPackaged)
@@ -575,26 +603,99 @@ export class PetWindow {
     this.petWindow?.setIgnoreMouseEvents(!interactive, { forward: true });
   }
 
-  private startDrag(point: { x: number; y: number }): void {
+  private startDrag(): void {
     const window = this.ensureWindow();
     const bounds = window.getBounds();
-    this.dragging = { cursor: point, window: { x: bounds.x, y: bounds.y } };
+    const cursor = screen.getCursorScreenPoint();
+    this.stopDragLoop();
+    this.dragging = {
+      offset: dragOffset(cursor, { x: bounds.x, y: bounds.y }),
+      width: bounds.width,
+      height: bounds.height,
+      lastX: bounds.x,
+      lastY: bounds.y,
+      startedAt: Date.now(),
+    };
+    this.attachDragSafety(window);
+    this.dragTimer = setInterval(() => this.tickDrag(), PET_DRAG_TICK_MS);
+    this.tickDrag();
   }
 
-  private moveDrag(point: { x: number; y: number }): void {
-    if (!this.dragging || !this.petWindow) return;
-    const dx = point.x - this.dragging.cursor.x;
-    const dy = point.y - this.dragging.cursor.y;
-    const current = this.petWindow.getBounds();
-    this.petWindow.setPosition(this.dragging.window.x + dx, this.dragging.window.y + dy, false);
-    if (current.width === 0) return;
+  private tickDrag(): void {
+    if (!this.dragging) {
+      this.stopDragLoop();
+      return;
+    }
+    if (!this.petWindow || this.petWindow.isDestroyed()) {
+      this.endDrag();
+      return;
+    }
+    if (Date.now() - this.dragging.startedAt >= PET_DRAG_MAX_MS) {
+      this.endDrag();
+      return;
+    }
+    try {
+      const cursor = screen.getCursorScreenPoint();
+      const next = nextDragBounds(
+        cursor,
+        this.dragging.offset,
+        { width: this.dragging.width, height: this.dragging.height },
+        { x: this.dragging.lastX, y: this.dragging.lastY },
+      );
+      if (!next) return;
+      this.petWindow.setBounds(next, false);
+      this.dragging.lastX = next.x;
+      this.dragging.lastY = next.y;
+    } catch (error) {
+      console.warn("[desktop] Nimbus Kitty drag tick failed", error);
+      this.endDrag();
+    }
+  }
+
+  private attachDragSafety(window: BrowserWindow): void {
+    this.detachDragSafety();
+    const onStop = () => this.endDrag();
+    window.on("blur", onStop);
+    window.on("hide", onStop);
+    this.dragSafetyCleanup = () => {
+      if (!window.isDestroyed()) {
+        window.removeListener("blur", onStop);
+        window.removeListener("hide", onStop);
+      }
+      this.dragSafetyCleanup = null;
+    };
+  }
+
+  private detachDragSafety(): void {
+    this.dragSafetyCleanup?.();
+    this.dragSafetyCleanup = null;
+  }
+
+  private stopDragLoop(): void {
+    if (this.dragTimer) {
+      clearInterval(this.dragTimer);
+      this.dragTimer = null;
+    }
+    this.detachDragSafety();
+  }
+
+  private scheduleSavePositions(): void {
+    if (this.positionSaveTimer) clearTimeout(this.positionSaveTimer);
+    this.positionSaveTimer = setTimeout(() => {
+      this.positionSaveTimer = null;
+      void writeFile(this.positionsPath, JSON.stringify(this.positions, null, 2), "utf8").catch(
+        (error) => {
+          console.warn("[desktop] could not save Nimbus Kitty position", error);
+        },
+      );
+    }, PET_POSITION_SAVE_MS);
   }
 
   private endDrag(): void {
-    if (!this.petWindow) {
-      this.dragging = null;
-      return;
-    }
+    const wasDragging = this.dragging !== null || this.dragTimer !== null;
+    this.stopDragLoop();
+    this.dragging = null;
+    if (!wasDragging || !this.petWindow || this.petWindow.isDestroyed()) return;
     const bounds = this.petWindow.getBounds();
     let idle = { x: bounds.x + bounds.width - 160, y: bounds.y + bounds.height - 160 };
     const display = screen.getDisplayNearestPoint({ x: idle.x + 80, y: idle.y + 80 });
@@ -608,12 +709,7 @@ export class PetWindow {
     idle = clampPosition(idle, area);
     this.positions.positions[String(display.id)] = idle;
     this.positions.activeDisplayId = String(display.id);
-    try {
-      writeFileSync(this.positionsPath, JSON.stringify(this.positions, null, 2), "utf8");
-    } catch (error) {
-      console.warn("[desktop] could not save Nimbus Kitty position", error);
-    }
-    this.dragging = null;
+    this.scheduleSavePositions();
     this.setExpanded(this.expanded);
   }
 
@@ -641,11 +737,7 @@ export class PetWindow {
     const { display, position } = this.primaryPosition();
     this.positions.positions[String(display.id)] = position;
     this.positions.activeDisplayId = String(display.id);
-    try {
-      writeFileSync(this.positionsPath, JSON.stringify(this.positions, null, 2), "utf8");
-    } catch (error) {
-      console.warn("[desktop] could not reset Nimbus Kitty position", error);
-    }
+    this.scheduleSavePositions();
     const window = this.ensureWindow();
     const width = this.expanded ? 330 : 160;
     const height = this.expanded ? 390 : 160;
@@ -759,16 +851,12 @@ export class PetWindow {
       if (event.sender !== this.petWindow?.webContents) throw new Error("pet window only");
       this.setInteractive(Boolean(interactive));
     });
-    ipcMain.handle("pet:drag-start", (event, point: { x: number; y: number }) => {
-      if (event.sender !== this.petWindow?.webContents) throw new Error("pet window only");
-      this.startDrag(point);
+    ipcMain.on("pet:drag-start", (event) => {
+      if (event.sender !== this.petWindow?.webContents) return;
+      this.startDrag();
     });
-    ipcMain.handle("pet:drag-move", (event, point: { x: number; y: number }) => {
-      if (event.sender !== this.petWindow?.webContents) throw new Error("pet window only");
-      this.moveDrag(point);
-    });
-    ipcMain.handle("pet:drag-end", (event) => {
-      if (event.sender !== this.petWindow?.webContents) throw new Error("pet window only");
+    ipcMain.on("pet:drag-end", (event) => {
+      if (event.sender !== this.petWindow?.webContents) return;
       this.endDrag();
     });
     ipcMain.handle("pet:focus-main", (event) => {

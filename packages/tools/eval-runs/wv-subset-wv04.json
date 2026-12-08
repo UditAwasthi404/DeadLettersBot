@@ -1,6 +1,6 @@
 {
   "runId": "wv-subset-wv04",
-  "startedAt": "2026-12-08T08:48:41.477Z",
+  "startedAt": "2026-12-08T10:31:07.327Z",
   "task": "Search for WebVoyager and report one paper title that appears.",
   "site": "arXiv",
   "steps": [
@@ -37,6 +37,6 @@
     "E1_cache": true
   },
   "notes": [],
-  "endedAt": "2026-12-08T08:48:41.477Z",
+  "endedAt": "2026-12-08T10:31:07.327Z",
   "pass": false
 }

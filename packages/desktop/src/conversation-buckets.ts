@@ -1,0 +1,59 @@
+/** Pure date buckets for the conversation sidebar (Today / Yesterday / …). */
+
+export type ConversationBucketId = "today" | "yesterday" | "week" | "older";
+
+export type ConversationListItem = {
+  id: string;
+  botId: string;
+  title: string;
+  titleSource?: "auto" | "user";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function conversationBucket(
+  updatedAt: string | Date,
+  now: Date = new Date(),
+): ConversationBucketId {
+  const date = updatedAt instanceof Date ? updatedAt : new Date(updatedAt);
+  if (Number.isNaN(date.getTime())) return "older";
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfYesterday = new Date(startOfToday);
+  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+  const startOfWeek = new Date(startOfToday);
+  startOfWeek.setDate(startOfWeek.getDate() - 6);
+
+  if (date >= startOfToday) return "today";
+  if (date >= startOfYesterday) return "yesterday";
+  if (date >= startOfWeek) return "week";
+  return "older";
+}
+
+export const CONVERSATION_BUCKET_LABELS: Record<ConversationBucketId, string> = {
+  today: "Today",
+  yesterday: "Yesterday",
+  week: "Previous 7 days",
+  older: "Older",
+};
+
+export function groupConversationsByBucket<T extends ConversationListItem>(
+  items: readonly T[],
+  now: Date = new Date(),
+): Array<{ id: ConversationBucketId; label: string; items: T[] }> {
+  const buckets: Record<ConversationBucketId, T[]> = {
+    today: [],
+    yesterday: [],
+    week: [],
+    older: [],
+  };
+  const sorted = [...items].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+  );
+  for (const item of sorted) {
+    buckets[conversationBucket(item.updatedAt, now)].push(item);
+  }
+  return (["today", "yesterday", "week", "older"] as const)
+    .filter((id) => buckets[id].length > 0)
+    .map((id) => ({ id, label: CONVERSATION_BUCKET_LABELS[id], items: buckets[id] }));
+}

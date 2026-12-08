@@ -1,6 +1,20 @@
 import { Popover } from "@radix-ui/themes";
-import { ChevronDown, MoreHorizontal, PanelLeft, Plus, Search, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  MessageSquarePlus,
+  MoreHorizontal,
+  PanelLeft,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  type ConversationListItem,
+  groupConversationsByBucket,
+} from "../conversation-buckets.ts";
+import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
 export type DuoSidebarNavItem = {
@@ -19,6 +33,10 @@ export type DuoSidebarBot = {
   running?: boolean;
 };
 
+export type DuoSidebarConversation = ConversationListItem & {
+  preview?: string;
+};
+
 type DuoSidebarProps = {
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -35,6 +53,12 @@ type DuoSidebarProps = {
   onDeleteBot?: (botId: string) => void;
   canCreateBot: boolean;
   canDeleteBot?: boolean;
+  conversations?: readonly DuoSidebarConversation[];
+  selectedConversationId?: string;
+  onSelectConversation?: (conversationId: string) => void;
+  onNewChat?: () => void;
+  onRenameConversation?: (conversationId: string, title: string) => void;
+  onDeleteConversation?: (conversationId: string) => void;
   accountName: string;
   connected: boolean;
   gatewayLabel: string;
@@ -89,6 +113,12 @@ export function DuoSidebar({
   onDeleteBot,
   canCreateBot,
   canDeleteBot = false,
+  conversations = [],
+  selectedConversationId = "",
+  onSelectConversation,
+  onNewChat,
+  onRenameConversation,
+  onDeleteConversation,
   accountName,
   connected,
   gatewayLabel,
@@ -96,8 +126,13 @@ export function DuoSidebar({
   onConnectOpenChange,
   connectPanel,
 }: DuoSidebarProps) {
-  const [filter, setFilter] = useState<LibraryFilter>("agents");
+  const [filter, setFilter] = useState<LibraryFilter>(
+    activeNavId === "chat" ? "chats" : "agents",
+  );
   const [moreOpen, setMoreOpen] = useState(false);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const theme = useOptionalThemeMode();
+  const specialEdition = theme?.specialEditionActive ?? false;
   const query = botQuery.trim().toLowerCase();
 
   const moreActive = useMemo(
@@ -109,12 +144,32 @@ export function DuoSidebar({
     if (moreActive) setMoreOpen(true);
   }, [moreActive]);
 
+  useEffect(() => {
+    if (activeNavId === "chat") setFilter("chats");
+  }, [activeNavId]);
+
   let visibleBots = query
     ? bots.filter(
         (bot) => bot.name.toLowerCase().includes(query) || bot.role.toLowerCase().includes(query),
       )
     : [...bots];
   if (filter === "running") visibleBots = visibleBots.filter((bot) => bot.running);
+
+  const visibleConversations = useMemo(() => {
+    if (!query) return [...conversations];
+    return conversations.filter((row) => {
+      const hay = `${row.title}\n${row.preview ?? ""}`.toLowerCase();
+      return hay.includes(query);
+    });
+  }, [conversations, query]);
+
+  const conversationGroups = useMemo(
+    () => groupConversationsByBucket(visibleConversations),
+    [visibleConversations],
+  );
+
+  const showChats = filter === "chats";
+  const showAgents = filter === "agents" || filter === "running";
 
   return (
     <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Your Library">
@@ -125,7 +180,12 @@ export function DuoSidebar({
           </span>
           {!collapsed && (
             <div className="duo-sb-brand-copy">
-              <strong>Kitty</strong>
+              <strong>
+                DeadLetterBot
+                {specialEdition ? (
+                  <span className="duo-sb-special-badge">Special Edition</span>
+                ) : null}
+              </strong>
               <span>Library</span>
             </div>
           )}
@@ -213,88 +273,222 @@ export function DuoSidebar({
         )}
       </nav>
 
-      <div className="duo-sb-section">
-        <div className="duo-sb-section-head">
-          {!collapsed && <span className="sp-overline">Recents</span>}
-          <button
-            type="button"
-            className="duo-sb-icon-btn"
-            title="New bot (Ctrl+N)"
-            aria-label="Create a new bot"
-            disabled={!canCreateBot}
-            onClick={onNewBot}
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
+      {showChats && (
+        <div className="duo-sb-section">
+          <div className="duo-sb-section-head">
+            {!collapsed && <span className="sp-overline">Chats</span>}
+            <button
+              type="button"
+              className="duo-sb-icon-btn"
+              title="New chat"
+              aria-label="New chat"
+              disabled={!selectedBotId || !onNewChat}
+              onClick={() => onNewChat?.()}
+            >
+              <MessageSquarePlus size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          {!collapsed && (
+            <label className="duo-sb-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                value={botQuery}
+                onChange={(event) => onBotQueryChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    onBotQueryChange("");
+                    event.currentTarget.blur();
+                  }
+                }}
+                placeholder="Search chats"
+                aria-label="Search chats"
+              />
+            </label>
+          )}
+
+          <div className="duo-sb-bots duo-sb-chats sp-scroll">
+            {conversationGroups.map((group) => (
+              <div key={group.id} className="duo-sb-chat-group">
+                {!collapsed && <div className="duo-sb-chat-group-label">{group.label}</div>}
+                {group.items.map((chat) => {
+                  const selected = chat.id === selectedConversationId;
+                  return (
+                    <div
+                      key={chat.id}
+                      className={`duo-sb-bot-row duo-sb-chat-row${selected ? " is-selected" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className={`duo-sb-bot duo-sb-chat${selected ? " is-selected" : ""}`}
+                        aria-pressed={selected}
+                        aria-label={chat.title}
+                        title={chat.title}
+                        onClick={() => onSelectConversation?.(chat.id)}
+                      >
+                        {!collapsed && (
+                          <span className="duo-sb-bot-copy">
+                            <strong className="duo-sb-bot-name">{chat.title || "New chat"}</strong>
+                            {chat.preview ? (
+                              <small className="duo-sb-bot-meta">{chat.preview}</small>
+                            ) : null}
+                          </span>
+                        )}
+                      </button>
+                      {!collapsed && (onRenameConversation || onDeleteConversation) && (
+                        <Popover.Root
+                          open={menuOpenId === chat.id}
+                          onOpenChange={(open) => setMenuOpenId(open ? chat.id : null)}
+                        >
+                          <Popover.Trigger>
+                            <button
+                              type="button"
+                              className="duo-sb-bot-delete sp-icon-btn"
+                              aria-label={`Chat options for ${chat.title}`}
+                              title="Chat options"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                              }}
+                            >
+                              <MoreHorizontal size={15} aria-hidden="true" />
+                            </button>
+                          </Popover.Trigger>
+                          <Popover.Content
+                            className="duo-sb-chat-menu"
+                            side="right"
+                            align="start"
+                            sideOffset={6}
+                          >
+                            {onRenameConversation && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMenuOpenId(null);
+                                  const next = window.prompt("Rename chat", chat.title);
+                                  if (next && next.trim())
+                                    onRenameConversation(chat.id, next.trim());
+                                }}
+                              >
+                                <Pencil size={14} aria-hidden="true" />
+                                Rename
+                              </button>
+                            )}
+                            {onDeleteConversation && (
+                              <button
+                                type="button"
+                                className="is-danger"
+                                onClick={() => {
+                                  setMenuOpenId(null);
+                                  onDeleteConversation(chat.id);
+                                }}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                                Delete
+                              </button>
+                            )}
+                          </Popover.Content>
+                        </Popover.Root>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            {!conversations.length && !collapsed && (
+              <p className="duo-sb-empty">No chats yet. Start a new one.</p>
+            )}
+            {!!conversations.length && !visibleConversations.length && !collapsed && (
+              <p className="duo-sb-empty">No chats match that search.</p>
+            )}
+          </div>
         </div>
+      )}
 
-        {!collapsed && (
-          <label className="duo-sb-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              value={botQuery}
-              onChange={(event) => onBotQueryChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  onBotQueryChange("");
-                  event.currentTarget.blur();
-                }
-              }}
-              placeholder="Search agents"
-              aria-label="Search agents"
-            />
-          </label>
-        )}
+      {showAgents && (
+        <div className="duo-sb-section">
+          <div className="duo-sb-section-head">
+            {!collapsed && <span className="sp-overline">Agents</span>}
+            <button
+              type="button"
+              className="duo-sb-icon-btn"
+              title="New bot (Ctrl+N)"
+              aria-label="Create a new bot"
+              disabled={!canCreateBot}
+              onClick={onNewBot}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
 
-        <div className="duo-sb-bots sp-scroll">
-          {visibleBots.map((bot) => {
-            const selected = bot.id === selectedBotId;
-            return (
-              <div key={bot.id} className={`duo-sb-bot-row${selected ? " is-selected" : ""}`}>
-                <button
-                  type="button"
-                  className={`duo-sb-bot${selected ? " is-selected" : ""}${bot.running ? " is-running" : ""}`}
-                  aria-pressed={selected}
-                  aria-label={`${bot.name}, ${bot.role}`}
-                  title={`${bot.name} · ${bot.role}`}
-                  onClick={() => onSelectBot(bot.id)}
-                >
-                  <AgentAvatar name={bot.name} />
-                  {!collapsed && (
-                    <span className="duo-sb-bot-copy">
-                      <strong className="duo-sb-bot-name">{bot.name}</strong>
-                      <small className="duo-sb-bot-meta">
-                        Agent · {bot.running ? "Running" : bot.role || "Idle"}
-                      </small>
-                    </span>
-                  )}
-                </button>
-                {canDeleteBot && onDeleteBot && !collapsed && (
+          {!collapsed && (
+            <label className="duo-sb-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                value={botQuery}
+                onChange={(event) => onBotQueryChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    onBotQueryChange("");
+                    event.currentTarget.blur();
+                  }
+                }}
+                placeholder="Search agents"
+                aria-label="Search agents"
+              />
+            </label>
+          )}
+
+          <div className="duo-sb-bots sp-scroll">
+            {visibleBots.map((bot) => {
+              const selected = bot.id === selectedBotId;
+              return (
+                <div key={bot.id} className={`duo-sb-bot-row${selected ? " is-selected" : ""}`}>
                   <button
                     type="button"
-                    className="duo-sb-bot-delete sp-icon-btn"
-                    aria-label={`Delete ${bot.name}`}
-                    title={`Delete ${bot.name}`}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onDeleteBot(bot.id);
-                    }}
+                    className={`duo-sb-bot${selected ? " is-selected" : ""}${bot.running ? " is-running" : ""}`}
+                    aria-pressed={selected}
+                    aria-label={`${bot.name}, ${bot.role}`}
+                    title={`${bot.name} · ${bot.role}`}
+                    onClick={() => onSelectBot(bot.id)}
                   >
-                    <Trash2 size={15} aria-hidden="true" />
+                    <AgentAvatar name={bot.name} />
+                    {!collapsed && (
+                      <span className="duo-sb-bot-copy">
+                        <strong className="duo-sb-bot-name">{bot.name}</strong>
+                        <small className="duo-sb-bot-meta">
+                          Agent · {bot.running ? "Running" : bot.role || "Idle"}
+                        </small>
+                      </span>
+                    )}
                   </button>
-                )}
-              </div>
-            );
-          })}
-          {!bots.length && !collapsed && (
-            <p className="duo-sb-empty">Connect to load your workspace bots.</p>
-          )}
-          {!!bots.length && !visibleBots.length && !collapsed && (
-            <p className="duo-sb-empty">No bots match that filter.</p>
-          )}
+                  {canDeleteBot && onDeleteBot && !collapsed && (
+                    <button
+                      type="button"
+                      className="duo-sb-bot-delete sp-icon-btn"
+                      aria-label={`Delete ${bot.name}`}
+                      title={`Delete ${bot.name}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onDeleteBot(bot.id);
+                      }}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {!bots.length && !collapsed && (
+              <p className="duo-sb-empty">Connect to load your workspace bots.</p>
+            )}
+            {!!bots.length && !visibleBots.length && !collapsed && (
+              <p className="duo-sb-empty">No bots match that filter.</p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="duo-sb-footer">
         <Popover.Root open={connectOpen} onOpenChange={onConnectOpenChange}>

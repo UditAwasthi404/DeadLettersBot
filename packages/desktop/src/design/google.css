@@ -568,6 +568,61 @@ body,
   color: var(--danger) !important;
 }
 
+.duo-sb-chat-group {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.duo-sb-chat-group-label {
+  padding: 6px 10px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.duo-sb-chat {
+  min-height: 40px !important;
+  padding: 8px 10px !important;
+}
+
+.duo-sb-chat-menu {
+  display: grid;
+  gap: 2px;
+  min-width: 140px;
+  padding: 6px;
+  border-radius: 10px;
+  border: var(--hairline-width) solid var(--border-subtle);
+  background: var(--panel-elevated, var(--bg-elevated, #1a1a1a));
+  box-shadow: var(--shadow-2);
+}
+
+.duo-sb-chat-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-base);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.duo-sb-chat-menu button:hover {
+  background: var(--fill-2, rgba(255, 255, 255, 0.06));
+}
+
+.duo-sb-chat-menu button.is-danger {
+  color: var(--danger);
+}
+
 .duo-sb-footer {
   padding-top: 8px;
   border-top: var(--hairline-width) solid var(--border-subtle);
@@ -882,10 +937,16 @@ body,
   animation-delay: calc(min(var(--stagger, 0), 6) * 28ms);
 }
 
+.message.user {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .message.user .message-bubble {
   border: var(--hairline-width) solid var(--user-bubble-border) !important;
   border-radius: 20px 20px 6px 20px !important;
-  padding: 10px 16px !important;
+  padding: 8px 12px !important;
+  max-width: 70% !important;
   background: var(--user-bubble-bg) !important;
   color: var(--text-base) !important;
   box-shadow: var(--shadow-inset) !important;
@@ -2028,7 +2089,6 @@ button.primary:active:not(:disabled),
   box-shadow: var(--shadow-1);
 }
 
-.sp-main > .messages,
 .sp-main .memory-view {
   scroll-behavior: smooth;
 }

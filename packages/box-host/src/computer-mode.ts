@@ -374,6 +374,11 @@ export const MAX_UNVERIFIED_TURN_HOLDS = 2;
 export const UNVERIFIED_TURN_NUDGE =
   "Your last computer action is not verified, so do not claim success yet. Prove the result: take a snapshot (or wait_for) with expect set to text or a URL fragment that only appears when it worked, and end the turn once verified is true. If it cannot be done, SendToUser an honest report of what is not done instead of claiming success.";
 
+export const TRUNCATED_SNAPSHOT_NUDGE =
+  "The last accessibility snapshot was truncated (PAGE p/N, more content below). Before giving up, call Computer snapshot with the next page (or scroll + snapshot), then extract, then screenshot. Do not stop after page 1 alone.";
+
+export const MAX_TRUNCATION_TURN_HOLDS = 2;
+
 /** Hold the turn open for an unverified success claim, at most MAX_UNVERIFIED_TURN_HOLDS times. */
 export function shouldHoldTurnForUnverified(input: {
   unverified?: boolean;
@@ -389,10 +394,96 @@ export function shouldHoldTurnForUnverified(input: {
   );
 }
 
+/** True when a tool-result outline still has unread snapshot pages. */
+export function logHasUnreadSnapshotPage(log: readonly ToolLogEntry[]): boolean {
+  for (let i = log.length - 1; i >= 0; i -= 1) {
+    const entry = log[i];
+    if (!entry || entry.name !== "Computer") continue;
+    const action = String(entry.args?.action ?? "");
+    if (action && action !== "snapshot" && action !== "look" && action !== "find" && action !== "read")
+      continue;
+    if (/PAGE\s+\d+\/\d+,\s+more content below/i.test(entry.result ?? "")) return true;
+    // Keep scanning older snapshots if this observe row had no outline.
+  }
+  return false;
+}
+
+const GIVE_UP_READ =
+  /\b(cannot extract|can't extract|could not extract|stopped\.|only shows sponsored|accessibility tree only|give up|gave up|unable to (?:find|extract|list))\b/i;
+
+/** End-turn give-up while unread snapshot pages remain → nudge instead of stopping. */
+export function shouldNudgeTruncatedSnapshot(input: {
+  summary: string;
+  endTurn: boolean;
+  computerMode: boolean;
+  log: readonly ToolLogEntry[];
+  holds: number;
+}): boolean {
+  if (!input.computerMode || !input.endTurn) return false;
+  if (input.holds >= MAX_TRUNCATION_TURN_HOLDS) return false;
+  if (!logHasUnreadSnapshotPage(input.log)) return false;
+  return GIVE_UP_READ.test(input.summary) || /sponsored ads/i.test(input.summary);
+}
+
+/** "See the full list on the site" with no concrete rows. */
+export function isSiteEscapeAnswer(summary: string): boolean {
+  return (
+    /\b(full list|complete list|see (?:the )?(?:full )?list|more (?:results|listings)|check (?:the )?site)\b/i.test(
+      summary,
+    ) && /\b(on the site|on the page|on indeed|on linkedin|on the website|visit the (?:site|page))\b/i.test(summary)
+  );
+}
+
+/** User asked for N items; summary must return about N rows or state a concrete shortfall reason. */
+export function requestedItemCount(prompt: string): number | null {
+  const match =
+    prompt.match(/\b(?:top|find|list|get|show|give(?:\s+me)?)\s+(\d{1,2})\b/i) ||
+    prompt.match(/\b(\d{1,2})\s+(?:items?|results?|products?|jobs?|internships?|listings?|earbuds?)\b/i);
+  if (!match?.[1]) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) && n >= 2 && n <= 50 ? n : null;
+}
+
+function countedDataRows(summary: string): number {
+  const lines = summary.split(/\n/).map((line) => line.trim()).filter(Boolean);
+  let rows = 0;
+  for (const line of lines) {
+    if (/^\|?\s*-{2,}/.test(line)) continue;
+    if (/^\|?\s*(?:title|company|price|rating|link|#)\s*\|/i.test(line)) continue;
+    if (/^\d+[\).:-]\s+\S+/.test(line)) rows += 1;
+    else if (/^\|\s*[^|]+\|\s*[^|]+\|/.test(line)) rows += 1;
+    else if (/^[-*•]\s+\S+/.test(line)) rows += 1;
+  }
+  return rows;
+}
+
+export function listAnswerIncomplete(
+  summary: string,
+  userPrompt?: string,
+): string | null {
+  if (isSiteEscapeAnswer(summary)) {
+    return 'Rejected thin answer: pointed at "the site" without listing the requested rows';
+  }
+  const needed = userPrompt ? requestedItemCount(userPrompt) : null;
+  if (!needed) return null;
+  const rows = countedDataRows(summary);
+  if (rows >= needed) return null;
+  if (/\b(?:only|just|found)\s+\d+\b/i.test(summary) && /\b(?:available|results?|listings?|matches)\b/i.test(summary)) {
+    return null;
+  }
+  if (rows === 0 && /\b(table|title|company|price|link)\b/i.test(summary)) {
+    // Might be prose listing — still require a shortfall reason when zero structured rows.
+  }
+  if (rows < needed) {
+    return `Rejected incomplete list: asked for ${needed} items but only found ${rows} rows without a stated shortfall reason`;
+  }
+  return null;
+}
+
 export function enforceHonestSummary(
   summary: string,
   log: readonly ToolLogEntry[],
-  opts: { computerMode: boolean; browserConnectFailed?: string | null },
+  opts: { computerMode: boolean; browserConnectFailed?: string | null; userPrompt?: string },
 ): { content: string; blocked: boolean; notes: string[]; unverified?: boolean } {
   const notes = honestReportNotes(summary, log);
   if (opts.browserConnectFailed) {
@@ -422,6 +513,17 @@ export function enforceHonestSummary(
       content: `${summary.trim()}\n\n${notes.map((note) => note).join("\n")}`,
       blocked: true,
       notes,
+    };
+  }
+
+  const listNote = listAnswerIncomplete(summary, opts.userPrompt);
+  if (listNote) {
+    notes.push(listNote);
+    return {
+      content: `${summary.trim()}\n\n${notes.join("\n")}`,
+      blocked: true,
+      notes,
+      unverified: true,
     };
   }
 

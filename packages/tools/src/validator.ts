@@ -142,3 +142,60 @@ export function validatorPrompt(input: ValidatorInput): string {
     "Reply with DONE, NOT_DONE, or BLOCKED on the first line, then one sentence.",
   ].join("\n");
 }
+
+const SITE_ESCAPE =
+  /\b(full list|complete list|see (?:the )?(?:full )?list|more (?:results|listings))\b/i;
+const ON_THE_SITE = /\b(on the site|on the page|on the website|visit the (?:site|page)|check the site)\b/i;
+
+function countAnswerRows(answer: string): number {
+  let rows = 0;
+  for (const line of answer.split(/\n/).map((l) => l.trim()).filter(Boolean)) {
+    if (/^\|?\s*-{2,}/.test(line)) continue;
+    if (/^\|?\s*(?:title|company|price|rating|link|#)\s*\|/i.test(line)) continue;
+    if (/^\d+[\).:-]\s+\S+/.test(line) || /^\|\s*[^|]+\|\s*[^|]+\|/.test(line) || /^[-*•]\s+\S+/.test(line)) {
+      rows += 1;
+    }
+  }
+  return rows;
+}
+
+/**
+ * Final-answer validator for "find N items" tasks.
+ * Rejects site-escape answers and under-count lists without a stated reason.
+ */
+export function validateListAnswer(input: {
+  userPrompt: string;
+  answer: string;
+}): ValidatorResult {
+  if (SITE_ESCAPE.test(input.answer) && ON_THE_SITE.test(input.answer) && countAnswerRows(input.answer) < 2) {
+    return {
+      verdict: "NOT_DONE",
+      reason: 'Answer pointed at "the site" without listing requested rows.',
+      tickChecklist: false,
+    };
+  }
+  const neededMatch =
+    input.userPrompt.match(/\b(?:top|find|list|get|show|give(?:\s+me)?)\s+(\d{1,2})\b/i) ||
+    input.userPrompt.match(
+      /\b(\d{1,2})\s+(?:items?|results?|products?|jobs?|internships?|listings?)\b/i,
+    );
+  const needed = neededMatch?.[1] ? Number(neededMatch[1]) : null;
+  if (needed && needed >= 2) {
+    const rows = countAnswerRows(input.answer);
+    const statedShortfall =
+      /\b(?:only|just|found)\s+\d+\b/i.test(input.answer) &&
+      /\b(?:available|results?|listings?|matches)\b/i.test(input.answer);
+    if (rows < needed && !statedShortfall) {
+      return {
+        verdict: "NOT_DONE",
+        reason: `Asked for ${needed} items but answer has ${rows} rows and no shortfall reason.`,
+        tickChecklist: false,
+      };
+    }
+  }
+  return {
+    verdict: "DONE",
+    reason: "List answer has enough rows or a stated shortfall.",
+    tickChecklist: true,
+  };
+}
