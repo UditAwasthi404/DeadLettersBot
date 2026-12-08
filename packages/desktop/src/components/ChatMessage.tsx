@@ -22,6 +22,7 @@ export type ChatMessageData = {
   /** Base64 JPEG from the computer action, already size-capped by the runner. */
   thumbnail?: string;
   modality?: "text" | "screenshot";
+  runId?: string;
 };
 
 type ChatMessageProps = {

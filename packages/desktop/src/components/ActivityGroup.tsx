@@ -1,35 +1,65 @@
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
-import { type TranscriptItem, activityHeadline, summarizeToolContent } from "../chat-transcript.ts";
+import { useEffect, useState } from "react";
+import {
+  type ActivityStatus,
+  type TranscriptItem,
+  activitySummaryLabel,
+  summarizeToolContent,
+} from "../chat-transcript.ts";
 
 type ActivityGroupProps = {
   steps: readonly TranscriptItem[];
+  status?: ActivityStatus;
+  durationMs?: number;
+  /** When true, play the exit animation then unmount parent handles removal. */
+  exiting?: boolean;
   showRaw?: boolean;
+  defaultOpen?: boolean;
 };
 
-export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
-  const [open, setOpen] = useState(false);
+export function ActivityGroup({
+  steps,
+  status = "done",
+  durationMs,
+  exiting = false,
+  showRaw = false,
+  defaultOpen = false,
+}: ActivityGroupProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(showRaw);
-  const headline = activityHeadline(steps);
-  const modality = [...steps].reverse().find((step) => step.modality)?.modality;
+  const summary = activitySummaryLabel(steps, status === "live" ? "done" : status, durationMs);
+
+  if (status === "live") return null;
+
   return (
-    <article className="message activity-row">
+    <article
+      className={`message activity-row activity-summary-row${exiting ? " is-exiting" : ""}${open ? " is-open" : ""}`}
+    >
       <button
         type="button"
         className="activity-summary"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
+        <span className="activity-title">
+          {summary}
+          <span className="activity-summary-chevron" aria-hidden="true">
+            {" "}
+            ›
+          </span>
+        </span>
         <ChevronRight size={14} aria-hidden="true" className={open ? "is-open" : ""} />
-        <span className="activity-title">{headline}</span>
-        {modality ? <span className="activity-modality">{modality}</span> : null}
       </button>
       {open && (
         <div className="activity-body">
           <ol>
             {steps.map((step) => (
               <li key={step.id}>
-                <span>{summarizeToolContent(step.toolName, step.content)}</span>
+                <span>
+                  {step.role === "assistant"
+                    ? step.content.trim().slice(0, 120)
+                    : summarizeToolContent(step.toolName, step.content)}
+                </span>
                 {step.thumbnail && /^[A-Za-z0-9+/=]+$/.test(step.thumbnail) ? (
                   <img
                     className="activity-shot"
@@ -37,7 +67,7 @@ export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
                     src={`data:image/jpeg;base64,${step.thumbnail}`}
                   />
                 ) : null}
-                {raw && <pre>{step.content}</pre>}
+                {raw && step.role === "tool" && <pre>{step.content}</pre>}
               </li>
             ))}
           </ol>
@@ -48,4 +78,19 @@ export function ActivityGroup({ steps, showRaw = false }: ActivityGroupProps) {
       )}
     </article>
   );
+}
+
+/** Hook helper for exit animation timing (fade + height ~220ms). */
+export function useActivityExit(visible: boolean, onGone?: () => void): boolean {
+  const [exiting, setExiting] = useState(false);
+  useEffect(() => {
+    if (visible) {
+      setExiting(false);
+      return;
+    }
+    setExiting(true);
+    const timer = window.setTimeout(() => onGone?.(), 220);
+    return () => window.clearTimeout(timer);
+  }, [visible, onGone]);
+  return exiting;
 }
