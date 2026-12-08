@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DeadLetterBot theme shots</title>
+    <script>
+      (function () {
+        var params = new URLSearchParams(location.search);
+        var theme = params.get("theme") || "deadletter";
+        if (theme !== "deadletter" && theme !== "kitty" && theme !== "ultron") theme = "deadletter";
+        var bg = theme === "ultron" ? "ultron-core" : theme === "kitty" ? "none" : "paper-lines";
+        var mark = theme === "ultron" ? "sentinel-classic" : theme === "kitty" ? "kitty-classic" : "letter-classic";
+        var palette = theme === "ultron" ? "ultron" : "ink-blue";
+        try {
+          localStorage.setItem("agentos:brand-theme", theme);
+          localStorage.setItem("agentos:chat-bg", bg);
+          localStorage.setItem("agentos:companion-mark", mark);
+          localStorage.setItem("agentos:palette", palette);
+          localStorage.setItem("agentos:theme", "dark");
+        } catch (e) {}
+        document.documentElement.dataset.theme = "dark";
+        document.documentElement.dataset.brandTheme = theme;
+        document.documentElement.style.colorScheme = "dark";
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/theme-shots.tsx"></script>
+  </body>
+</html>

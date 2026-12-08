@@ -10,14 +10,14 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import deskImage from "./assets/agent-desk.jpg";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import { ActivityGroup } from "./components/ActivityGroup.tsx";
 import { LiveActivity } from "./components/LiveActivity.tsx";
 import { ChatMessage } from "./components/ChatMessage.tsx";
 import { DuoSidebar } from "./components/DuoSidebar.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
-import { ThemeController } from "./theme.tsx";
+import { agentDeskFor } from "./design/theme-rasters.ts";
+import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
@@ -35,6 +35,8 @@ import "./design/google.css";
 type PreviewView = "idle" | "running" | "takeover" | "settings";
 
 function Preview() {
+  const { brandTheme } = useThemeMode();
+  const deskImage = agentDeskFor(brandTheme);
   const [view, setView] = useState<PreviewView>("idle");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightOpen, setRightOpen] = useState(true);
@@ -55,7 +57,6 @@ function Preview() {
   };
 
   return (
-    <ThemeController>
       <div
         className={`app-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}${rightOpen ? " is-right-open" : " is-right-collapsed"}`}
         style={
@@ -379,9 +380,14 @@ function Preview() {
           )}
         </div>
       </div>
-    </ThemeController>
   );
 }
 
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<Preview />);
+if (root) {
+  createRoot(root).render(
+    <ThemeController>
+      <Preview />
+    </ThemeController>,
+  );
+}

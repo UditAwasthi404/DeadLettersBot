@@ -21,14 +21,15 @@ import {
   useRef,
   useState,
 } from "react";
-import deskImage from "../assets/agent-desk.jpg";
+import { agentDeskFor } from "../design/theme-rasters.ts";
 import { t } from "../i18n/index.ts";
 import {
-  containRect,
   DEFAULT_FRAME_HEIGHT,
   DEFAULT_FRAME_WIDTH,
   type FitRect,
+  containRect,
 } from "../screen-fit.ts";
+import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AppButton } from "./AppButton.tsx";
 import { LivePill } from "./LivePill.tsx";
@@ -137,6 +138,8 @@ export function AgentScreen({
   onToggleStrip,
   chrome = "full",
 }: AgentScreenProps) {
+  const theme = useOptionalThemeMode();
+  const deskImage = agentDeskFor(theme?.brandTheme ?? "deadletter");
   const controlling = interactive && phase === "live";
   const watching = !interactive && phase === "live";
   const overlay = presentation !== "docked" || controlling || mode === "handoff";
@@ -282,11 +285,7 @@ export function AgentScreen({
         className={`agent-screen agent-screen--stage no-drag${phase !== "live" ? " is-idle" : ""}`}
         aria-label={`${botName}'s computer`}
       >
-        <div
-          ref={stageRef}
-          className="agent-desktop-stage"
-          data-testid="agent-desktop-stage"
-        >
+        <div ref={stageRef} className="agent-desktop-stage" data-testid="agent-desktop-stage">
           <canvas
             ref={setCanvasNode}
             width={DEFAULT_FRAME_WIDTH}
@@ -367,7 +366,11 @@ export function AgentScreen({
           <LivePill
             live={phase === "live"}
             label={
-              phase === "connecting" ? t("connecting") : phase === "error" ? t("offline") : t("live")
+              phase === "connecting"
+                ? t("connecting")
+                : phase === "error"
+                  ? t("offline")
+                  : t("live")
             }
             className={phase === "connecting" ? "is-connecting" : ""}
           />
@@ -380,8 +383,14 @@ export function AgentScreen({
                 aria-label={paused ? t("resume") : t("pause")}
                 title={paused ? t("resume") : t("pause")}
               >
-                {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-                <span className="agent-screen-action-label">{paused ? t("resume") : t("pause")}</span>
+                {paused ? (
+                  <Play size={14} aria-hidden="true" />
+                ) : (
+                  <Pause size={14} aria-hidden="true" />
+                )}
+                <span className="agent-screen-action-label">
+                  {paused ? t("resume") : t("pause")}
+                </span>
               </AppButton>
             )}
             {canStop && onStop && (
@@ -738,7 +747,10 @@ export function AgentScreen({
                 disabled={phase !== "live" || !onFocusApp}
                 onClick={() => onFocusApp?.("terminal")}
               >
-                <span className="agent-taskbar-icon agent-taskbar-icon--terminal" aria-hidden="true">
+                <span
+                  className="agent-taskbar-icon agent-taskbar-icon--terminal"
+                  aria-hidden="true"
+                >
                   <SquareTerminal size={18} />
                 </span>
                 <span>Terminal</span>

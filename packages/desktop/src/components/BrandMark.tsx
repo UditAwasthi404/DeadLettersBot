@@ -1,3 +1,5 @@
+import deadletterMark from "../assets/brand/deadletter-mark.png";
+import ultronMark from "../assets/brand/ultron-mark.png";
 import type { BrandThemeId } from "../design/brand-themes.ts";
 
 export function BrandMark({
@@ -15,19 +17,15 @@ export function BrandMark({
       </svg>
     );
   }
-  if (theme === "ultron") {
-    return (
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M16 3 28 10v12L16 29 4 22V10z" fill="#2a2d33" stroke="#ff1f3d" />
-        <path d="M10 14h12l-2 6H12z" fill="#ff1f3d" />
-      </svg>
-    );
-  }
+  const src = theme === "ultron" ? ultronMark : deadletterMark;
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M6 10h20l-2 14H8z" fill="#eef1f8" stroke="#1b2233" />
-      <path d="M6 10 16 18 26 10" fill="none" stroke="#7c9cff" />
-      <circle cx="16" cy="16" r="2.2" fill="#ff6b6b" />
-    </svg>
+    <img
+      className={`brand-mark brand-mark--${theme}`}
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      draggable={false}
+    />
   );
 }

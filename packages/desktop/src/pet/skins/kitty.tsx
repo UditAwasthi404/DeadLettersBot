@@ -1,7 +1,14 @@
 import type { PetMood } from "../types.ts";
 
 /** Kitty skin — the previous Nimbus drawing, class names unchanged. */
-export function KittySkin({ mood, queuedCount }: { mood: PetMood; queuedCount: number }) {
+export function KittySkin({
+  mood,
+  queuedCount,
+}: {
+  mood: PetMood;
+  queuedCount: number;
+  dragging?: boolean;
+}) {
   return (
     <>
       <defs>

@@ -14,7 +14,7 @@ import {
   screen,
 } from "electron";
 import { dragOffset, nextDragBounds } from "./drag-math";
-import { createNimbusKittyIcon } from "./icon";
+import { createTrayIcon } from "./icon";
 import {
   DEFAULT_PET_SETTINGS,
   type PetBridgeEvent,
@@ -359,6 +359,7 @@ export class PetWindow {
     }
     this.applyLaunchSetting();
     this.registerShortcut();
+    this.tray?.setImage(createTrayIcon(this.settings.brandTheme));
     this.updateTrayMenu();
     if (!this.settings.enabled) this.petWindow?.hide();
     else if (!this.manualHidden) this.showPet();
@@ -426,8 +427,8 @@ export class PetWindow {
   }
 
   private createTray(): void {
-    this.tray = new Tray(createNimbusKittyIcon());
-    this.tray.setToolTip("Nimbus Kitty");
+    this.tray = new Tray(createTrayIcon(this.settings.brandTheme));
+    this.tray.setToolTip("DeadLetterBot");
     this.tray.on("double-click", () => this.togglePet());
     this.updateTrayMenu();
   }

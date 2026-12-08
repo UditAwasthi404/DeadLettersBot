@@ -5,7 +5,7 @@ import { BrowserWindow, app, ipcMain, nativeTheme, screen, session, shell } from
 import WebSocket from "ws";
 import { nativeWindowTokens } from "./design/tokens";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
-import { createNimbusKittyIcon } from "./pet/icon";
+import { createAppIcon } from "./pet/icon";
 import { PetWindow } from "./pet/PetWindow";
 import { parseWindowState, type WindowState } from "./window-state";
 
@@ -64,7 +64,7 @@ function localResult(
 
 function createWindow(): void {
   const darwin = process.platform === "darwin";
-  const appIcon = createNimbusKittyIcon();
+  const appIcon = createAppIcon();
   const statePath = join(app.getPath("userData"), "window-state.json");
   let saved: WindowState | null = null;
   try {

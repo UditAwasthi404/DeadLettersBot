@@ -10,6 +10,7 @@ interface NimbusKittyProps {
   size: PetSize;
   queuedCount: number;
   skin?: BrandThemeId;
+  dragging?: boolean;
   onActivate: () => void;
   onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerMove: (event: PointerEvent<HTMLButtonElement>) => void;

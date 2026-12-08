@@ -54,6 +54,7 @@
   "build": {
     "appId": "dev.agentos.desktop",
     "productName": "DeadLetterBot",
+    "icon": "build/deadletter/icon.ico",
     "directories": {
       "buildResources": "build",
       "output": "release"
@@ -63,7 +64,7 @@
       "target": ["dmg"]
     },
     "win": {
-      "icon": "build/icon.ico",
+      "icon": "build/deadletter/icon.ico",
       "target": ["nsis"]
     },
     "nsis": {

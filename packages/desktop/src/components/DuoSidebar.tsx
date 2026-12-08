@@ -9,11 +9,10 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  type ConversationListItem,
-  groupConversationsByBucket,
-} from "../conversation-buckets.ts";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import deadletterMark from "../assets/brand/deadletter-mark.png";
+import ultronMark from "../assets/brand/ultron-mark.png";
+import { type ConversationListItem, groupConversationsByBucket } from "../conversation-buckets.ts";
 import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
@@ -126,13 +125,12 @@ export function DuoSidebar({
   onConnectOpenChange,
   connectPanel,
 }: DuoSidebarProps) {
-  const [filter, setFilter] = useState<LibraryFilter>(
-    activeNavId === "chat" ? "chats" : "agents",
-  );
+  const [filter, setFilter] = useState<LibraryFilter>(activeNavId === "chat" ? "chats" : "agents");
   const [moreOpen, setMoreOpen] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const theme = useOptionalThemeMode();
   const specialEdition = theme?.specialEditionActive ?? false;
+  const brandTheme = theme?.brandTheme ?? "deadletter";
   const query = botQuery.trim().toLowerCase();
 
   const moreActive = useMemo(
@@ -175,9 +173,15 @@ export function DuoSidebar({
     <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Your Library">
       <div className="duo-sb-top">
         <div className="duo-sb-brand">
-          <span className="duo-sb-mark" aria-hidden="true">
-            K
-          </span>
+          {brandTheme === "kitty" ? (
+            <span className="duo-sb-mark" aria-hidden="true">
+              K
+            </span>
+          ) : (
+            <span className="duo-sb-mark is-rendered" aria-hidden="true">
+              <img src={brandTheme === "ultron" ? ultronMark : deadletterMark} alt="" />
+            </span>
+          )}
           {!collapsed && (
             <div className="duo-sb-brand-copy">
               <strong>
@@ -256,7 +260,10 @@ export function DuoSidebar({
                 />
               )}
             </button>
-            <div className={`duo-sb-more-panel${moreOpen ? " is-open" : ""}`} aria-hidden={!moreOpen}>
+            <div
+              className={`duo-sb-more-panel${moreOpen ? " is-open" : ""}`}
+              aria-hidden={!moreOpen}
+            >
               <div className="duo-sb-more-inner">
                 {moreNavItems.map((item, index) => (
                   <NavButton
