@@ -8,12 +8,25 @@ export type TranscriptItem = {
   thumbnail?: string;
   /** How this step looked at the screen. */
   modality?: "text" | "screenshot";
+  runId?: string;
 };
+
+export type ActivityStatus = "live" | "done" | "stopped";
 
 export type TranscriptRow<T extends TranscriptItem = TranscriptItem> =
   | { kind: "message"; item: T }
   | { kind: "approval"; item: T }
-  | { kind: "activity"; id: string; steps: T[] };
+  | {
+      kind: "activity";
+      id: string;
+      turnId: string;
+      steps: T[];
+      status: ActivityStatus;
+      /** Friendly live / latest label. */
+      label: string;
+      stepCount: number;
+      durationMs?: number;
+    };
 
 export type WindowRange = {
   start: number;
@@ -22,63 +35,226 @@ export type WindowRange = {
   paddingBottom: number;
 };
 
-/** Collapse consecutive tool traffic into one activity row. Approvals stay separate. */
-export function groupTranscript<T extends TranscriptItem>(items: readonly T[]): TranscriptRow<T>[] {
+export type GroupTranscriptOptions = {
+  /** When set, the open turn for this run stays live (no final bubble yet). */
+  activeRunId?: string;
+  /** Override live label (from agentActivity / Thinking…). */
+  liveLabel?: string;
+  /** Wall time for the active or just-finished turn. */
+  durationMs?: number;
+  /** Mark the open/last turn as stopped instead of done. */
+  stopped?: boolean;
+};
+
+const NARRATION_MAX = 220;
+
+/** Domain only — never a full URL or path. */
+export function friendlyHost(url: string): string {
+  try {
+    const host = new URL(url).host.replace(/^www\./, "");
+    return host || "a page";
+  } catch {
+    const bare = url
+      .replace(/^https?:\/\//i, "")
+      .split(/[/?#]/)[0]
+      ?.replace(/^www\./, "");
+    return bare && bare.length <= 48 ? bare : "a page";
+  }
+}
+
+function isShortNarration(content: string): boolean {
+  const text = content.trim();
+  if (!text || text.length > NARRATION_MAX) return false;
+  if (text.split(/\n/).length > 3) return false;
+  return true;
+}
+
+/**
+ * Group by agent TURN: tools + short mid-turn narration fold into one activity.
+ * Approvals stay their own cards; they do not start a new activity group
+ * (all tools on both sides share one turn activity).
+ * Only the final assistant reply renders as a normal message bubble.
+ */
+export function groupTranscript<T extends TranscriptItem>(
+  items: readonly T[],
+  options: GroupTranscriptOptions = {},
+): TranscriptRow<T>[] {
   const rows: TranscriptRow<T>[] = [];
+  let turnId = "";
   let steps: T[] = [];
-  const flush = () => {
-    const first = steps[0];
-    if (!first) return;
-    rows.push({ kind: "activity", id: first.id, steps });
+  let approvals: T[] = [];
+  let turnStart = -1;
+
+  const stepCountOf = (list: readonly T[]) =>
+    list.filter((step) => step.role === "tool" && !step.approval).length || list.length;
+
+  const flushTurn = (finalMessage: T | null, live: boolean) => {
+    if (!turnId && steps.length === 0 && approvals.length === 0) {
+      if (finalMessage) rows.push({ kind: "message", item: finalMessage });
+      return;
+    }
+    const id = turnId || steps[0]?.id || approvals[0]?.id || finalMessage?.id || "turn";
+    if (steps.length > 0 || live) {
+      const status: ActivityStatus = live
+        ? "live"
+        : options.stopped
+          ? "stopped"
+          : "done";
+      const label = live
+        ? options.liveLabel?.trim() ||
+          activityHeadline(steps) ||
+          "Thinking…"
+        : activitySummaryLabel(steps, status, options.durationMs);
+      rows.push({
+        kind: "activity",
+        id: `activity-${id}`,
+        turnId: id,
+        steps: steps.slice(),
+        status,
+        label,
+        stepCount: stepCountOf(steps),
+      });
+    }
+    for (const item of approvals) rows.push({ kind: "approval", item });
+    if (finalMessage) rows.push({ kind: "message", item: finalMessage });
     steps = [];
+    approvals = [];
+    turnId = "";
+    turnStart = -1;
   };
-  for (const item of items) {
-    if (item.role === "tool" && !item.approval) {
+
+  const ensureTurn = (item: T, index: number) => {
+    if (!turnId) {
+      turnId = item.runId || item.id;
+      turnStart = index;
+    }
+  };
+
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!;
+    if (item.role === "user") {
+      flushTurn(null, false);
+      rows.push({ kind: "message", item });
+      continue;
+    }
+
+    if (item.role === "tool" && item.approval) {
+      ensureTurn(item, index);
+      approvals.push(item);
+      continue;
+    }
+
+    if (item.role === "tool") {
+      ensureTurn(item, index);
       steps.push(item);
       continue;
     }
-    flush();
-    if (item.role === "tool") rows.push({ kind: "approval", item });
-    else rows.push({ kind: "message", item });
+
+    // Assistant: fold short mid-turn narration into the activity; otherwise it's final.
+    const rest = items.slice(index + 1);
+    const nextUser = rest.findIndex((row) => row.role === "user");
+    const untilUser = nextUser >= 0 ? rest.slice(0, nextUser) : rest;
+    const toolsAfter = untilUser.some((row) => row.role === "tool" && !row.approval);
+    const liveTurn =
+      Boolean(options.activeRunId) &&
+      (item.runId === options.activeRunId ||
+        (!item.runId && Boolean(turnId)) ||
+        item.runId === turnId);
+
+    if (isShortNarration(item.content) && !looksLikeFinalAnswer(item.content) && (toolsAfter || liveTurn)) {
+      ensureTurn(item, index);
+      steps.push(item);
+      continue;
+    }
+
+    flushTurn(item, false);
   }
-  flush();
+
+  if (steps.length || approvals.length || options.activeRunId) {
+    if (!turnId && options.activeRunId) turnId = options.activeRunId;
+    flushTurn(null, Boolean(options.activeRunId));
+  }
+
+  // Duration applies only to the latest finished activity (the turn that just settled).
+  if (typeof options.durationMs === "number") {
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const row = rows[i];
+      if (row?.kind === "activity" && row.status !== "live") {
+        rows[i] = {
+          ...row,
+          durationMs: options.durationMs,
+          label: activitySummaryLabel(row.steps, row.status, options.durationMs),
+        };
+        break;
+      }
+    }
+  }
+
+  void turnStart;
   return rows;
+}
+
+function looksLikeFinalAnswer(content: string): boolean {
+  const text = content.trim();
+  if (text.length > NARRATION_MAX) return true;
+  if (text.split(/\n\n/).length >= 2 && text.length > 120) return true;
+  return false;
 }
 
 export function activityLabel(toolName: string | undefined, params: unknown): string {
   const args =
     params && typeof params === "object"
-      ? (params as { action?: unknown; query?: unknown; key?: unknown; url?: unknown })
+      ? (params as {
+          action?: unknown;
+          query?: unknown;
+          key?: unknown;
+          url?: unknown;
+          text?: unknown;
+          ref?: unknown;
+        })
       : {};
-  const query = typeof args.query === "string" ? args.query.slice(0, 48) : "";
+  const query = typeof args.query === "string" ? args.query.slice(0, 40) : "";
   const name = (toolName ?? "").replace(/ result$/, "");
   if (name === "Computer") {
     const action = typeof args.action === "string" ? args.action : "screenshot";
-    if (action === "screenshot" || action === "find")
+    if (action === "screenshot" || action === "look" || action === "find" || action === "snapshot")
       return query ? `Looking for “${query}”` : "Looking at the screen";
     if (action === "click" || action === "double_click")
       return query ? `Clicking “${query}”` : "Clicking";
     if (action === "right_click") return "Right-clicking";
-    if (action === "type") return query ? `Typing in “${query}”` : "Typing";
+    if (action === "type") return "Typing…";
     if (action === "key") return `Pressing ${typeof args.key === "string" ? args.key : "a key"}`;
-    if (action === "scroll") return "Scrolling";
+    if (action === "scroll" || action === "scroll_until") return "Scrolling";
     if (action === "drag") return "Dragging";
-    if (action === "move") return "Moving the pointer";
+    if (action === "move" || action === "hover") return "Moving the pointer";
     if (action === "navigate" || action === "new_tab")
-      return typeof args.url === "string" ? `Opening ${args.url.slice(0, 48)}` : "Opening a page";
-    if (action === "plan") return "Planning the task";
-    return `Using the computer (${action})`;
+      return typeof args.url === "string" ? `Opening ${friendlyHost(args.url)}…` : "Opening a page…";
+    if (action === "plan") return "Planning…";
+    if (action === "wait" || action === "wait_for") return "Waiting…";
+    if (action === "dialog") return "Handling a dialog…";
+    return "Using the computer…";
   }
   if (name === "BrowserClick") return query ? `Clicking “${query}”` : "Clicking";
-  if (name === "BrowserType") return "Typing";
-  if (name === "BrowserNavigate") return "Opening a page";
+  if (name === "BrowserType") return "Typing…";
+  if (name === "BrowserNavigate") {
+    return typeof args.url === "string" ? `Opening ${friendlyHost(args.url)}…` : "Opening a page…";
+  }
   if (name === "BrowserScreenshot") return "Looking at the screen";
   if (name === "BrowserScroll") return "Scrolling";
-  return name ? `Using ${name}` : "Working";
+  if (name === "SearchWeb" || name === "WebSearch") {
+    return query ? `Searching “${query}”` : "Searching the web…";
+  }
+  if (name === "FetchURL") {
+    return typeof args.url === "string" ? `Reading ${friendlyHost(args.url)}…` : "Reading a page…";
+  }
+  if (name === "SecureHandoff") return "Waiting for your approval…";
+  if (name === "RequestApproval" || name === "Approval required") return "Waiting for your approval…";
+  return name ? `Using ${name}…` : "Working…";
 }
 
 export function summarizeToolContent(toolName: string | undefined, content: string): string {
   const trimmed = content.trim();
+  if (!toolName && trimmed) return firstLine(trimmed, 88);
   if (!trimmed) return activityLabel(toolName, {});
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
@@ -96,24 +272,75 @@ export function activityHeadline(steps: readonly TranscriptItem[]): string {
   let latestAction = "";
   let latest = "";
   for (const step of steps) {
+    if (step.role === "assistant") {
+      latest = firstLine(step.content, 88);
+      continue;
+    }
     const line = summarizeToolContent(step.toolName, step.content);
     latest = line;
     if (!/ result$/.test(step.toolName ?? "")) latestAction = line;
   }
-  const head = latestAction || latest || "Working";
-  if (steps.length <= 1) return head;
-  return `${head} · ${steps.length} events`;
+  return latestAction || latest || "Working…";
+}
+
+export function activitySummaryLabel(
+  steps: readonly TranscriptItem[],
+  status: ActivityStatus,
+  durationMs?: number,
+): string {
+  const count =
+    steps.filter((step) => step.role === "tool" && !step.approval).length || steps.length;
+  const seconds =
+    typeof durationMs === "number" && durationMs >= 0 ? Math.max(1, Math.round(durationMs / 1000)) : null;
+  if (status === "stopped") {
+    return seconds
+      ? `Stopped after ${count} step${count === 1 ? "" : "s"} · ${seconds}s`
+      : `Stopped after ${count} step${count === 1 ? "" : "s"}`;
+  }
+  if (seconds != null) {
+    return `Worked for ${seconds}s · ${count} step${count === 1 ? "" : "s"}`;
+  }
+  return `${count} step${count === 1 ? "" : "s"}`;
+}
+
+/**
+ * Debounce live labels: keep each label visible at least `minMs`, but always
+ * converge to the latest value (skip intermediate labels when bursts arrive).
+ */
+export function nextDebouncedLabel(state: {
+  shown: string;
+  pending: string | null;
+  shownAt: number;
+  minMs?: number;
+  now?: number;
+}): { shown: string; pending: string | null; shownAt: number; waitMs: number } {
+  const minMs = state.minMs ?? 600;
+  const now = state.now ?? Date.now();
+  const pending = state.pending;
+  if (!pending || pending === state.shown) {
+    return { shown: state.shown, pending: null, shownAt: state.shownAt, waitMs: 0 };
+  }
+  const elapsed = now - state.shownAt;
+  if (!state.shown || elapsed >= minMs) {
+    return { shown: pending, pending: null, shownAt: now, waitMs: 0 };
+  }
+  return {
+    shown: state.shown,
+    pending,
+    shownAt: state.shownAt,
+    waitMs: minMs - elapsed,
+  };
 }
 
 function resultLine(value: unknown): string {
-  if (!value || typeof value !== "object") return "Checked the result";
+  if (!value || typeof value !== "object") return "Checking it worked…";
   const row = value as { ok?: unknown; verified?: unknown; message?: unknown };
   if (typeof row.message === "string" && row.message.trim()) return firstLine(row.message, 88);
-  if (row.verified === false) return "Checked — it did not land";
-  if (row.verified === true) return "Checked — it landed";
+  if (row.verified === false) return "Checking it worked…";
+  if (row.verified === true) return "Checking it worked…";
   if (row.ok === false) return "Did not finish";
-  if (row.ok === true) return "Finished";
-  return "Checked the result";
+  if (row.ok === true) return "Checking it worked…";
+  return "Checking it worked…";
 }
 
 /** Which rows to paint. Stick-to-bottom keeps the latest rows and a short overscan. */
