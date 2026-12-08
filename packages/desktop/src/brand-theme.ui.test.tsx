@@ -13,7 +13,7 @@ function installMemoryStorage() {
       map.clear();
     },
     getItem(key: string) {
-      return map.has(key) ? map.get(key)! : null;
+      return map.get(key) ?? null;
     },
     key(index: number) {
       return [...map.keys()][index] ?? null;
