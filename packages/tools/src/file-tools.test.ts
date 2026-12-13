@@ -59,7 +59,12 @@ describe("file/shell tools", () => {
     expect(await listDirectory({ path: "/home/agent" }, "v", vm)).toEqual({
       listing: "file.txt\n",
     });
-    await writeFile({ path: "/home/agent/x.txt", content: "hi" }, "v", vm);
+    expect(await writeFile({ path: "/home/agent/x.txt", content: "hi" }, "v", vm)).toEqual({
+      ok: true,
+      path: "/home/agent/x.txt",
+      name: "x.txt",
+      sizeBytes: 2,
+    });
     expect(vm.lastInput).toBe("hi");
     expect(vm.lastCmd).toEqual(["agentos-file", "write", "/home/agent/x.txt"]);
     const shell = await runShell({ command: "echo hi", cwd: "/tmp" }, "v", vm);

@@ -2,6 +2,7 @@ import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "reac
 import { groupTranscript, windowRange } from "../chat-transcript.ts";
 import { ActivityGroup, useActivityExit } from "./ActivityGroup.tsx";
 import { ChatMessage, type ChatMessageData } from "./ChatMessage.tsx";
+import { FileCard } from "./FileCard.tsx";
 import { LiveActivity } from "./LiveActivity.tsx";
 
 /** Only window very long transcripts; under this, render every row. */
@@ -13,6 +14,9 @@ type TranscriptViewProps = {
   scrollRef: RefObject<HTMLDivElement | null>;
   stickToBottom: boolean;
   botName: string;
+  botId: string;
+  baseUrl: string;
+  token: string;
   /** Live progress label while the agent turn is running. */
   workingLabel?: string;
   /** Active run id — keeps the open turn in live mode. */
@@ -30,6 +34,9 @@ export function TranscriptView({
   scrollRef,
   stickToBottom,
   botName,
+  botId,
+  baseUrl,
+  token,
   workingLabel,
   activeRunId,
   turnDurationMs,
@@ -116,6 +123,18 @@ export function TranscriptView({
               steps={row.steps}
               status={row.status}
               durationMs={duration}
+            />
+          );
+        }
+        if (row.kind === "file" && row.item.file) {
+          return (
+            <FileCard
+              key={row.item.id}
+              file={row.item.file}
+              baseUrl={baseUrl}
+              token={token}
+              botId={botId}
+              onError={onError}
             />
           );
         }

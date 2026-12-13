@@ -1900,6 +1900,59 @@ html[data-platform="win32"] .chat-header {
   color: var(--text);
 }
 
+.file-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 12px 14px;
+  max-width: min(520px, 100%);
+  border-radius: var(--r-sm, 8px);
+  border: 1px solid var(--hairline);
+  background: var(--fill-2, var(--panel, #121212));
+  color: var(--text);
+}
+
+.file-card-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: var(--fill-3, rgba(255, 255, 255, 0.06));
+  color: var(--text-2);
+}
+
+.file-card-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.file-card-name {
+  font-size: var(--fs-14, 14px);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-card-meta {
+  margin-top: 2px;
+  font-size: var(--fs-12, 12px);
+  color: var(--text-3, var(--text-2));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-card-download {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ==========================================================================
    Floating surfaces: popovers, dialogs, menus, tooltips
    ========================================================================== */

@@ -62,12 +62,18 @@ import {
   assignNext,
   managerAfterWorker,
   checklistFrames,
+  readFile,
   type ManagerState,
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
+import {
+  MAX_ATTACHMENT_BYTES,
+  attachmentKey,
+  guessMimeFromName,
+} from "./attachments.ts";
 import {
   type ToolLogEntry,
   TRUNCATED_SNAPSHOT_NUDGE,
@@ -325,7 +331,97 @@ function activityLabelFor(name: string, args: Record<string, unknown>): string {
   if (name === "BrowserType") return "Typing";
   if (name === "BrowserScreenshot") return "Looking at the screen";
   if (name === "BrowserScroll") return "Scrolling";
+  if (name === "WriteFile" || name === "AppendFile") {
+    const path = typeof args.path === "string" ? args.path : "";
+    const base = path.split("/").filter(Boolean).pop() || "file";
+    return name === "AppendFile" ? `Appending ${base}` : `Writing ${base}`;
+  }
   return action;
+}
+
+/**
+ * Copy a successful WriteFile/AppendFile payload into durable attachment storage
+ * so the desktop can offer a download card after the VM is gone.
+ */
+async function promoteWorkspaceWrite(
+  ctx: RunContext,
+  tc: ToolCall,
+  tr: ToolResult,
+  signal?: AbortSignal,
+): Promise<ToolResult> {
+  if (tr.isError || (tc.name !== "WriteFile" && tc.name !== "AppendFile")) return tr;
+  if (!tr.result || typeof tr.result !== "object" || Array.isArray(tr.result)) return tr;
+  const base = tr.result as Record<string, unknown>;
+  if (base.ok !== true) return tr;
+
+  const path =
+    typeof base.path === "string" && base.path
+      ? base.path
+      : typeof tc.args.path === "string"
+        ? tc.args.path
+        : "";
+  const name =
+    (typeof base.name === "string" && base.name.trim()) ||
+    path.split("/").filter(Boolean).pop() ||
+    "file";
+
+  let bytes: Buffer | null = null;
+  if (tc.name === "WriteFile") {
+    bytes = Buffer.from(String(tc.args.content ?? ""), "utf8");
+  } else if (ctx.vm && ctx.vmId) {
+    try {
+      const read = await readFile({ path: path || String(tc.args.path ?? "") }, ctx.vmId, ctx.vm, signal);
+      if (read && typeof read === "object" && "content" in read && typeof read.content === "string") {
+        bytes = Buffer.from(read.content, "utf8");
+      }
+    } catch {
+      bytes = null;
+    }
+  }
+
+  if (!bytes || bytes.byteLength < 1) {
+    return {
+      ...tr,
+      result: {
+        ...base,
+        path: path || base.path,
+        name,
+        sizeBytes:
+          typeof base.sizeBytes === "number" && Number.isFinite(base.sizeBytes)
+            ? base.sizeBytes
+            : 0,
+      },
+    };
+  }
+
+  if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    return {
+      ...tr,
+      result: {
+        ...base,
+        path: path || base.path,
+        name,
+        sizeBytes: bytes.byteLength,
+      },
+    };
+  }
+
+  const attachmentId = crypto.randomUUID();
+  const uri = attachmentKey(ctx.accountId, attachmentId);
+  const mimeType = guessMimeFromName(name);
+  await ctx.blob.put(BUCKETS.conversationBlobs, uri, bytes, mimeType);
+  return {
+    ...tr,
+    result: {
+      ok: true,
+      path: path || `/${name}`,
+      name,
+      sizeBytes: bytes.byteLength,
+      mimeType,
+      attachmentId,
+      uri,
+    },
+  };
 }
 
 /** When Computer returns nextAction after a stuck loop, surface it in the live activity strip. */
@@ -1755,6 +1851,9 @@ ${server.cachedTools
           },
         );
         observeMillis("tool_duration_ms", performance.now() - toolStartedAt, { tool: tc.name });
+        if (!approvalDenied && !unadvertisedTool) {
+          tr = await promoteWorkspaceWrite(ctx, tc, tr, executionAbortController.signal);
+        }
         if (typeof tc.args.plan === "string" && tc.args.plan.trim()) {
           livePlan = tc.args.plan.trim().slice(0, 400);
           const lines = livePlan

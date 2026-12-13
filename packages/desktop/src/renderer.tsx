@@ -71,6 +71,7 @@ import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
 import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
+import { isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
 import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
@@ -536,6 +537,13 @@ interface ChatItem {
   createdAt?: string;
   nonce?: string;
   durationMs?: number;
+  file?: {
+    name: string;
+    path: string;
+    sizeBytes: number;
+    mimeType: string;
+    attachmentId: string;
+  };
 }
 
 type ConversationCacheEntry = { items: ChatItem[]; scrollTop: number };
@@ -1020,17 +1028,22 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         } else {
           setAgentPointer((current) => (current?.click ? { ...current, click: false } : current));
         }
-        setItems((old) => [
-          ...old,
-          {
-            id: crypto.randomUUID(),
-            role: "tool",
-            toolName: `${frame.toolName ?? "Tool"} result`,
-            content: previewPayload(frame.result),
-            runId: frame.runId,
-            agentId: frame.agentId,
-          },
-        ]);
+        {
+          const file =
+            isFileWriteTool(frame.toolName) ? parseChatFileArtifact(frame.result) : null;
+          setItems((old) => [
+            ...old,
+            {
+              id: crypto.randomUUID(),
+              role: "tool",
+              toolName: `${frame.toolName ?? "Tool"} result`,
+              content: previewPayload(frame.result),
+              runId: frame.runId,
+              agentId: frame.agentId,
+              ...(file ? { file } : {}),
+            },
+          ]);
+        }
       } else if (frame.type === "needsApproval") {
         setItems((old) => [
           ...old,
@@ -5849,6 +5862,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 scrollRef={scrollRef}
                 stickToBottom={!showJumpToLatest}
                 botName={selectedBot?.name ?? "Agent"}
+                botId={botId}
+                baseUrl={baseUrl}
+                token={token}
                 workingLabel={activeRun ? agentActivity || "Thinking…" : undefined}
                 activeRunId={activeRun || undefined}
                 turnDurationMs={turnDurationMs}
@@ -6687,14 +6703,31 @@ function parseConversationList(value: unknown): ConversationListItem[] {
 }
 
 function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
-  return items.filter(
-    (item) =>
-      item &&
-      typeof item.id === "string" &&
-      typeof item.runId === "string" &&
-      (item.role === "user" || item.role === "assistant" || item.role === "tool") &&
-      typeof item.content === "string",
-  );
+  return items
+    .filter(
+      (item) =>
+        item &&
+        typeof item.id === "string" &&
+        typeof item.runId === "string" &&
+        (item.role === "user" || item.role === "assistant" || item.role === "tool") &&
+        typeof item.content === "string",
+    )
+    .map((item) => {
+      if (item.role !== "tool") return item;
+      const fromField =
+        item.file &&
+        typeof item.file === "object" &&
+        typeof item.file.attachmentId === "string" &&
+        typeof item.file.name === "string"
+          ? parseChatFileArtifact({ ok: true, ...item.file })
+          : null;
+      const fromContent =
+        fromField ??
+        (isFileWriteTool(item.toolName) || item.content.includes("attachmentId")
+          ? parseChatFileArtifact(item.content)
+          : null);
+      return fromContent ? { ...item, file: fromContent } : item;
+    });
 }
 
 function mergeHistoryWithLive(history: ChatItem[], current: ChatItem[]): ChatItem[] {

@@ -59,6 +59,8 @@ CORE BEHAVIOR:
   lead with the result in a friendly tone; for lists use a markdown table with
   real fields and links (never say "full list on the site"); on failure say
   what was tried. Do not stop after a plan.
+- After WriteFile/AppendFile, the chat shows a download card for the file.
+  Mention that briefly; do not paste large file bodies into SendToUser.
 
 STOP POLICY:
 - Stop when the task is done and the result has been delivered via SendToUser.

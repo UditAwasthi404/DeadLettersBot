@@ -32,6 +32,14 @@ export async function readFile(
   return { content: stdout, ...(outputTruncated ? { truncated: true } : {}) };
 }
 
+function fileMeta(path: string, content: string): { path: string; name: string; sizeBytes: number } {
+  return {
+    path,
+    name: posix.basename(path) || "file",
+    sizeBytes: Buffer.byteLength(content, "utf8"),
+  };
+}
+
 export async function writeFile(
   args: { path: string; content: string },
   vmId: string,
@@ -47,7 +55,7 @@ export async function writeFile(
     signal,
   );
   if (exitCode !== 0) return { error: stderr || `exit ${exitCode}` };
-  return { ok: true };
+  return { ok: true, ...fileMeta(path, args.content) };
 }
 
 export async function appendFile(
@@ -65,7 +73,7 @@ export async function appendFile(
     signal,
   );
   if (exitCode !== 0) return { error: stderr || `exit ${exitCode}` };
-  return { ok: true };
+  return { ok: true, ...fileMeta(path, args.content) };
 }
 
 export async function deleteFile(

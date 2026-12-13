@@ -3,6 +3,9 @@ import {
   MAX_ATTACHMENT_BYTES,
   attachmentBytesMatch,
   attachmentKey,
+  guessMimeFromName,
+  parseWorkspaceFileArtifact,
+  serializeWorkspaceFileArtifact,
   validateAttachmentList,
 } from "./attachments.ts";
 
@@ -46,5 +49,27 @@ describe("attachment limits", () => {
     expect(validateAttachmentList(accountId, [{ ...file, uri: "data:text/plain,hi" }])).toBe(
       "attachment was not stored for this account",
     );
+  });
+
+  test("guesses MIME types and round-trips file artifacts", () => {
+    expect(guessMimeFromName("notes.txt")).toBe("text/plain");
+    expect(guessMimeFromName("brief.md")).toBe("text/markdown");
+    expect(guessMimeFromName("data.json")).toBe("application/json");
+    expect(guessMimeFromName("photo.PNG")).toBe("image/png");
+    expect(guessMimeFromName("bin")).toBe("application/octet-stream");
+    const artifact = {
+      ok: true as const,
+      path: "/home/agent/jvm_vs_jre.txt",
+      name: "jvm_vs_jre.txt",
+      sizeBytes: 42,
+      mimeType: "text/plain",
+      attachmentId: id,
+      uri: attachmentKey(accountId, id),
+    };
+    const encoded = serializeWorkspaceFileArtifact(artifact);
+    expect(encoded.length).toBeLessThan(400);
+    expect(parseWorkspaceFileArtifact(encoded)).toEqual(artifact);
+    expect(parseWorkspaceFileArtifact(`WriteFile: ${encoded}`)).toEqual(artifact);
+    expect(parseWorkspaceFileArtifact({ ok: true, name: "x" })).toBeNull();
   });
 });

@@ -63,6 +63,9 @@ import {
   MAX_ATTACHMENT_BYTES,
   attachmentBytesMatch,
   attachmentKey,
+  guessMimeFromName,
+  parseWorkspaceFileArtifact,
+  serializeWorkspaceFileArtifact,
   validateAttachmentList,
 } from "./attachments.ts";
 import { AuthError, revokeClerkSession, useMockAuth, verifyBearerToken } from "./auth.ts";
@@ -1314,6 +1317,39 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     const uri = attachmentKey(auth.accountId, id);
     await deps.blob.put(BUCKETS.conversationBlobs, uri, bytes, mimeType);
     return c.json({ id, name, mimeType, sizeBytes: bytes.byteLength, uri }, 201);
+  });
+
+  app.get("/v1/bots/:botId/attachments/:id", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const botId = c.req.param("botId");
+    const attachmentId = c.req.param("id");
+    if (!/^[0-9a-f-]{36}$/i.test(attachmentId)) return c.json({ error: "not found" }, 404);
+    const [bot] = await deps.db
+      .select({ id: bots.id })
+      .from(bots)
+      .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
+      .limit(1);
+    if (!bot) return c.json({ error: "bot not found" }, 404);
+    const uri = attachmentKey(auth.accountId, attachmentId);
+    const stored = await deps.blob.get(BUCKETS.conversationBlobs, uri);
+    if (!stored || stored.byteLength < 1 || stored.byteLength > MAX_ATTACHMENT_BYTES) {
+      return c.json({ error: "not found" }, 404);
+    }
+    const requestedName = (c.req.query("name") ?? "download").trim().slice(0, 255);
+    const name =
+      requestedName && !requestedName.includes("/") && !requestedName.includes("\\")
+        ? requestedName
+        : "download";
+    const mimeType =
+      (c.req.query("mimeType") ?? "").trim().slice(0, 127) || guessMimeFromName(name);
+    return c.json({
+      id: attachmentId,
+      name,
+      mimeType,
+      sizeBytes: stored.byteLength,
+      uri,
+      dataBase64: Buffer.from(stored).toString("base64"),
+    });
   });
 
   const recordings = new Map<string, BrowserSession>();
@@ -2926,6 +2962,13 @@ type HistoryItem = {
   endTurn?: boolean;
   nonce?: string;
   durationMs?: number;
+  file?: {
+    name: string;
+    path: string;
+    sizeBytes: number;
+    mimeType: string;
+    attachmentId: string;
+  };
 };
 
 async function conversationOwnedByAccount(
@@ -3088,18 +3131,39 @@ async function loadConversationHistory(
             ? typeof result.content === "string"
               ? result.content
               : JSON.stringify(result.content ?? result)
-            : typeof result === "string"
-              ? result
-              : "";
+            : result && typeof result === "object" && "result" in result
+              ? typeof result.result === "string"
+                ? result.result
+                : JSON.stringify(result.result ?? {})
+              : typeof result === "string"
+                ? result
+                : "";
+        const fileArtifact =
+          name === "WriteFile" || name === "AppendFile"
+            ? parseWorkspaceFileArtifact(resultText)
+            : null;
         items.push({
           id: `${turn.runId}:tool:${step.index}:${callIndex}`,
           runId: turn.runId,
           agentId: opts.botId,
           role: "tool",
           toolName: name,
-          content: summarizeHistoryTool(name, resultText),
+          content: fileArtifact
+            ? serializeWorkspaceFileArtifact(fileArtifact)
+            : summarizeHistoryTool(name, resultText),
           createdAt,
           durationMs,
+          ...(fileArtifact
+            ? {
+                file: {
+                  name: fileArtifact.name,
+                  path: fileArtifact.path,
+                  sizeBytes: fileArtifact.sizeBytes,
+                  mimeType: fileArtifact.mimeType,
+                  attachmentId: fileArtifact.attachmentId,
+                },
+              }
+            : {}),
         });
       }
     }
@@ -3180,6 +3244,10 @@ async function loadConversationHistory(
 function summarizeHistoryTool(name: string, content: string): string {
   const trimmed = content.trim();
   if (!trimmed) return name;
+  if (name === "WriteFile" || name === "AppendFile") {
+    const artifact = parseWorkspaceFileArtifact(trimmed);
+    if (artifact) return serializeWorkspaceFileArtifact(artifact);
+  }
   const oneLine = trimmed.replace(/\s+/g, " ");
   return oneLine.length > 160 ? `${name}: ${oneLine.slice(0, 157)}…` : `${name}: ${oneLine}`;
 }

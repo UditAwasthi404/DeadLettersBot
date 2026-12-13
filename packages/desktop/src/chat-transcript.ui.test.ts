@@ -62,6 +62,32 @@ describe("groupTranscript turn grouping", () => {
     }
   });
 
+  it("surfaces WriteFile artifacts as file rows outside activity", () => {
+    const file = {
+      name: "jvm_vs_jre.txt",
+      path: "/home/agent/jvm_vs_jre.txt",
+      sizeBytes: 42,
+      mimeType: "text/plain",
+      attachmentId: "22222222-2222-2222-2222-222222222222",
+    };
+    const rows = groupTranscript([
+      { id: "u", role: "user", content: "write a note" },
+      tool("a", "Computer", JSON.stringify({ action: "snapshot" })),
+      {
+        id: "f",
+        role: "tool",
+        toolName: "WriteFile result",
+        content: JSON.stringify({ ok: true, ...file }),
+        runId: "run1",
+        file,
+      },
+      { id: "m", role: "assistant", content: "Created the comparison file.", runId: "run1" },
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["message", "activity", "file", "message"]);
+    const fileRow = rows.find((row) => row.kind === "file");
+    expect(fileRow?.kind === "file" && fileRow.item.file?.name).toBe("jvm_vs_jre.txt");
+  });
+
   it("yields a live row while the turn is running", () => {
     const rows = groupTranscript(
       [

@@ -4,6 +4,14 @@ import * as React from "react";
 import AssistantMarkdown from "../AssistantMarkdown.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
+export type ChatFileData = {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  mimeType: string;
+  attachmentId: string;
+};
+
 export type ChatMessageData = {
   id: string;
   role: "user" | "assistant" | "tool";
@@ -18,6 +26,8 @@ export type ChatMessageData = {
   createdAt?: string;
   nonce?: string;
   durationMs?: number;
+  /** Downloadable workspace file promoted from WriteFile/AppendFile. */
+  file?: ChatFileData;
 };
 
 type ChatMessageProps = {
