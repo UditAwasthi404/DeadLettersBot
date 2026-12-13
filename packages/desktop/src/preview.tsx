@@ -17,6 +17,7 @@ import { ChatMessage } from "./components/ChatMessage.tsx";
 import { DuoSidebar } from "./components/DuoSidebar.tsx";
 import { LiveActivity } from "./components/LiveActivity.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { Skeleton } from "./components/Skeleton.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { agentDeskFor } from "./design/theme-rasters.ts";
@@ -48,7 +49,9 @@ type PreviewView =
   | "agents"
   | "offline"
   | "loading"
-  | "stream";
+  | "stream"
+  | "security"
+  | "memory";
 
 function viewFromHash(): PreviewView {
   const hash = window.location.hash.replace("#", "");
@@ -65,7 +68,9 @@ function viewFromHash(): PreviewView {
     hash === "agents" ||
     hash === "offline" ||
     hash === "loading" ||
-    hash === "stream"
+    hash === "stream" ||
+    hash === "security" ||
+    hash === "memory"
   ) {
     return hash;
   }
@@ -90,6 +95,9 @@ function Preview() {
   const running = view === "running" || view === "takeover" || view === "stream";
   const takeover = view === "takeover";
   const settings = view === "settings";
+  const security = view === "security";
+  const memory = view === "memory";
+  const libraryPage = settings || security || memory;
   const offline = view === "offline";
   const loading = view === "loading";
   const showThread =
@@ -237,10 +245,17 @@ function Preview() {
                   label: "Security",
                   tooltip: "Security",
                   icon: <ShieldCheck size={16} />,
-                  onClick: () => setView("settings"),
+                  onClick: () => setView("security"),
+                },
+                {
+                  id: "memory",
+                  label: "Memory",
+                  tooltip: "Memory",
+                  icon: <ShieldCheck size={16} />,
+                  onClick: () => setView("memory"),
                 },
               ]}
-              activeNavId={settings ? "settings" : "chat"}
+              activeNavId={security ? "security" : memory ? "memory" : settings ? "settings" : "chat"}
               shortcutMod="Ctrl+"
               initialFilter={view === "agents" ? "agents" : view === "running" ? "running" : "chats"}
               bots={bots}
@@ -275,42 +290,114 @@ function Preview() {
                   </button>
                 </div>
               </section>
-            ) : settings ? (
-              <section className="messages memory-view settings-view">
-                <PanelHeader
-                  title="Settings"
-                  subtitle="Everyday preferences. Deeper tools live under More in the library."
-                />
-                <nav className="settings-jump" aria-label="Settings sections">
-                  <button type="button">Appearance</button>
-                  <button type="button">Workspace</button>
-                  <button type="button">Companion</button>
-                </nav>
-                <article className="memory-entry settings-card">
-                  <h3>Appearance</h3>
-                  <p className="settings-copy">
-                    Light or dark, plus color themes and companion icons — stored on this device.
-                  </p>
-                </article>
-                <article className="memory-entry settings-card">
-                  <h3>Workspace</h3>
-                  <p className="settings-copy">Connected to 127.0.0.1:8787</p>
-                </article>
-                <article className="memory-entry settings-card">
-                  <h3>Companion</h3>
-                  <label className="skill-approval-toggle">
-                    <input type="checkbox" defaultChecked readOnly />
-                    Show the companion on the desktop
-                  </label>
-                  <label className="skill-approval-toggle">
-                    <input type="checkbox" defaultChecked readOnly />
-                    Soft mew sounds
-                  </label>
-                </article>
-                <article className="memory-entry security-policy-card">
-                  <h3>Approvals</h3>
-                  <p className="empty-note">No custom rules. New tools ask the first time.</p>
-                </article>
+            ) : libraryPage ? (
+              <section
+                className={`messages memory-view kitty-panel-enter${settings ? " settings-view" : ""}${security ? " security-view" : ""}`}
+              >
+                {security ? (
+                  <>
+                    <PanelHeader
+                      title="Security & approvals"
+                      subtitle="Choose how this bot handles tool permissions and exceptions."
+                    />
+                    <article className="memory-entry security-policy-card">
+                      <h3>Default permission level</h3>
+                      <div className="approval-default-field">
+                        <span>For tools without an Auto Review rule</span>
+                        <button type="button" className="rt-SelectTrigger">
+                          Ask once per tool
+                        </button>
+                      </div>
+                      <p className="settings-copy">
+                        Higher levels add more review. Screen handoff pauses the bot and gives you
+                        control of its browser session.
+                      </p>
+                    </article>
+                    <article className="memory-entry security-policy-card">
+                      <h3>Auto Review rules</h3>
+                      <p className="settings-copy">
+                        Match an exact tool name. Ask every time opens the approval dialog. Always
+                        allow skips it.
+                      </p>
+                      <div className="approval-rule-row">
+                        <code>RunShell</code>
+                        <span>Ask every time</span>
+                      </div>
+                      <p className="empty-note">New tools still ask the first time.</p>
+                    </article>
+                  </>
+                ) : memory ? (
+                  <>
+                    <PanelHeader title="Memory" subtitle="Facts this agent keeps between chats.">
+                      <button type="button">Refresh</button>
+                      <button type="button">Export JSON</button>
+                    </PanelHeader>
+                    <article className="memory-entry">
+                      <div>
+                        <span className="memory-scope">user</span>
+                        <small> conversation · updated today</small>
+                      </div>
+                      <p>Prefers concise status updates and a written plan before long tasks.</p>
+                      <div className="memory-actions">
+                        <button type="button">Evidence</button>
+                        <button type="button">Edit</button>
+                        <button type="button">Delete</button>
+                      </div>
+                    </article>
+                    <article className="memory-entry">
+                      <div>
+                        <span className="memory-scope">project</span>
+                        <small> manual · no expiry</small>
+                      </div>
+                      <p>The desktop redesign should keep the companion and both themes.</p>
+                    </article>
+                  </>
+                ) : (
+                  <>
+                    <PanelHeader
+                      title="Settings"
+                      subtitle="Everyday preferences. Deeper tools live under More in the library."
+                    />
+                    <nav className="settings-jump" aria-label="Settings sections">
+                      <button type="button" aria-controls="settings-appearance">
+                        Appearance
+                      </button>
+                      <button type="button" aria-controls="settings-workspace">
+                        Workspace
+                      </button>
+                      <button type="button" aria-controls="settings-companion">
+                        Companion
+                      </button>
+                    </nav>
+                    <article id="settings-appearance" className="memory-entry settings-card">
+                      <h3>Appearance</h3>
+                      <p className="settings-copy">
+                        Light or dark, plus color themes and companion icons — stored on this
+                        device.
+                      </p>
+                      <ThemeToggle />
+                    </article>
+                    <article id="settings-workspace" className="memory-entry settings-card">
+                      <h3>Workspace</h3>
+                      <p className="settings-copy">Connected to 127.0.0.1:8787</p>
+                      <div className="memory-actions">
+                        <button type="button">Connection</button>
+                        <button type="button">Model</button>
+                      </div>
+                    </article>
+                    <article id="settings-companion" className="memory-entry settings-card">
+                      <h3>Companion</h3>
+                      <label className="skill-approval-toggle">
+                        <input type="checkbox" defaultChecked readOnly />
+                        Show the companion on the desktop
+                      </label>
+                      <label className="skill-approval-toggle">
+                        <input type="checkbox" defaultChecked readOnly />
+                        Soft mew sounds
+                      </label>
+                    </article>
+                  </>
+                )}
               </section>
             ) : (
               <>

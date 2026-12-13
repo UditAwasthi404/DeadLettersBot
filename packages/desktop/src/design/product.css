@@ -71,7 +71,10 @@ button.primary:active:not(:disabled),
 .rt-Button.solid:active:not(:disabled),
 .aos-button--secondary:active:not(:disabled),
 .share-pill:active:not(:disabled),
-.screen-toggle:active:not(:disabled),
+.screen-toggle:active:not(:disabled) {
+  transform: scale(0.98) !important;
+}
+
 .sp-chip:hover,
 .sp-btn-secondary:hover:not(:disabled),
 .share-pill:hover:not(:disabled) {
@@ -1224,9 +1227,191 @@ button.primary:active:not(:disabled),
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
+  min-height: 40px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: var(--r-md);
   font-size: 14px;
   color: var(--text-base);
+  cursor: pointer;
+  transition: background var(--d-fast) var(--ease-standard);
+}
+
+.skill-approval-toggle:hover {
+  background: var(--bg-row-hover);
+}
+
+.skill-approval-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.memory-view > .memory-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 12px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+}
+
+.panel-actions,
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.memory-actions button,
+.memory-toolbar button,
+.panel-actions button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-base);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition:
+    background var(--d-fast) var(--ease-standard),
+    border-color var(--d-fast) var(--ease-standard),
+    transform var(--d-fast) var(--ease-standard);
+}
+
+.memory-actions button:hover:not(:disabled),
+.memory-toolbar button:hover:not(:disabled),
+.panel-actions button:hover:not(:disabled) {
+  background: var(--bg-row-hover);
+  border-color: var(--border-strong);
+}
+
+.memory-actions button:active:not(:disabled),
+.memory-toolbar button:active:not(:disabled),
+.panel-actions button:active:not(:disabled),
+.settings-jump button:active {
+  transform: scale(0.98);
+}
+
+.memory-actions button.primary,
+.panel-actions button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.memory-scope {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-highlight);
+  color: var(--text-subdued);
+  font-size: 11px;
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.memory-entry small,
+.memory-view small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.app-field,
+.rt-TextFieldRoot,
+.rt-SelectTrigger,
+.pet-schedule-fields input,
+.approval-rule-field .rt-TextFieldRoot,
+.approval-default-field button {
+  min-height: 36px;
+  border-radius: var(--r-md) !important;
+  border: 1px solid var(--border-strong) !important;
+  background: var(--bg-highlight) !important;
+  color: var(--text-base) !important;
+  box-shadow: none !important;
+}
+
+.app-field,
+.rt-TextFieldRoot,
+.approval-rule-field .rt-TextFieldRoot,
+.pet-schedule-fields input {
+  width: 100%;
+}
+
+.rt-SelectTrigger,
+.approval-default-field button {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 12px;
+}
+
+.app-field:focus-within,
+.rt-TextFieldRoot:focus-within,
+.rt-SelectTrigger:focus-visible {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--accent-subtle) !important;
+}
+
+.approval-default-field,
+.approval-rule-field,
+.form-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-subdued);
+  font-size: 13px;
+}
+
+.rt-DialogOverlay {
+  background: var(--surface-scrim);
+  animation: product-fade 160ms var(--ease-standard);
+}
+
+.rt-DialogContent,
+.rt-AlertDialogContent {
+  animation: product-pop 180ms var(--ease-standard);
+}
+
+.toast {
+  animation: product-pop 180ms var(--ease-standard);
+}
+
+@keyframes product-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes product-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.kitty-panel-enter {
+  animation: message-in 180ms var(--ease-out);
 }
 
 .policy-list {
@@ -1529,7 +1714,12 @@ button.primary:active:not(:disabled),
   .welcome-eyebrow-dot,
   .message,
   .message.is-streaming .markdown-content > p:last-child::after,
-  .sp-agent-presence.is-live {
+  .sp-agent-presence.is-live,
+  .rt-DialogOverlay,
+  .rt-DialogContent,
+  .rt-AlertDialogContent,
+  .toast,
+  .kitty-panel-enter {
     animation: none !important;
   }
 

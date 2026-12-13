@@ -3920,6 +3920,34 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   <button
                     key={id}
                     type="button"
+                    aria-controls={id}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowRight" &&
+                        event.key !== "ArrowLeft" &&
+                        event.key !== "Home" &&
+                        event.key !== "End"
+                      ) {
+                        return;
+                      }
+                      const buttons = Array.from(
+                        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                          "button",
+                        ) ?? [],
+                      );
+                      const index = buttons.indexOf(event.currentTarget);
+                      if (index < 0) return;
+                      const nextIndex =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? buttons.length - 1
+                            : event.key === "ArrowRight"
+                              ? (index + 1) % buttons.length
+                              : (index - 1 + buttons.length) % buttons.length;
+                      event.preventDefault();
+                      buttons[nextIndex]?.focus();
+                    }}
                     onClick={() => {
                       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                       document.getElementById(id)?.scrollIntoView({
@@ -3937,7 +3965,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <p className="settings-copy">
                   Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
                 </p>
-                <ThemeToggle withLabel />
+                <ThemeToggle />
                 <PersonalizationPickers />
               </article>
               <article id="settings-workspace" className="memory-entry settings-card">
@@ -4127,7 +4155,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             </section>
           )}
           {workspace === "security" && (
-            <section className="messages memory-view security-view">
+            <section className="messages memory-view security-view kitty-panel-enter">
               <PanelHeader
                 title="Security & approvals"
                 subtitle="Choose how this bot handles tool permissions and exceptions."
@@ -5751,7 +5779,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ))}
             </section>
           ) : workspace === "memory" ? (
-            <section className="messages memory-view">
+            <section className="messages memory-view kitty-panel-enter">
               <PanelHeader title="Memory">
                 <AppButton type="button" onClick={() => void loadMemories()}>
                   Refresh
