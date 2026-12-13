@@ -66,6 +66,7 @@ import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar
 import type { ConversationListItem } from "./conversation-buckets.ts";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import { Skeleton } from "./components/Skeleton.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
@@ -808,6 +809,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [botDraftName, setBotDraftName] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
+  const [historyPending, setHistoryPending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerDockRef = useRef<HTMLDivElement>(null);
@@ -1182,7 +1184,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [baseUrl, botId, signedIn, token]);
 
   useEffect(() => {
-    if (!signedIn || !botId || !baseUrl || !token) return;
+    if (!signedIn || !botId || !baseUrl || !token) {
+      setHistoryPending(false);
+      return;
+    }
     let active = true;
     const targetId = conversationId;
     const cached = targetId ? conversationCacheRef.current.get(targetId) : undefined;
@@ -1192,6 +1197,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         const node = scrollRef.current;
         if (node && typeof cached.scrollTop === "number") node.scrollTop = cached.scrollTop;
       });
+    } else {
+      setHistoryPending(true);
     }
     void (async () => {
       try {
@@ -1242,6 +1249,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           setError(
             `Could not restore chat history: ${err instanceof Error ? err.message : String(err)}`,
           );
+      } finally {
+        if (active) setHistoryPending(false);
       }
     })();
     return () => {
@@ -5868,7 +5877,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 setMainScrolled(event.currentTarget.scrollTop > 64);
               }}
             >
-              {!items.length && (
+              {historyPending && !items.length ? (
+                <div className="chat-skeleton">
+                  <Skeleton lines={2} label="Loading conversation" />
+                  <Skeleton lines={4} label="Loading conversation" />
+                </div>
+              ) : !items.length ? (
                 <Welcome
                   botName={selectedBot?.name}
                   disabled={!botId}
@@ -5877,7 +5891,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     composerRef.current?.focus();
                   }}
                 />
-              )}
+              ) : null}
               <TranscriptView
                 items={items}
                 scrollRef={scrollRef}
@@ -6322,7 +6336,27 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               <X size={18} aria-hidden="true" />
             </button>
           </div>
-          <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+          <div className="sp-agent-identity">
+            <AgentAvatar name={selectedBot?.name ?? "Agent"} size="md" />
+            <div className="sp-agent-identity-copy">
+              <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+              <p className="sp-agent-kicker">
+                <span
+                  className={`sp-agent-presence${
+                    activeRun ? " is-live" : pausedRun ? " is-paused" : selectedBot ? " is-idle" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                {activeRun
+                  ? "Working"
+                  : pausedRun
+                    ? "Paused"
+                    : selectedBot
+                      ? selectedBot.role || "Ready"
+                      : "Pick an agent in the library"}
+              </p>
+            </div>
+          </div>
           <div className="sp-tabs" role="tablist" aria-label="Agent panel">
             <button
               type="button"
@@ -6647,7 +6681,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                             </button>
                           ))
                         ) : (
-                          <div className="sp-agent-row" style={{ cursor: "default" }}>
+                          <div className="sp-agent-row sp-agent-row--empty">
                             <span className="sp-agent-row-copy">
                               <span className="sp-agent-row-title">
                                 {groupIndex === 0

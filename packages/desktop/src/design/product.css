@@ -223,6 +223,27 @@ button.primary:active:not(:disabled),
   border-color: transparent;
 }
 
+.sp-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 10px;
+  font-weight: var(--weight-strong);
+  line-height: 1;
+}
+
+.sp-chip.is-active .sp-chip-count {
+  background: var(--bg-base);
+  color: var(--text-base);
+}
+
 .duo-sb-nav-btn {
   min-height: 32px !important;
   border-radius: var(--r-md) !important;
@@ -265,6 +286,41 @@ button.primary:active:not(:disabled),
   letter-spacing: var(--tracking-label) !important;
   text-transform: uppercase;
   color: var(--text-muted) !important;
+}
+
+.duo-sb-chat-group-label {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 8px 4px;
+  background: var(--bg-panel);
+}
+
+.duo-sb-bot.is-running .agent-avatar {
+  box-shadow: 0 0 0 2px var(--success-soft);
+}
+
+.duo-sb-empty {
+  display: grid;
+  gap: 2px;
+  margin: 8px 4px !important;
+  padding: 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+}
+
+.duo-sb-empty strong {
+  color: var(--text-base);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+}
+
+.duo-sb-empty span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: var(--weight-normal);
+  line-height: 1.4;
 }
 
 .duo-sb-bot {
@@ -585,13 +641,21 @@ button.primary:active:not(:disabled),
 /* —— Empty chat —— */
 
 .welcome {
-  justify-content: center;
+  justify-content: flex-start;
   text-align: left;
   align-items: flex-start;
   max-width: 520px;
   margin-left: auto;
   margin-right: auto;
-  padding-top: 8vh !important;
+  padding-top: 12px !important;
+  padding-bottom: 12px !important;
+}
+
+.welcome-hero {
+  width: min(440px, 100%) !important;
+  aspect-ratio: 16 / 7;
+  max-height: 176px;
+  margin-bottom: 12px !important;
 }
 
 .welcome::before {
@@ -651,6 +715,268 @@ button.primary:active:not(:disabled),
 .suggestion-arrow {
   margin-left: auto;
   color: var(--text-muted);
+}
+
+.welcome-hint {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.welcome-hint kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--bg-highlight);
+  color: var(--text-subdued);
+}
+
+.welcome.is-offline .welcome-eyebrow {
+  color: var(--text-base) !important;
+  background: var(--warning-soft) !important;
+  border-color: var(--warning) !important;
+}
+
+.chat-skeleton {
+  display: grid;
+  gap: 18px;
+  width: min(560px, 100%);
+  margin: 28px auto;
+}
+
+.message.is-streaming .markdown-content > p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  vertical-align: text-bottom;
+  animation: stream-blink 1s steps(2, end) infinite;
+}
+
+@keyframes stream-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.message {
+  animation: message-in 180ms var(--ease-out);
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.message-actions {
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease-standard);
+}
+
+.message:hover .message-actions,
+.message:focus-within .message-actions,
+.message.is-streaming .message-actions {
+  opacity: 1;
+}
+
+.tool-approval-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--warning-soft);
+  color: var(--text-base);
+  font-size: 11px;
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.02em;
+}
+
+.message.tool summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.message.tool .tool-payload {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-base);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.md-fence {
+  margin: 12px 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-highlight);
+}
+
+.md-fence-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.md-fence-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-subdued);
+  font: inherit;
+  font-family: var(--font);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.md-fence-copy:hover {
+  background: var(--bg-card);
+  color: var(--text-base);
+}
+
+.md-fence pre {
+  margin: 0 !important;
+  padding: 12px 14px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  overflow: auto;
+}
+
+.md-fence pre code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.markdown-content table {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.markdown-content th {
+  background: var(--bg-highlight);
+}
+
+.activity-summary-row.is-stopped .activity-title {
+  color: var(--danger);
+}
+
+.activity-body {
+  margin: 0 0 4px 6px !important;
+  padding: 2px 0 8px 12px !important;
+  border-left: 1px solid var(--border-subtle) !important;
+}
+
+.activity-body li {
+  position: relative;
+  padding: 5px 0 5px 4px;
+}
+
+.activity-body li::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 11px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border-strong);
+}
+
+.activity-body li.is-tool::before {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.sp-agent-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 4px 0;
+}
+
+.sp-agent-identity .sp-agent-title {
+  margin: 0 !important;
+}
+
+.sp-agent-identity-copy {
+  min-width: 0;
+}
+
+.sp-agent-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sp-agent-presence {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--text-muted);
+}
+
+.sp-agent-presence.is-live {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.sp-agent-presence.is-paused {
+  background: var(--warning);
+}
+
+.sp-agent-row,
+.sp-tab,
+.duo-sb-bot,
+.suggestion-row .rt-Button,
+.suggestion-row > button {
+  transition:
+    background var(--d-fast) var(--ease-standard),
+    border-color var(--d-fast) var(--ease-standard),
+    color var(--d-fast) var(--ease-standard);
+}
+
+.sp-agent-row--empty {
+  cursor: default;
+}
+
+.sp-agent-row--empty .sp-agent-row-title {
+  color: var(--text-subdued);
+  font-weight: var(--weight-normal);
 }
 
 /* —— Inspector —— */
@@ -1090,6 +1416,17 @@ button.primary:active:not(:disabled),
   border-radius: var(--r-md) !important;
   background: var(--bg-elevated) !important;
   color: var(--text-base);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-2);
+}
+
+.toast--error {
+  border-color: var(--danger-line);
+  background: var(--bg-elevated) !important;
+}
+
+.toast--success {
+  border-color: var(--border-subtle);
 }
 
 .update-banner {
@@ -1190,7 +1527,13 @@ button.primary:active:not(:disabled),
 @media (prefers-reduced-motion: reduce) {
   .aos-skeleton > span,
   .welcome-eyebrow-dot,
-  .message {
+  .message,
+  .message.is-streaming .markdown-content > p:last-child::after,
+  .sp-agent-presence.is-live {
     animation: none !important;
+  }
+
+  .message.is-streaming .markdown-content > p:last-child::after {
+    opacity: 0.8;
   }
 }

@@ -22,7 +22,7 @@ export function Welcome({
   const theme = useOptionalThemeMode();
   const hero = welcomeImageFor(theme?.brandTheme ?? "deadletter");
   return (
-    <div className="welcome">
+    <div className={`welcome${disabled ? " is-offline" : ""}`}>
       <div className="welcome-hero">
         <img className={hero.rendered ? "is-rendered" : undefined} src={hero.src} alt="" />
         <span className="welcome-hero-glow" aria-hidden="true" />
@@ -30,28 +30,42 @@ export function Welcome({
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />
-        {botName ? `${botName} is ready` : "Let's go"}
+        {disabled ? "Workspace offline" : botName ? `${botName} is ready` : "Let's go"}
       </span>
-      <h1>{botName ? `Hey! Message ${botName}` : "What do you want to get done?"}</h1>
+      <h1>
+        {disabled
+          ? "Connect a workspace to begin"
+          : botName
+            ? `What should ${botName} do?`
+            : "What do you want to get done?"}
+      </h1>
       <p>
-        Pick a prompt or type your own. Your bot can browse, click, and handle the busywork — then
-        check in when it needs you.
+        {disabled
+          ? "Open the account menu at the bottom of the library and point this app at your gateway. Agents, chats, and the computer show up once that connection is live."
+          : "Pick a prompt or type your own. Your bot can browse, click, and handle the busywork — then check in when it needs you."}
       </p>
-      <div className="suggestion-row">
-        {SUGGESTIONS.map(({ label, Icon }) => (
-          <Button
-            key={label}
-            type="button"
-            variant="ghost"
-            disabled={disabled}
-            onClick={() => onPick(label)}
-          >
-            <Icon size={14} aria-hidden="true" />
-            {label}
-            <ArrowUpRight size={13} className="suggestion-arrow" aria-hidden="true" />
-          </Button>
-        ))}
-      </div>
+      {disabled ? null : (
+        <p className="welcome-hint">
+          Jump anywhere from the title bar search, or press <kbd>Ctrl</kbd> <kbd>K</kbd>.
+        </p>
+      )}
+      {disabled ? null : (
+        <div className="suggestion-row">
+          {SUGGESTIONS.map(({ label, Icon }) => (
+            <Button
+              key={label}
+              type="button"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => onPick(label)}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {label}
+              <ArrowUpRight size={13} className="suggestion-arrow" aria-hidden="true" />
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

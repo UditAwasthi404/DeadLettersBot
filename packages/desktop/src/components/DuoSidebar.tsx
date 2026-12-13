@@ -9,7 +9,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import deadletterMark from "../assets/brand/deadletter-mark.png";
 import ultronMark from "../assets/brand/ultron-mark.png";
 import { type ConversationListItem, groupConversationsByBucket } from "../conversation-buckets.ts";
@@ -64,6 +64,8 @@ type DuoSidebarProps = {
   connectOpen: boolean;
   onConnectOpenChange: (open: boolean) => void;
   connectPanel: ReactNode;
+  /** First library filter. Later navigation to Chat still switches to chats. */
+  initialFilter?: LibraryFilter;
 };
 
 type LibraryFilter = "agents" | "chats" | "running";
@@ -124,8 +126,11 @@ export function DuoSidebar({
   connectOpen,
   onConnectOpenChange,
   connectPanel,
+  initialFilter,
 }: DuoSidebarProps) {
-  const [filter, setFilter] = useState<LibraryFilter>(activeNavId === "chat" ? "chats" : "agents");
+  const [filter, setFilter] = useState<LibraryFilter>(
+    initialFilter ?? (activeNavId === "chat" ? "chats" : "agents"),
+  );
   const [moreOpen, setMoreOpen] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const theme = useOptionalThemeMode();
@@ -142,7 +147,12 @@ export function DuoSidebar({
     if (moreActive) setMoreOpen(true);
   }, [moreActive]);
 
+  const skipNavSync = useRef(true);
   useEffect(() => {
+    if (skipNavSync.current) {
+      skipNavSync.current = false;
+      return;
+    }
     if (activeNavId === "chat") setFilter("chats");
   }, [activeNavId]);
 
@@ -168,6 +178,7 @@ export function DuoSidebar({
 
   const showChats = filter === "chats";
   const showAgents = filter === "agents" || filter === "running";
+  const runningCount = bots.filter((bot) => bot.running).length;
 
   return (
     <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Your Library">
@@ -223,6 +234,9 @@ export function DuoSidebar({
               onClick={() => setFilter(id)}
             >
               {label}
+              {id === "running" && runningCount > 0 ? (
+                <span className="sp-chip-count">{runningCount}</span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -403,10 +417,16 @@ export function DuoSidebar({
               </div>
             ))}
             {!conversations.length && !collapsed && (
-              <p className="duo-sb-empty">No chats yet. Start a new one.</p>
+              <div className="duo-sb-empty">
+                <strong>No chats yet</strong>
+                <span>Start one with the plus, or pick a suggestion in the main panel.</span>
+              </div>
             )}
             {!!conversations.length && !visibleConversations.length && !collapsed && (
-              <p className="duo-sb-empty">No chats match that search.</p>
+              <div className="duo-sb-empty">
+                <strong>No matches</strong>
+                <span>Try a shorter title, or clear the search.</span>
+              </div>
             )}
           </div>
         </div>
@@ -488,10 +508,24 @@ export function DuoSidebar({
               );
             })}
             {!bots.length && !collapsed && (
-              <p className="duo-sb-empty">Connect to load your workspace bots.</p>
+              <div className="duo-sb-empty">
+                <strong>{connected ? "No agents yet" : "Workspace offline"}</strong>
+                <span>
+                  {connected
+                    ? "Create one with the plus. It gets its own computer and chat."
+                    : "Connect from the account menu to load the agents in this workspace."}
+                </span>
+              </div>
             )}
             {!!bots.length && !visibleBots.length && !collapsed && (
-              <p className="duo-sb-empty">No bots match that filter.</p>
+              <div className="duo-sb-empty">
+                <strong>{filter === "running" ? "Nothing running" : "No matches"}</strong>
+                <span>
+                  {filter === "running"
+                    ? "Agents appear here while they are working on a turn."
+                    : "Try a different name, or clear the search."}
+                </span>
+              </div>
             )}
           </div>
         </div>

@@ -17,6 +17,7 @@ import { ChatMessage } from "./components/ChatMessage.tsx";
 import { DuoSidebar } from "./components/DuoSidebar.tsx";
 import { LiveActivity } from "./components/LiveActivity.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import { Skeleton } from "./components/Skeleton.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { agentDeskFor } from "./design/theme-rasters.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
@@ -42,7 +43,12 @@ type PreviewView =
   | "settings"
   | "approval"
   | "palette"
-  | "thread";
+  | "thread"
+  | "library"
+  | "agents"
+  | "offline"
+  | "loading"
+  | "stream";
 
 function viewFromHash(): PreviewView {
   const hash = window.location.hash.replace("#", "");
@@ -54,7 +60,12 @@ function viewFromHash(): PreviewView {
     hash === "settings" ||
     hash === "approval" ||
     hash === "palette" ||
-    hash === "thread"
+    hash === "thread" ||
+    hash === "library" ||
+    hash === "agents" ||
+    hash === "offline" ||
+    hash === "loading" ||
+    hash === "stream"
   ) {
     return hash;
   }
@@ -67,18 +78,26 @@ function Preview() {
   const [view, setView] = useState<PreviewView>(viewFromHash);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightOpen, setRightOpen] = useState(true);
-  const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
+  const [rightTab, setRightTab] = useState<"activity" | "library">(
+    viewFromHash() === "library" ? "library" : "activity",
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const sync = () => setView(viewFromHash());
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  const running = view === "running" || view === "takeover";
+  const running = view === "running" || view === "takeover" || view === "stream";
   const takeover = view === "takeover";
   const settings = view === "settings";
+  const offline = view === "offline";
+  const loading = view === "loading";
   const showThread =
-    view === "running" || view === "approval" || view === "palette" || view === "thread";
+    view === "running" ||
+    view === "approval" ||
+    view === "palette" ||
+    view === "thread" ||
+    view === "stream";
   const user = {
     id: "u1",
     role: "user" as const,
@@ -87,7 +106,30 @@ function Preview() {
   const assistant = {
     id: "a1",
     role: "assistant" as const,
-    content: "On it — opening Linear and gathering your assigned issues.",
+    runId: view === "stream" ? "run_1" : undefined,
+    endTurn: view !== "stream",
+    content:
+      view === "thread" || view === "stream"
+        ? [
+            "Two issues are assigned to you.",
+            "",
+            "**In progress**",
+            "",
+            "- API-12 — token contrast in light mode",
+            "- API-19 — command palette empty state",
+            "",
+            "```ts",
+            "const ready = issues.filter((issue) => issue.state === \"Ready\");",
+            "```",
+            "",
+            "| Issue | State |",
+            "| --- | --- |",
+            "| API-12 | In progress |",
+            "| API-19 | Ready |",
+            "",
+            "Still reading the rest of the board.",
+          ].join("\n")
+        : "On it — opening Linear and gathering your assigned issues.",
   };
   const approval = {
     id: "ap1",
@@ -96,25 +138,60 @@ function Preview() {
     content: "rm -rf ./build && npm run deploy --workspace production",
     approval: { actionId: "act_1", permissionLevel: 2 },
   };
-  const now = new Date().toISOString();
-  const conversations = [
-    {
-      id: "c1",
-      botId: "ada",
-      title: "Linear issue sweep",
-      preview: "Open Linear and summarize my assigned issues.",
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: "c2",
-      botId: "ada",
-      title: "Connector health",
-      preview: "Review my connected accounts",
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
+  const now = Date.now();
+  const at = (daysAgo: number) => new Date(now - daysAgo * 86_400_000).toISOString();
+  const conversations = offline
+    ? []
+    : [
+        {
+          id: "c1",
+          botId: "ada",
+          title: "Linear issue sweep",
+          preview: "Open Linear and summarize my assigned issues.",
+          createdAt: at(0),
+          updatedAt: at(0),
+        },
+        {
+          id: "c2",
+          botId: "ada",
+          title: "Connector health",
+          preview: "Review my connected accounts",
+          createdAt: at(0),
+          updatedAt: at(0),
+        },
+        {
+          id: "c3",
+          botId: "ada",
+          title: "Release notes for the desktop",
+          preview: "Draft the changelog from yesterday's commits",
+          createdAt: at(1),
+          updatedAt: at(1),
+        },
+        {
+          id: "c4",
+          botId: "research",
+          title: "Competitor onboarding notes",
+          preview: "How Linear, Raycast, and Arc open a first session",
+          createdAt: at(3),
+          updatedAt: at(3),
+        },
+        {
+          id: "c5",
+          botId: "ada",
+          title: "Browser VM disk usage",
+          preview: "Which agents still have a warm computer",
+          createdAt: at(20),
+          updatedAt: at(20),
+        },
+      ];
+  const bots = offline
+    ? []
+    : [
+        { id: "ada", name: "Main", role: "Assistant", running },
+        { id: "research", name: "Research", role: "Researcher", running: view === "agents" },
+        { id: "demo", name: "Demo Bot for Linear research", role: "Researcher" },
+        { id: "ops", name: "Ops", role: "Automation" },
+      ];
 
   return (
       <div
@@ -165,11 +242,9 @@ function Preview() {
               ]}
               activeNavId={settings ? "settings" : "chat"}
               shortcutMod="Ctrl+"
-              bots={[
-                { id: "ada", name: "Main", role: "Assistant", running },
-                { id: "demo", name: "Demo Bot for Linear research", role: "Researcher" },
-              ]}
-              selectedBotId="ada"
+              initialFilter={view === "agents" ? "agents" : view === "running" ? "running" : "chats"}
+              bots={bots}
+              selectedBotId={offline ? "" : "ada"}
               botQuery=""
               onBotQueryChange={() => {}}
               onSelectBot={() => setView("idle")}
@@ -180,8 +255,8 @@ function Preview() {
               onSelectConversation={() => setView("running")}
               onNewChat={() => setView("idle")}
               accountName="UA"
-              connected
-              gatewayLabel="127.0.0.1:8787"
+              connected={!offline}
+              gatewayLabel={offline ? "Not connected" : "127.0.0.1:8787"}
               connectOpen={false}
               onConnectOpenChange={() => {}}
               connectPanel={null}
@@ -257,8 +332,17 @@ function Preview() {
                   </div>
                 </header>
                 <div className="messages sp-scroll" ref={scrollRef}>
-                  {!showThread ? (
-                    <Welcome botName="Main" disabled={false} onPick={() => setView("running")} />
+                  {loading ? (
+                    <div className="chat-skeleton">
+                      <Skeleton lines={2} label="Loading conversation" />
+                      <Skeleton lines={4} label="Loading conversation" />
+                    </div>
+                  ) : !showThread ? (
+                    <Welcome
+                      botName={offline ? undefined : "Main"}
+                      disabled={offline}
+                      onPick={() => setView("running")}
+                    />
                   ) : (
                     <>
                       <ChatMessage
@@ -277,12 +361,13 @@ function Preview() {
                           onError={() => {}}
                         />
                       ) : null}
-                      {view === "approval" ? null : running ? (
+                      {view === "approval" ? null : view === "running" ? (
                         <LiveActivity label="Opening example.com…" stepCount={4} />
                       ) : (
                         <>
                           <ActivityGroup
-                            status="done"
+                            status={view === "stream" ? "live" : "done"}
+                            defaultOpen={view === "thread" || view === "stream"}
                             durationMs={42_000}
                             steps={[
                               {
@@ -295,12 +380,22 @@ function Preview() {
                                 }),
                                 modality: "text",
                               },
+                              {
+                                id: "t2",
+                                role: "assistant",
+                                content: "Linear is open. Reading the assigned list.",
+                                modality: "text",
+                              },
                             ]}
                           />
+                          {view === "stream" ? (
+                            <LiveActivity label="Writing the summary…" stepCount={2} />
+                          ) : null}
                           <ChatMessage
                             item={assistant}
                             index={1}
                             botName="Main"
+                            streaming={view === "stream"}
                             onDecide={() => {}}
                             onError={() => {}}
                           />
@@ -349,7 +444,19 @@ function Preview() {
                     <X size={18} aria-hidden="true" />
                   </button>
                 </div>
-                <h2 className="sp-agent-title">Main</h2>
+                <div className="sp-agent-identity">
+                  <AgentAvatar name="Main" size="md" />
+                  <div className="sp-agent-identity-copy">
+                    <h2 className="sp-agent-title">{offline ? "Choose an agent" : "Main"}</h2>
+                    <p className="sp-agent-kicker">
+                      <span
+                        className={`sp-agent-presence${running ? " is-live" : offline ? "" : " is-idle"}`}
+                        aria-hidden="true"
+                      />
+                      {offline ? "Pick an agent in the library" : running ? "Working" : "Assistant"}
+                    </p>
+                  </div>
+                </div>
                 <div className="sp-tabs" role="tablist">
                   <button
                     type="button"

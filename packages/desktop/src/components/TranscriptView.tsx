@@ -119,12 +119,18 @@ export function TranscriptView({
             />
           );
         }
+        const streaming =
+          Boolean(activeRunId) &&
+          row.item.role === "assistant" &&
+          row.item.runId === activeRunId &&
+          row.item.endTurn !== true;
         return (
           <ChatMessage
             key={row.item.id}
             item={row.item}
             index={start + index}
             botName={botName}
+            streaming={streaming}
             onDecide={onDecide}
             onError={onError}
           />
