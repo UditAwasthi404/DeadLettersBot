@@ -8,14 +8,16 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AgentAvatar } from "./components/AgentAvatar.tsx";
+import { CommandPalette } from "./command-palette.tsx";
 import { ActivityGroup } from "./components/ActivityGroup.tsx";
-import { LiveActivity } from "./components/LiveActivity.tsx";
+import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import { ChatMessage } from "./components/ChatMessage.tsx";
 import { DuoSidebar } from "./components/DuoSidebar.tsx";
+import { LiveActivity } from "./components/LiveActivity.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import { Welcome } from "./components/Welcome.tsx";
 import { agentDeskFor } from "./design/theme-rasters.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
@@ -31,20 +33,52 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
+import "./design/product.css";
 
-type PreviewView = "idle" | "running" | "takeover" | "settings";
+type PreviewView =
+  | "idle"
+  | "running"
+  | "takeover"
+  | "settings"
+  | "approval"
+  | "palette"
+  | "thread";
+
+function viewFromHash(): PreviewView {
+  const hash = window.location.hash.replace("#", "");
+  if (hash === "chat") return "thread";
+  if (
+    hash === "idle" ||
+    hash === "running" ||
+    hash === "takeover" ||
+    hash === "settings" ||
+    hash === "approval" ||
+    hash === "palette" ||
+    hash === "thread"
+  ) {
+    return hash;
+  }
+  return "idle";
+}
 
 function Preview() {
   const { brandTheme } = useThemeMode();
   const deskImage = agentDeskFor(brandTheme);
-  const [view, setView] = useState<PreviewView>("idle");
+  const [view, setView] = useState<PreviewView>(viewFromHash);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [rightOpen, setRightOpen] = useState(true);
   const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sync = () => setView(viewFromHash());
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   const running = view === "running" || view === "takeover";
   const takeover = view === "takeover";
   const settings = view === "settings";
+  const showThread =
+    view === "running" || view === "approval" || view === "palette" || view === "thread";
   const user = {
     id: "u1",
     role: "user" as const,
@@ -55,6 +89,32 @@ function Preview() {
     role: "assistant" as const,
     content: "On it — opening Linear and gathering your assigned issues.",
   };
+  const approval = {
+    id: "ap1",
+    role: "tool" as const,
+    toolName: "RunShell",
+    content: "rm -rf ./build && npm run deploy --workspace production",
+    approval: { actionId: "act_1", permissionLevel: 2 },
+  };
+  const now = new Date().toISOString();
+  const conversations = [
+    {
+      id: "c1",
+      botId: "ada",
+      title: "Linear issue sweep",
+      preview: "Open Linear and summarize my assigned issues.",
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "c2",
+      botId: "ada",
+      title: "Connector health",
+      preview: "Review my connected accounts",
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
 
   return (
       <div
@@ -115,6 +175,10 @@ function Preview() {
               onSelectBot={() => setView("idle")}
               onNewBot={() => {}}
               canCreateBot
+              conversations={conversations}
+              selectedConversationId="c1"
+              onSelectConversation={() => setView("running")}
+              onNewChat={() => setView("idle")}
               accountName="UA"
               connected
               gatewayLabel="127.0.0.1:8787"
@@ -137,12 +201,41 @@ function Preview() {
                 </div>
               </section>
             ) : settings ? (
-              <section className="messages memory-view">
+              <section className="messages memory-view settings-view">
                 <PanelHeader
-                  title="Security & approvals"
-                  subtitle="Choose how this bot handles tool permissions."
+                  title="Settings"
+                  subtitle="Everyday preferences. Deeper tools live under More in the library."
                 />
-                <p className="sp-player-sub">No exceptions yet. New tools ask the first time.</p>
+                <nav className="settings-jump" aria-label="Settings sections">
+                  <button type="button">Appearance</button>
+                  <button type="button">Workspace</button>
+                  <button type="button">Companion</button>
+                </nav>
+                <article className="memory-entry settings-card">
+                  <h3>Appearance</h3>
+                  <p className="settings-copy">
+                    Light or dark, plus color themes and companion icons — stored on this device.
+                  </p>
+                </article>
+                <article className="memory-entry settings-card">
+                  <h3>Workspace</h3>
+                  <p className="settings-copy">Connected to 127.0.0.1:8787</p>
+                </article>
+                <article className="memory-entry settings-card">
+                  <h3>Companion</h3>
+                  <label className="skill-approval-toggle">
+                    <input type="checkbox" defaultChecked readOnly />
+                    Show the companion on the desktop
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input type="checkbox" defaultChecked readOnly />
+                    Soft mew sounds
+                  </label>
+                </article>
+                <article className="memory-entry security-policy-card">
+                  <h3>Approvals</h3>
+                  <p className="empty-note">No custom rules. New tools ask the first time.</p>
+                </article>
               </section>
             ) : (
               <>
@@ -164,15 +257,8 @@ function Preview() {
                   </div>
                 </header>
                 <div className="messages sp-scroll" ref={scrollRef}>
-                  {view === "idle" ? (
-                    <div className="welcome">
-                      <h1>Hey! Message Main</h1>
-                      <p>Pick a prompt or type your own.</p>
-                      <div className="suggestion-row">
-                        <button type="button">What can you help me with?</button>
-                        <button type="button">Review my connected accounts</button>
-                      </div>
-                    </div>
+                  {!showThread ? (
+                    <Welcome botName="Main" disabled={false} onPick={() => setView("running")} />
                   ) : (
                     <>
                       <ChatMessage
@@ -182,7 +268,16 @@ function Preview() {
                         onDecide={() => {}}
                         onError={() => {}}
                       />
-                      {running ? (
+                      {view === "approval" ? (
+                        <ChatMessage
+                          item={approval}
+                          index={1}
+                          botName="Main"
+                          onDecide={() => {}}
+                          onError={() => {}}
+                        />
+                      ) : null}
+                      {view === "approval" ? null : running ? (
                         <LiveActivity label="Opening example.com…" stepCount={4} />
                       ) : (
                         <>
@@ -379,6 +474,42 @@ function Preview() {
             </aside>
           )}
         </div>
+        <CommandPalette
+          open={view === "palette"}
+          onOpenChange={(open) => {
+            if (!open) setView("idle");
+          }}
+          commands={[
+            {
+              id: "chat",
+              label: "Chat",
+              group: "Pages",
+              shortcut: "Ctrl+1",
+              run: () => setView("idle"),
+            },
+            {
+              id: "settings",
+              label: "Settings",
+              group: "Pages",
+              shortcut: "Ctrl+3",
+              run: () => setView("settings"),
+            },
+            {
+              id: "security",
+              label: "Security",
+              group: "Pages",
+              shortcut: "Ctrl+4",
+              run: () => setView("settings"),
+            },
+            { id: "ada", label: "Main", group: "Bots", run: () => setView("running") },
+            {
+              id: "demo",
+              label: "Demo Bot for Linear research",
+              group: "Bots",
+              run: () => setView("running"),
+            },
+          ]}
+        />
       </div>
   );
 }

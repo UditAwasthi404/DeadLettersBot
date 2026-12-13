@@ -40,6 +40,7 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
+import "./design/product.css";
 import "./pet/pet.css";
 import "./pet/pet-skins.css";
 import "./pet/pet-settings.css";

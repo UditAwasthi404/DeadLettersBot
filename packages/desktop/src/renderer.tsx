@@ -92,6 +92,7 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
+import "./design/product.css";
 import "./pet/pet-settings.css";
 
 function agentAccent(name: string): string {
@@ -3791,7 +3792,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
                   <strong>{headerTitle}</strong>
                 </div>
-              ) : null}
+              ) : (
+                <div className="workspace-crumb">
+                  <span>Library</span>
+                  <span className="workspace-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <strong>{headerTitle}</strong>
+                </div>
+              )}
             </div>
             <div className="header-actions">
               {workspace === "chat" && (
@@ -3889,7 +3898,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 title="Settings"
                 subtitle="Everyday preferences. Deeper tools live under More in the library."
               />
-              <article className="memory-entry settings-card">
+              <nav className="settings-jump" aria-label="Settings sections">
+                {(
+                  [
+                    ["settings-appearance", "Appearance"],
+                    ["settings-workspace", "Workspace"],
+                    ["settings-companion", "Companion"],
+                    ["settings-quiet", "Quiet hours"],
+                    ["settings-more", "More"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                      document.getElementById(id)?.scrollIntoView({
+                        block: "start",
+                        behavior: reduce ? "auto" : "smooth",
+                      });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              <article id="settings-appearance" className="memory-entry settings-card">
                 <h3>Appearance</h3>
                 <p className="settings-copy">
                   Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
@@ -3897,7 +3931,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <ThemeToggle withLabel />
                 <PersonalizationPickers />
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-workspace" className="memory-entry settings-card">
                 <h3>Workspace</h3>
                 <p className="settings-copy">
                   {status === "connected"
@@ -3917,7 +3951,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-companion" className="memory-entry settings-card">
                 <h3>Companion</h3>
                 <label className="skill-approval-toggle">
                   <input
@@ -3949,7 +3983,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-quiet" className="memory-entry settings-card">
                 <h3>Quiet hours</h3>
                 <label className="skill-approval-toggle">
                   <input
@@ -3990,7 +4024,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </div>
                 )}
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-more" className="memory-entry settings-card">
                 <h3>More controls</h3>
                 <p className="settings-copy">
                   Security, connectors, webhooks, and local computer access stay under More so the

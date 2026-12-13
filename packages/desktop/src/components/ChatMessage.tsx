@@ -96,7 +96,9 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
             {item.toolName}
           </summary>
           {awaitingApproval && (
-            <p className="tool-approval-note">Review this request before the agent continues.</p>
+            <p className="tool-approval-note">
+              This agent is paused until you allow or deny the action.
+            </p>
           )}
           <pre>{item.content}</pre>
           {item.approval && (
