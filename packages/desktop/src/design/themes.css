@@ -1,24 +1,5 @@
-:root[data-brand-theme="deadletter"]:not([data-palette]),
-:root[data-brand-theme="deadletter"][data-palette="ink-blue"] {
-  --bg-base: #0b0d12;
-  --bg-panel: #12151c;
-  --bg-elevated: #191d26;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --text-base: #e8eaf0;
-  --text-muted: #8b93a1;
-  --accent: #7c9cff;
-  --accent-hover: #9db5ff;
-  --success: #3dd68c;
-}
-
-:root[data-theme="light"][data-brand-theme="deadletter"]:not([data-palette]),
-:root[data-theme="light"][data-brand-theme="deadletter"][data-palette="ink-blue"] {
-  --bg-base: #f7f8fa;
-  --bg-panel: #ffffff;
-  --bg-elevated: #ffffff;
-  --text-base: #0f1219;
-  --accent: #3b5bdb;
-}
+/* DeadLetter and Kitty read surfaces, type, and accent from tokens.css.
+   Ultron keeps its own dark palette below. */
 
 :root[data-brand-theme="ultron"]:not([data-palette]),
 :root[data-brand-theme="ultron"][data-palette="ultron"] {

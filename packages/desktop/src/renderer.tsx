@@ -66,6 +66,7 @@ import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar
 import type { ConversationListItem } from "./conversation-buckets.ts";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import { Skeleton } from "./components/Skeleton.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
@@ -92,6 +93,7 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
+import "./design/product.css";
 import "./pet/pet-settings.css";
 
 function agentAccent(name: string): string {
@@ -807,6 +809,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [botDraftName, setBotDraftName] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
+  const [historyPending, setHistoryPending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerDockRef = useRef<HTMLDivElement>(null);
@@ -1181,7 +1184,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [baseUrl, botId, signedIn, token]);
 
   useEffect(() => {
-    if (!signedIn || !botId || !baseUrl || !token) return;
+    if (!signedIn || !botId || !baseUrl || !token) {
+      setHistoryPending(false);
+      return;
+    }
     let active = true;
     const targetId = conversationId;
     const cached = targetId ? conversationCacheRef.current.get(targetId) : undefined;
@@ -1191,6 +1197,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         const node = scrollRef.current;
         if (node && typeof cached.scrollTop === "number") node.scrollTop = cached.scrollTop;
       });
+    } else {
+      setHistoryPending(true);
     }
     void (async () => {
       try {
@@ -1241,6 +1249,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           setError(
             `Could not restore chat history: ${err instanceof Error ? err.message : String(err)}`,
           );
+      } finally {
+        if (active) setHistoryPending(false);
       }
     })();
     return () => {
@@ -3791,7 +3801,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
                   <strong>{headerTitle}</strong>
                 </div>
-              ) : null}
+              ) : (
+                <div className="workspace-crumb">
+                  <span>Library</span>
+                  <span className="workspace-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <strong>{headerTitle}</strong>
+                </div>
+              )}
             </div>
             <div className="header-actions">
               {workspace === "chat" && (
@@ -3889,15 +3907,68 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 title="Settings"
                 subtitle="Everyday preferences. Deeper tools live under More in the library."
               />
-              <article className="memory-entry settings-card">
+              <nav className="settings-jump" aria-label="Settings sections">
+                {(
+                  [
+                    ["settings-appearance", "Appearance"],
+                    ["settings-workspace", "Workspace"],
+                    ["settings-companion", "Companion"],
+                    ["settings-quiet", "Quiet hours"],
+                    ["settings-more", "More"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-controls={id}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowRight" &&
+                        event.key !== "ArrowLeft" &&
+                        event.key !== "Home" &&
+                        event.key !== "End"
+                      ) {
+                        return;
+                      }
+                      const buttons = Array.from(
+                        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                          "button",
+                        ) ?? [],
+                      );
+                      const index = buttons.indexOf(event.currentTarget);
+                      if (index < 0) return;
+                      const nextIndex =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? buttons.length - 1
+                            : event.key === "ArrowRight"
+                              ? (index + 1) % buttons.length
+                              : (index - 1 + buttons.length) % buttons.length;
+                      event.preventDefault();
+                      buttons[nextIndex]?.focus();
+                    }}
+                    onClick={() => {
+                      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                      document.getElementById(id)?.scrollIntoView({
+                        block: "start",
+                        behavior: reduce ? "auto" : "smooth",
+                      });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              <article id="settings-appearance" className="memory-entry settings-card">
                 <h3>Appearance</h3>
                 <p className="settings-copy">
                   Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
                 </p>
-                <ThemeToggle withLabel />
+                <ThemeToggle />
                 <PersonalizationPickers />
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-workspace" className="memory-entry settings-card">
                 <h3>Workspace</h3>
                 <p className="settings-copy">
                   {status === "connected"
@@ -3917,7 +3988,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-companion" className="memory-entry settings-card">
                 <h3>Companion</h3>
                 <label className="skill-approval-toggle">
                   <input
@@ -3949,7 +4020,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-quiet" className="memory-entry settings-card">
                 <h3>Quiet hours</h3>
                 <label className="skill-approval-toggle">
                   <input
@@ -3990,7 +4061,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </div>
                 )}
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-more" className="memory-entry settings-card">
                 <h3>More controls</h3>
                 <p className="settings-copy">
                   Security, connectors, webhooks, and local computer access stay under More so the
@@ -4084,7 +4155,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             </section>
           )}
           {workspace === "security" && (
-            <section className="messages memory-view security-view">
+            <section className="messages memory-view security-view kitty-panel-enter">
               <PanelHeader
                 title="Security & approvals"
                 subtitle="Choose how this bot handles tool permissions and exceptions."
@@ -5708,7 +5779,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ))}
             </section>
           ) : workspace === "memory" ? (
-            <section className="messages memory-view">
+            <section className="messages memory-view kitty-panel-enter">
               <PanelHeader title="Memory">
                 <AppButton type="button" onClick={() => void loadMemories()}>
                   Refresh
@@ -5834,7 +5905,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 setMainScrolled(event.currentTarget.scrollTop > 64);
               }}
             >
-              {!items.length && (
+              {historyPending && !items.length ? (
+                <div className="chat-skeleton">
+                  <Skeleton lines={2} label="Loading conversation" />
+                  <Skeleton lines={4} label="Loading conversation" />
+                </div>
+              ) : !items.length ? (
                 <Welcome
                   botName={selectedBot?.name}
                   disabled={!botId}
@@ -5843,7 +5919,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     composerRef.current?.focus();
                   }}
                 />
-              )}
+              ) : null}
               <TranscriptView
                 items={items}
                 scrollRef={scrollRef}
@@ -6288,7 +6364,27 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               <X size={18} aria-hidden="true" />
             </button>
           </div>
-          <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+          <div className="sp-agent-identity">
+            <AgentAvatar name={selectedBot?.name ?? "Agent"} size="md" />
+            <div className="sp-agent-identity-copy">
+              <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+              <p className="sp-agent-kicker">
+                <span
+                  className={`sp-agent-presence${
+                    activeRun ? " is-live" : pausedRun ? " is-paused" : selectedBot ? " is-idle" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                {activeRun
+                  ? "Working"
+                  : pausedRun
+                    ? "Paused"
+                    : selectedBot
+                      ? selectedBot.role || "Ready"
+                      : "Pick an agent in the library"}
+              </p>
+            </div>
+          </div>
           <div className="sp-tabs" role="tablist" aria-label="Agent panel">
             <button
               type="button"
@@ -6613,7 +6709,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                             </button>
                           ))
                         ) : (
-                          <div className="sp-agent-row" style={{ cursor: "default" }}>
+                          <div className="sp-agent-row sp-agent-row--empty">
                             <span className="sp-agent-row-copy">
                               <span className="sp-agent-row-title">
                                 {groupIndex === 0

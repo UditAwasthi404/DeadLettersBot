@@ -33,7 +33,7 @@ export function ActivityGroup({
 
   return (
     <article
-      className={`message activity-row activity-summary-row${exiting ? " is-exiting" : ""}${open ? " is-open" : ""}`}
+      className={`message activity-row activity-summary-row is-${status}${exiting ? " is-exiting" : ""}${open ? " is-open" : ""}`}
     >
       <button
         type="button"
@@ -48,7 +48,7 @@ export function ActivityGroup({
         <div className="activity-body">
           <ol>
             {steps.map((step) => (
-              <li key={step.id}>
+              <li key={step.id} className={step.role === "tool" ? "is-tool" : "is-note"}>
                 <span>
                   {step.role === "assistant"
                     ? step.content.trim().slice(0, 120)

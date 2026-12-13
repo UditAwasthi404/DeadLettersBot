@@ -70,8 +70,8 @@ export type DesignTokens = typeof tokens;
 
 export const nativeWindowTokens = {
   color: {
-    dark: { app: "#0e1015", sidebar: "#181c24", text: "#bdc1c6" },
-    light: { app: "#f0f2f7", sidebar: "#ffffff", text: "#5f6368" },
+    dark: { app: "#101114", sidebar: "#16181e", text: "#c6c8d0" },
+    light: { app: "#f6f6f7", sidebar: "#ffffff", text: "#3f3f46" },
   },
   size: { width: 1280, height: 800, minWidth: 1024, minHeight: 640, titlebar: 40 },
 } as const;

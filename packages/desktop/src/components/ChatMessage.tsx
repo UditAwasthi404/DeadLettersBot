@@ -24,6 +24,8 @@ type ChatMessageProps = {
   item: ChatMessageData;
   index: number;
   botName: string;
+  /** True while this reply is still being written for the active run. */
+  streaming?: boolean;
   onDecide: (item: ChatMessageData, decision: "allow_once" | "always_allow" | "deny") => void;
   onError: (error: unknown) => void;
 };
@@ -63,7 +65,14 @@ function formatMessageTime(iso?: string): string | null {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessageProps) {
+function ChatMessageView({
+  item,
+  index,
+  botName,
+  streaming = false,
+  onDecide,
+  onError,
+}: ChatMessageProps) {
   const [expanded, setExpanded] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement | null>(null);
   const [clamped, setClamped] = React.useState(false);
@@ -94,11 +103,14 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
               <Wrench size={13} aria-hidden="true" />
             )}
             {item.toolName}
+            {awaitingApproval ? <span className="tool-approval-badge">Needs you</span> : null}
           </summary>
           {awaitingApproval && (
-            <p className="tool-approval-note">Review this request before the agent continues.</p>
+            <p className="tool-approval-note">
+              This agent is paused until you allow or deny the action.
+            </p>
           )}
-          <pre>{item.content}</pre>
+          <pre className="tool-payload">{item.content}</pre>
           {item.approval && (
             <div className="approval-actions">
               <Button
@@ -125,7 +137,7 @@ function ChatMessageView({ item, index, botName, onDecide, onError }: ChatMessag
   const timeLabel = formatMessageTime(item.createdAt);
   return (
     <article
-      className={`message ${item.role}`}
+      className={`message ${item.role}${streaming ? " is-streaming" : ""}`}
       style={{ "--stagger": index } as React.CSSProperties}
     >
       <div className="message-bubble">
