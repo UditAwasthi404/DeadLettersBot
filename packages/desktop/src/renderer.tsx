@@ -83,6 +83,7 @@ import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
+import "./design/glass.css";
 import "./design/personalization.css";
 import "./design/themes.css";
 import "./design/liquid-glass.css";

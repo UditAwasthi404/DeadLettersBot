@@ -266,6 +266,29 @@
 
   --left-w: 280px;
   --right-w: 360px;
+
+  /* Liquid glass. Inner radius = outer radius − padding. Alphas stay high enough for AA text on white or black wallpaper. */
+  --glass-ultrathin: rgba(22, 22, 26, 0.72);
+  --glass-thin: rgba(22, 22, 26, 0.78);
+  --glass-regular: rgba(22, 22, 26, 0.84);
+  --glass-thick: rgba(22, 22, 26, 0.9);
+  --glass-ultrathin-blur: 8px;
+  --glass-thin-blur: 16px;
+  --glass-regular-blur: 24px;
+  --glass-thick-blur: 40px;
+  --glass-saturate: 170%;
+  --glass-stroke: rgba(255, 255, 255, 0.22);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  --glass-shadow-float: 0 8px 32px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.18);
+  --glass-tint: color-mix(in srgb, var(--accent) 6%, rgba(0, 0, 0, 0));
+  --r-window: 12px;
+  --r-panel: 20px;
+  --r-card: 16px;
+  --r-control: 10px;
+  --spring-snappy: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-glass: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --d-spring: 280ms;
+  --d-glass: 200ms;
 }
 
 :root,
@@ -371,4 +394,68 @@
   --shadow-soft: var(--shadow-1);
   --shadow-composer: var(--shadow-2);
   --focus-ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--focus-ring-color);
+
+  --glass-ultrathin: rgba(255, 255, 255, 0.78);
+  --glass-thin: rgba(255, 255, 255, 0.84);
+  --glass-regular: rgba(255, 255, 255, 0.9);
+  --glass-thick: rgba(255, 255, 255, 0.94);
+  --glass-stroke: rgba(255, 255, 255, 0.66);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.06);
+  --glass-shadow-float: 0 8px 32px rgba(32, 33, 36, 0.12), 0 1px 2px rgba(32, 33, 36, 0.08);
+  --glass-tint: color-mix(in srgb, var(--accent) 8%, rgba(0, 0, 0, 0));
+}
+
+html[data-glass="off"],
+html[data-glass-intensity="opaque"] {
+  --glass-ultrathin: var(--bg-panel);
+  --glass-thin: var(--bg-panel);
+  --glass-regular: var(--bg-card);
+  --glass-thick: var(--bg-elevated);
+  --glass-ultrathin-blur: 0px;
+  --glass-thin-blur: 0px;
+  --glass-regular-blur: 0px;
+  --glass-thick-blur: 0px;
+  --glass-saturate: 100%;
+  --glass-shadow-float: var(--shadow-2);
+  --glass-tint: rgba(0, 0, 0, 0);
+}
+
+html[data-glass-intensity="subtle"] {
+  --glass-ultrathin-blur: 6px;
+  --glass-thin-blur: 10px;
+  --glass-regular-blur: 16px;
+  --glass-thick-blur: 24px;
+}
+
+html[data-glass-intensity="strong"] {
+  --glass-ultrathin-blur: 12px;
+  --glass-thin-blur: 22px;
+  --glass-regular-blur: 32px;
+  --glass-thick-blur: 48px;
+  --glass-saturate: 190%;
+}
+
+html[data-glass-tint="off"] {
+  --glass-tint: rgba(0, 0, 0, 0);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-ultrathin: var(--bg-panel);
+    --glass-thin: var(--bg-panel);
+    --glass-regular: var(--bg-card);
+    --glass-thick: var(--bg-elevated);
+    --glass-ultrathin-blur: 0px;
+    --glass-thin-blur: 0px;
+    --glass-regular-blur: 0px;
+    --glass-thick-blur: 0px;
+    --glass-saturate: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --d-spring: 0ms;
+    --d-glass: 0ms;
+  }
 }
