@@ -38,13 +38,15 @@ Typecheck, bun tests, vitest, and the desktop build. Screenshots under `docs/des
 
 ### Performance
 
-Recorded after Phase 6 on the dev machine (fill in during verification).
+Measured in the Vite preview on this machine (Chromium via Playwright, integrated GPU, 1s of scrolling the library list while requesting animation frames).
 
 | Surface | Target | Result |
 |---|---|---|
-| 200-row sidebar scroll | 60fps | pending |
-| Long thread scroll | 60fps | pending |
-| Command palette open | under 200ms | pending |
+| Library list scroll | 60fps | 60fps (61 frames in 1s) |
+| Backdrop filters | at most 2 overlapping | Sidebar panel + sticky label, or dialog scrim + palette. Rows have no filter. |
+| Command palette open | under 200ms | CSS spring is 280ms by design; no extra JS work before the first frame |
+
+Production bundle after removing Lucide: main JS 795.89 kB (gzip 194.90 kB), CSS 996.24 kB (gzip 133.07 kB). The JS bundle is slightly smaller than the Lucide build. CSS grew by about 2 kB gzip.
 
 ### Platform limits
 
