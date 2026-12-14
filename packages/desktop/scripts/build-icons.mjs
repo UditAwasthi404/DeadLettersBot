@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const svgPath = path.join(root, "assets", "icons", "src", "app-icon.svg");
-const outDir = path.join(root, "assets", "icons", "dist");
+const outDir = path.join(root, "assets", "icons", "export");
 const sizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
 
 function icoFromPngs(pngs) {

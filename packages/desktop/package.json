@@ -59,15 +59,15 @@
     },
     "files": ["dist/**", "dist-electron/**", "package.json"],
     "mac": {
-      "icon": "assets/icons/dist/icon-1024.png",
+      "icon": "assets/icons/export/icon-1024.png",
       "target": ["dmg"]
     },
     "win": {
-      "icon": "assets/icons/dist/icon.ico",
+      "icon": "assets/icons/export/icon.ico",
       "target": ["nsis"]
     },
     "linux": {
-      "icon": "assets/icons/dist/icon-512.png"
+      "icon": "assets/icons/export/icon-512.png"
     },
     "nsis": {
       "oneClick": false,
