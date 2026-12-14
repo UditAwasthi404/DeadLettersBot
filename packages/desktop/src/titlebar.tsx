@@ -1,4 +1,4 @@
-import { Minus, PanelLeft, Search, Square, X } from "lucide-react";
+import { Minus, PanelLeft, Search, Square, X } from "./design/icons/index.ts";
 import { t } from "./i18n/index.ts";
 
 export function WindowTitlebar({

@@ -13,7 +13,7 @@ import {
   Square,
   SquareTerminal,
   X,
-} from "lucide-react";
+} from "../design/icons/index.ts";
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,

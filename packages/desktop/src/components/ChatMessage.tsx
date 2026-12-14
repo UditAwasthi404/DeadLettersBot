@@ -1,5 +1,5 @@
 import { Button } from "@radix-ui/themes";
-import { Check, Copy, CornerUpLeft, ShieldAlert, Wrench } from "lucide-react";
+import { Check, Copy, CornerUpLeft, ShieldAlert, Wrench } from "../design/icons/index.ts";
 import * as React from "react";
 import AssistantMarkdown from "../AssistantMarkdown.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";

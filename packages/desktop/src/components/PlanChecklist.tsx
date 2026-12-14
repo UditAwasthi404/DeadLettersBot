@@ -1,4 +1,4 @@
-import { Check, Circle, Minus, X } from "lucide-react";
+import { Check, Circle, Minus, X } from "../design/icons/index.ts";
 import { useId } from "react";
 import { Spinner } from "./Spinner.tsx";
 

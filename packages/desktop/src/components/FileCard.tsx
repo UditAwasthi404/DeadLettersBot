@@ -1,5 +1,5 @@
 import { Button } from "@radix-ui/themes";
-import { Download, FileText } from "lucide-react";
+import { Download, FileText } from "../design/icons/index.ts";
 import * as React from "react";
 import { type ChatFileArtifact, formatFileSize } from "../file-artifact.ts";
 

@@ -1,5 +1,5 @@
 import { Popover as RadixPopover } from "@radix-ui/themes";
-import { X } from "lucide-react";
+import { X } from "../design/icons/index.ts";
 import { useId, type ReactElement, type ReactNode } from "react";
 import { IconButton } from "./IconButton.tsx";
 

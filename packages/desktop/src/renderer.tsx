@@ -41,7 +41,7 @@ import {
   Trash2,
   Webhook,
   X,
-} from "lucide-react";
+} from "./design/icons/index.ts";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";

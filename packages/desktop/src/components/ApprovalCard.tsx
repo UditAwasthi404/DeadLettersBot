@@ -1,4 +1,4 @@
-import { ShieldAlert } from "lucide-react";
+import { ShieldAlert } from "../design/icons/index.ts";
 import { useId } from "react";
 import { Button } from "./Button.tsx";
 import { Kbd } from "./Kbd.tsx";

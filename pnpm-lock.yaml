@@ -142,9 +142,6 @@ importers:
       electron-updater:
         specifier: 6.8.11
         version: 6.8.11
-      lucide-react:
-        specifier: 1.79.0
-        version: 1.79.0(@types/react@19.0.3)(react@19.0.3)
       react:
         specifier: 19.0.3
         version: 19.0.3
@@ -3813,15 +3810,6 @@ packages:
   lru-cache@6.0.0:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
-
-  lucide-react@1.79.0:
-    resolution: {integrity: sha512-MDHKxzUobPRyQgt4hHO1z+pUQJKYMvenh8qw+ndWQE0Wg+Hbjli/ZrkZXBGmRBrMvvqDRjkmQj0Z5RbeL/ogNw==}
-    peerDependencies:
-      '@types/react': '*'
-      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -8696,12 +8684,6 @@ snapshots:
   lru-cache@6.0.0:
     dependencies:
       yallist: 4.0.0
-
-  lucide-react@1.79.0(@types/react@19.0.3)(react@19.0.3):
-    dependencies:
-      react: 19.0.3
-    optionalDependencies:
-      '@types/react': 19.0.3
 
   lz-string@1.5.0: {}
 

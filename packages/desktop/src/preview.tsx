@@ -7,7 +7,7 @@ import {
   Search,
   ShieldCheck,
   X,
-} from "lucide-react";
+} from "./design/icons/index.ts";
 import { type CSSProperties, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import deskImage from "./assets/agent-desk.jpg";

@@ -1,4 +1,4 @@
-import { Check, Copy, WrapText } from "lucide-react";
+import { Check, Copy, WrapText } from "../design/icons/index.ts";
 import { useState } from "react";
 import { IconButton } from "./IconButton.tsx";
 

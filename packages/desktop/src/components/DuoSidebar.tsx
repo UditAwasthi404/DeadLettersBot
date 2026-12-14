@@ -8,8 +8,8 @@ import {
   Plus,
   Search,
   Trash2,
-} from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+} from "../design/icons/index.ts";
+import { cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   type ConversationListItem,
   formatChatTimestamp,
@@ -91,7 +91,9 @@ function NavButton({
       onClick={item.onClick}
     >
       <span className="duo-sb-nav-icon" aria-hidden="true">
-        {item.icon}
+        {active && isValidElement(item.icon)
+          ? cloneElement(item.icon as ReactElement<{ weight?: "regular" | "fill" }>, { weight: "fill" })
+          : item.icon}
       </span>
       {!collapsed && <span className="duo-sb-nav-label">{item.label}</span>}
     </button>

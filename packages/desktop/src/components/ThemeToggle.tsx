@@ -1,4 +1,4 @@
-import { Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "../design/icons/index.ts";
 import { useThemeMode, type ThemeMode } from "../theme.tsx";
 
 export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {

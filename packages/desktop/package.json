@@ -22,7 +22,6 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@radix-ui/themes": "3.3.0",
     "electron-updater": "6.8.11",
-    "lucide-react": "1.79.0",
     "react": "19.0.3",
     "react-dom": "19.0.3",
     "react-markdown": "^10.1.0",
@@ -60,11 +59,15 @@
     },
     "files": ["dist/**", "dist-electron/**", "package.json"],
     "mac": {
+      "icon": "assets/icons/dist/icon-1024.png",
       "target": ["dmg"]
     },
     "win": {
-      "icon": "build/icon.ico",
+      "icon": "assets/icons/dist/icon.ico",
       "target": ["nsis"]
+    },
+    "linux": {
+      "icon": "assets/icons/dist/icon-512.png"
     },
     "nsis": {
       "oneClick": false,

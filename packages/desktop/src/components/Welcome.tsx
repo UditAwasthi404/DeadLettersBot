@@ -1,5 +1,5 @@
 import { Button } from "@radix-ui/themes";
-import { ArrowUpRight, Link2, ListChecks, Sparkles } from "lucide-react";
+import { ArrowUpRight, Link2, ListChecks, Sparkles } from "../design/icons/index.ts";
 import heroImage from "../assets/agent-desk.jpg";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 

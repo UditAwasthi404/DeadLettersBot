@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../design/icons/index.ts";
 import { useEffect, useState } from "react";
 import {
   type ActivityStatus,
