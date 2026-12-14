@@ -1,10 +1,16 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { PetBridgeEvent, PetSettings } from "./pet/types";
+import type { GlassChrome, WindowMaterial } from "./window-material";
 
 contextBridge.exposeInMainWorld("agentOS", {
   platform: process.platform,
   windowControl: (action: "minimize" | "maximize" | "close") => ipcRenderer.invoke("app:window-control", action),
   setNativeTheme: (theme: "light" | "dark") => ipcRenderer.invoke("app:set-theme", theme),
+  window: {
+    getChrome: () => ipcRenderer.invoke("window:get-chrome") as Promise<GlassChrome>,
+    setMaterial: (material: WindowMaterial) =>
+      ipcRenderer.invoke("window:set-material", material) as Promise<GlassChrome>,
+  },
   apiRequest: (request: {
     baseUrl: string;
     token: string;

@@ -21,11 +21,13 @@ body { font-size: var(--type-body); line-height: var(--line-body); }
 .titlebar-button:hover, .titlebar-search:hover { background: var(--bg-hover); color: var(--text-primary); }
 .titlebar-button.is-close:hover { background: var(--danger); color: var(--accent-contrast); }
 .titlebar-search kbd { font-size: var(--type-caption); color: var(--text-tertiary); }
-html[data-platform="darwin"] .titlebar-leading { padding-left: calc(var(--space-10) + var(--space-4)); }
+html[data-platform="darwin"] .titlebar-leading,
+html[data-platform="mac"] .titlebar-leading { padding-left: calc(var(--space-10) + var(--space-4)); }
 .sidebar { width: var(--size-sidebar); padding: var(--space-3); background: var(--bg-sidebar); backdrop-filter: none; transition: width var(--d-base) var(--ease-out); }
 .brand { min-height: var(--size-header); padding: var(--space-2); gap: var(--space-3); font-size: var(--type-callout); }
 .brand-mark { width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--r-md); background: var(--accent); box-shadow: none; }
-html[data-platform="darwin"] .brand { padding-left: var(--space-2); }
+html[data-platform="darwin"] .brand,
+html[data-platform="mac"] .brand { padding-left: var(--space-2); }
 .brand-sub { font-size: var(--type-footnote); color: var(--text-secondary); }
 .sidebar-label, .roster-head { font-size: var(--type-caption); letter-spacing: var(--tracking-label); }
 .nav-item { height: var(--space-7); padding-inline: var(--space-2); border-radius: var(--r-md); gap: var(--space-3); font-size: var(--type-body); font-weight: var(--weight-normal); }
@@ -54,7 +56,8 @@ html[data-platform="darwin"] .brand { padding-left: var(--space-2); }
 .app-shell.is-sidebar-collapsed .sidebar-footer { padding-inline: 0; }
 .chat-panel { background: var(--bg-app); }
 .chat-header { height: var(--size-header); padding: 0 var(--space-6); background: var(--bg-app); backdrop-filter: none; -webkit-app-region: no-drag; }
-html[data-platform="win32"] .chat-header { padding-right: var(--space-6); }
+html[data-platform="win32"] .chat-header,
+html[data-platform="win"] .chat-header { padding-right: var(--space-6); }
 .chat-header strong { font-size: var(--type-body); font-weight: var(--weight-strong); }
 .chat-status { display: inline-flex; align-items: center; font-size: var(--type-footnote); padding: var(--space-1) var(--space-2); color: var(--text-secondary); background: var(--bg-selected); border-radius: var(--r-pill); }
 .messages { padding: var(--space-6) max(var(--space-6), calc((100% - var(--size-chat-max)) / 2)); }

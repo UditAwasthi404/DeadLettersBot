@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { release } from "node:os";
 import { BrowserWindow, app, ipcMain, nativeTheme, screen, session, shell } from "electron";
 import WebSocket from "ws";
 import { nativeWindowTokens } from "./design/tokens";
@@ -8,6 +9,12 @@ import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
 import { createNimbusKittyIcon } from "./pet/icon";
 import { PetWindow } from "./pet/PetWindow";
 import { parseWindowState, type WindowState } from "./window-state";
+import {
+  parseWindowMaterial,
+  resolveWindowChrome,
+  type GlassChrome,
+  type WindowMaterial,
+} from "./window-material";
 
 const SESSION_URL = "https://session.agentos.desktop";
 
@@ -62,10 +69,56 @@ function localResult(
   sendGateway({ type: "localExecResult", runId, actionId, stdout, stderr, exitCode });
 }
 
+let requestedMaterial: WindowMaterial = "mica";
+
+function glassSettingsPath(): string {
+  return join(app.getPath("userData"), "glass-settings.json");
+}
+
+function readRequestedMaterial(): WindowMaterial {
+  try {
+    const parsed = JSON.parse(readFileSync(glassSettingsPath(), "utf8")) as { material?: unknown };
+    return parseWindowMaterial(parsed.material) ?? "mica";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      console.warn("[desktop] glass settings unavailable", error);
+    return "mica";
+  }
+}
+
+function currentChrome(): GlassChrome {
+  return resolveWindowChrome({
+    platform: process.platform,
+    release: release(),
+    requested: requestedMaterial,
+    reducedTransparency: nativeTheme.prefersReducedTransparency,
+    theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
+  });
+}
+
+function applyChrome(win: BrowserWindow): GlassChrome {
+  const chrome = currentChrome();
+  win.setBackgroundColor(chrome.backgroundColor);
+  if (process.platform === "win32") {
+    win.setBackgroundMaterial(chrome.backgroundMaterial);
+    win.setTitleBarOverlay({
+      color: "#00000000",
+      symbolColor: chrome.symbolColor,
+      height: nativeWindowTokens.size.titlebar,
+    });
+  } else if (process.platform === "darwin") {
+    win.setVibrancy(chrome.vibrancy);
+  }
+  return chrome;
+}
+
 function createWindow(): void {
   const darwin = process.platform === "darwin";
+  const win32 = process.platform === "win32";
   const appIcon = createNimbusKittyIcon();
   const statePath = join(app.getPath("userData"), "window-state.json");
+  requestedMaterial = readRequestedMaterial();
+  const chrome = currentChrome();
   let saved: WindowState | null = null;
   try {
     saved = parseWindowState(JSON.parse(readFileSync(statePath, "utf8")), screen.getAllDisplays().map((display) => display.workArea), { width: nativeWindowTokens.size.minWidth, height: nativeWindowTokens.size.minHeight });
@@ -80,13 +133,24 @@ function createWindow(): void {
     ...saved?.bounds,
     minWidth: nativeWindowTokens.size.minWidth,
     minHeight: nativeWindowTokens.size.minHeight,
-    backgroundColor: nativeWindowTokens.color.dark.app,
+    backgroundColor: chrome.backgroundColor,
+    ...(chrome.backgroundMaterial !== "none" ? { backgroundMaterial: chrome.backgroundMaterial } : {}),
     ...(darwin
       ? {
           titleBarStyle: "hiddenInset" as const,
           trafficLightPosition: { x: 16, y: 18 },
+          ...(chrome.vibrancy ? { vibrancy: chrome.vibrancy, visualEffectState: "followWindow" as const } : {}),
         }
-      : { frame: false }),
+      : win32
+        ? {
+            titleBarStyle: "hidden" as const,
+            titleBarOverlay: {
+              color: "#00000000",
+              symbolColor: chrome.symbolColor,
+              height: nativeWindowTokens.size.titlebar,
+            },
+          }
+        : { frame: false }),
     webPreferences: {
       preload: join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -524,7 +588,21 @@ ipcMain.handle("app:restart", () => {
 ipcMain.handle("app:set-theme", (_event, theme: "light" | "dark") => {
   if (theme !== "light" && theme !== "dark") return;
   nativeTheme.themeSource = theme;
-  windowRef?.setBackgroundColor(nativeWindowTokens.color[theme].app);
+  if (windowRef) applyChrome(windowRef);
+});
+
+ipcMain.handle("window:get-chrome", () => currentChrome());
+
+ipcMain.handle("window:set-material", (_event, value: unknown) => {
+  const next = parseWindowMaterial(value);
+  if (!next) throw new Error("invalid window material");
+  requestedMaterial = next;
+  try {
+    writeFileSync(glassSettingsPath(), JSON.stringify({ material: next }));
+  } catch (error) {
+    console.warn("[desktop] could not save glass settings", error);
+  }
+  return windowRef ? applyChrome(windowRef) : currentChrome();
 });
 
 ipcMain.handle("app:window-control", (event, action: unknown) => {
@@ -603,6 +681,9 @@ ipcMain.handle(
 app.whenReady().then(async () => {
   if (process.platform === "win32") app.setAppUserModelId("com.agentos.kitty");
   createWindow();
+  nativeTheme.on("updated", () => {
+    if (windowRef) applyChrome(windowRef);
+  });
   petWindowRef = new PetWindow({
     getMainWindow: () => windowRef,
     devUrl: process.env.VITE_DEV_SERVER_URL,

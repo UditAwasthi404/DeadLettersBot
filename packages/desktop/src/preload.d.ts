@@ -1,4 +1,5 @@
 import type { PetBridgeEvent, PetSettings } from "./pet/types";
+import type { GlassChrome, WindowMaterial } from "./window-material.ts";
 
 declare global {
   interface Window {
@@ -6,6 +7,10 @@ declare global {
       platform: string;
       windowControl?(action: "minimize" | "maximize" | "close"): Promise<void>;
       setNativeTheme?(theme: "light" | "dark"): Promise<void>;
+      window?: {
+        getChrome(): Promise<GlassChrome>;
+        setMaterial(material: WindowMaterial): Promise<GlassChrome>;
+      };
       apiRequest(request: {
         baseUrl: string;
         token: string;

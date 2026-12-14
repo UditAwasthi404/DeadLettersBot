@@ -16,8 +16,23 @@
           if (theme !== "light" && theme !== "dark") theme = "dark";
           document.documentElement.dataset.theme = theme;
           document.documentElement.style.colorScheme = theme;
+          var os = window.agentOS && window.agentOS.platform;
+          var platform = os === "win32" ? "win" : os === "darwin" ? "mac" : os ? "linux" : "";
+          if (platform) document.documentElement.dataset.platform = platform;
+          if (platform === "win") document.documentElement.dataset.titlebar = "overlay";
+          if (platform === "mac") document.documentElement.dataset.titlebar = "inset";
+          var glass = localStorage.getItem("agentos:glass");
+          if (glass !== "on" && glass !== "off") glass = platform === "linux" ? "off" : "on";
+          document.documentElement.dataset.glass = glass;
+          var intensity = localStorage.getItem("agentos:glass-intensity");
+          if (intensity !== "subtle" && intensity !== "standard" && intensity !== "strong")
+            intensity = "standard";
+          document.documentElement.dataset.glassIntensity = intensity;
+          document.documentElement.dataset.glassTint =
+            localStorage.getItem("agentos:glass-tint") === "off" ? "off" : "on";
         } catch (e) {
           document.documentElement.dataset.theme = "dark";
+          document.documentElement.dataset.glass = "on";
         }
       })();
     </script>

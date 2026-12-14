@@ -1,0 +1,13 @@
+/* Native caption buttons. Custom min/max/close hide when the OS overlay is active. */
+
+html[data-titlebar="overlay"] .titlebar-controls {
+  display: none;
+}
+
+html[data-titlebar="overlay"] .window-titlebar {
+  padding-right: 138px;
+}
+
+html[data-titlebar="inset"] .window-titlebar {
+  padding-left: 8px;
+}

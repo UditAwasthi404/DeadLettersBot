@@ -321,7 +321,8 @@ code {
   color: var(--text);
 }
 
-html[data-platform="darwin"] .brand {
+html[data-platform="darwin"] .brand,
+html[data-platform="mac"] .brand {
   padding-left: var(--legacy-size-25);
 }
 
@@ -1061,7 +1062,8 @@ button:disabled {
   -webkit-backdrop-filter: blur(var(--legacy-size-52)) saturate(140%);
 }
 
-html[data-platform="win32"] .chat-header {
+html[data-platform="win32"] .chat-header,
+html[data-platform="win"] .chat-header {
   padding-right: var(--legacy-size-53);
 }
 
@@ -4238,7 +4240,8 @@ fieldset input[type="checkbox"] {
     padding-inline: 0;
   }
 
-  html[data-platform="darwin"] .brand {
+  html[data-platform="darwin"] .brand,
+html[data-platform="mac"] .brand {
     padding-left: 0;
     padding-top: var(--legacy-size-30);
   }
@@ -4320,7 +4323,8 @@ fieldset input[type="checkbox"] {
     padding-inline: var(--legacy-size-18);
   }
 
-  html[data-platform="win32"] .chat-header {
+  html[data-platform="win32"] .chat-header,
+html[data-platform="win"] .chat-header {
     padding-right: var(--legacy-size-175);
   }
 

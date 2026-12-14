@@ -85,8 +85,10 @@ import "./style.css";
 import "./design/tokens.css";
 import "./design/personalization.css";
 import "./design/themes.css";
+import "./design/liquid-glass.css";
 import "./design/ultron.css";
 import "./shell.css";
+import "./design/window-chrome.css";
 import "./components.css";
 import "./grok.css";
 import "./duo.css";
@@ -1276,8 +1278,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   useEffect(() => window.agentOS.onUpdateReady(() => setUpdateReady(true)), []);
 
   useEffect(() => {
-    if (window.agentOS.platform)
-      document.documentElement.dataset.platform = window.agentOS.platform;
+    const os = window.agentOS?.platform;
+    if (os === "win32") document.documentElement.dataset.platform = "win";
+    else if (os === "darwin") document.documentElement.dataset.platform = "mac";
+    else if (os) document.documentElement.dataset.platform = "linux";
+    void window.agentOS?.window?.getChrome?.().then((chrome) => {
+      document.documentElement.dataset.platform = chrome.platform;
+      document.documentElement.dataset.glass = chrome.glass;
+      document.documentElement.dataset.titlebar = chrome.titlebar;
+      document.documentElement.dataset.windowMaterial = chrome.material;
+      try {
+        localStorage.setItem("agentos:glass", chrome.glass);
+      } catch {
+        // ignore
+      }
+    });
   }, []);
 
   useEffect(() => {
