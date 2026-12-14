@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   conversationBucket,
+  formatChatTimestamp,
   groupConversationsByBucket,
   type ConversationListItem,
 } from "./conversation-buckets.ts";
@@ -39,5 +40,12 @@ describe("conversation buckets", () => {
     const groups = groupConversationsByBucket(items, now);
     expect(groups.map((group) => group.label)).toEqual(["Today", "Older"]);
     expect(groups[0]?.items[0]?.id).toBe("2");
+  });
+
+  it("formats compact sidebar timestamps", () => {
+    expect(formatChatTimestamp(new Date(now.getTime() - 30_000), now)).toBe("now");
+    expect(formatChatTimestamp(new Date(now.getTime() - 12 * 60_000), now)).toBe("12m");
+    expect(formatChatTimestamp(new Date(now.getTime() - 2 * 60 * 60_000), now)).toBe("2h");
+    expect(formatChatTimestamp(atLocal(1, 9), now)).toMatch(/^[A-Z][a-z]{2}$/);
   });
 });

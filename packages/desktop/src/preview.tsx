@@ -22,9 +22,13 @@ import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/personalization.css";
+import "./design/themes.css";
+import "./design/liquid-glass.css";
 import "./design/ultron.css";
 import "./design/tokens.css";
+import "./design/glass.css";
 import "./shell.css";
+import "./design/window-chrome.css";
 import "./components.css";
 import "./grok.css";
 import "./duo.css";
@@ -106,7 +110,11 @@ function Preview() {
               shortcutMod="Ctrl+"
               bots={[
                 { id: "ada", name: "Main", role: "Assistant", running },
-                { id: "demo", name: "Demo Bot for Linear research", role: "Researcher" },
+                {
+                  id: "demo",
+                  name: "Demo Bot for Linear research with a very long agent name that should ellipsis",
+                  role: "Researcher",
+                },
               ]}
               selectedBotId="ada"
               botQuery=""
@@ -114,6 +122,38 @@ function Preview() {
               onSelectBot={() => setView("idle")}
               onNewBot={() => {}}
               canCreateBot
+              conversations={[
+                {
+                  id: "c1",
+                  botId: "ada",
+                  title:
+                    "Plan a recurring weekly standup agenda with action items and owners across product, design, and engineering",
+                  createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+                  updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+                  preview: "IND vs AUS · draft the notes from last week's call",
+                },
+                {
+                  id: "c2",
+                  botId: "ada",
+                  title: "what my calendar looks like tomorrow morning before the board sync",
+                  createdAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+                  updatedAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+                  preview: "Three meetings and one focus block",
+                },
+                {
+                  id: "c3",
+                  botId: "ada",
+                  title: "Use your browser to compare flight prices for NYC next month",
+                  createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+                  updatedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+                  preview: "",
+                },
+              ]}
+              selectedConversationId="c1"
+              onSelectConversation={() => {}}
+              onNewChat={() => {}}
+              onRenameConversation={() => {}}
+              onDeleteConversation={() => {}}
               accountName="UA"
               connected
               gatewayLabel="127.0.0.1:8787"

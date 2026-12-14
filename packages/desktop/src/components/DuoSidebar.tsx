@@ -9,9 +9,10 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   type ConversationListItem,
+  formatChatTimestamp,
   groupConversationsByBucket,
 } from "../conversation-buckets.ts";
 import { useOptionalThemeMode } from "../theme.tsx";
@@ -168,8 +169,32 @@ export function DuoSidebar({
     [visibleConversations],
   );
 
+  const filterTrackRef = useRef<HTMLDivElement>(null);
+  const [filterPill, setFilterPill] = useState({ x: 0, w: 0, moving: false });
+
+  useLayoutEffect(() => {
+    const track = filterTrackRef.current;
+    const active = track?.querySelector<HTMLElement>(".duo-sb-filter.is-active");
+    if (!track || !active) return;
+    const next = { x: active.offsetLeft, w: active.offsetWidth };
+    setFilterPill((prev) => ({
+      ...next,
+      moving: prev.w > 0 && Math.abs(prev.x - next.x) > 1,
+    }));
+    const timer = window.setTimeout(() => {
+      setFilterPill((prev) => ({ ...prev, moving: false }));
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [filter, collapsed, bots.length, conversations.length]);
+
   const showChats = filter === "chats";
   const showAgents = filter === "agents" || filter === "running";
+  const runningCount = bots.filter((bot) => bot.running).length;
+  const filterTabs = [
+    { id: "agents" as const, label: "Agents", count: bots.length },
+    { id: "chats" as const, label: "Chats", count: conversations.length },
+    { id: "running" as const, label: "Running", count: runningCount },
+  ];
 
   return (
     <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Your Library">
@@ -200,29 +225,6 @@ export function DuoSidebar({
           <PanelLeft size={18} aria-hidden="true" />
         </button>
       </div>
-
-      {!collapsed && (
-        <div className="sp-chips" role="tablist" aria-label="Library filters">
-          {(
-            [
-              ["agents", "Agents"],
-              ["chats", "Chats"],
-              ["running", "Running"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={filter === id}
-              className={`sp-chip${filter === id ? " is-active" : ""}`}
-              onClick={() => setFilter(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
 
       <nav className="duo-sb-nav" aria-label="Pages">
         {primaryNavItems.map((item, index) => (
@@ -272,6 +274,29 @@ export function DuoSidebar({
           </div>
         )}
       </nav>
+
+      {!collapsed && (
+        <div className="duo-sb-filters" role="tablist" aria-label="Library filters" ref={filterTrackRef}>
+          <span
+            className={`duo-sb-filter-pill${filterPill.moving ? " is-moving" : ""}`}
+            style={{ transform: `translateX(${filterPill.x}px)`, width: filterPill.w || undefined }}
+            aria-hidden="true"
+          />
+          {filterTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === tab.id}
+              className={`duo-sb-filter${filter === tab.id ? " is-active" : ""}`}
+              onClick={() => setFilter(tab.id)}
+            >
+              <span className="duo-sb-filter-label">{tab.label}</span>
+              <span className="duo-sb-filter-count">{tab.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {showChats && (
         <div className="duo-sb-section">
@@ -328,7 +353,12 @@ export function DuoSidebar({
                       >
                         {!collapsed && (
                           <span className="duo-sb-bot-copy">
-                            <strong className="duo-sb-bot-name">{chat.title || "New chat"}</strong>
+                            <span className="duo-sb-bot-title-row">
+                              <strong className="duo-sb-bot-name">{chat.title || "New chat"}</strong>
+                              <time className="duo-sb-bot-time" dateTime={chat.updatedAt}>
+                                {formatChatTimestamp(chat.updatedAt)}
+                              </time>
+                            </span>
                             {chat.preview ? (
                               <small className="duo-sb-bot-meta">{chat.preview}</small>
                             ) : null}

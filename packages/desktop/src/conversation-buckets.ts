@@ -57,3 +57,26 @@ export function groupConversationsByBucket<T extends ConversationListItem>(
     .filter((id) => buckets[id].length > 0)
     .map((id) => ({ id, label: CONVERSATION_BUCKET_LABELS[id], items: buckets[id] }));
 }
+
+/** Compact relative timestamp for sidebar chat rows ("2h", "Mon"). */
+export function formatChatTimestamp(updatedAt: string | Date, now: Date = new Date()): string {
+  const date = updatedAt instanceof Date ? updatedAt : new Date(updatedAt);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const diffMs = Math.max(0, now.getTime() - date.getTime());
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfWeek = new Date(startOfToday);
+  startOfWeek.setDate(startOfWeek.getDate() - 6);
+  if (date >= startOfWeek) {
+    return date.toLocaleDateString(undefined, { weekday: "short" });
+  }
+
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}

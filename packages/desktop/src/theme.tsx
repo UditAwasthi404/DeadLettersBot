@@ -21,6 +21,7 @@ import {
   type PaletteId,
   type PersonalizationSnapshot,
 } from "./design/personalization.ts";
+import { LiquidLensDefs } from "./design/LiquidLens.tsx";
 import {
   applyBrandTheme,
   brandThemeById,
@@ -277,6 +278,7 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
   return (
     <ThemeModeContext.Provider value={value}>
       <Theme appearance={mode} accentColor={accentColor} grayColor="slate" radius="large">
+        <LiquidLensDefs />
         {children}
         {playSpecialTransition ? <div className="ultron-scan-wipe" aria-hidden="true" /> : null}
       </Theme>
