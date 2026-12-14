@@ -2,10 +2,10 @@ import { Moon, Sun } from "../design/icons/index.ts";
 import { useThemeMode, type ThemeMode } from "../theme.tsx";
 
 export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
-  const { mode, setMode, specialEditionActive } = useThemeMode();
+  const { source, setSource, specialEditionActive } = useThemeMode();
 
-  const select = (next: ThemeMode) => {
-    setMode(next);
+  const select = (next: ThemeMode | "system") => {
+    setSource(next);
   };
 
   return (
@@ -14,8 +14,8 @@ export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
       <div className="theme-toggle-track">
         <button
           type="button"
-          className={`theme-toggle-option${mode === "light" ? " is-active" : ""}`}
-          aria-pressed={mode === "light"}
+          className={`theme-toggle-option${source === "light" ? " is-active" : ""}`}
+          aria-pressed={source === "light"}
           title={
             specialEditionActive
               ? "Ultron Special Edition is dark-only"
@@ -29,13 +29,24 @@ export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
         </button>
         <button
           type="button"
-          className={`theme-toggle-option${mode === "dark" ? " is-active" : ""}`}
-          aria-pressed={mode === "dark"}
+          className={`theme-toggle-option${source === "dark" ? " is-active" : ""}`}
+          aria-pressed={source === "dark"}
           title="Dark"
           onClick={() => select("dark")}
         >
           <Moon size={16} aria-hidden="true" />
           {withLabel && <span>Dark</span>}
+        </button>
+        <button
+          type="button"
+          className={`theme-toggle-option${source === "system" ? " is-active" : ""}`}
+          aria-pressed={source === "system"}
+          title={specialEditionActive ? "Ultron Special Edition is dark-only" : "Match the system theme"}
+          disabled={specialEditionActive}
+          onClick={() => select("system")}
+        >
+          {withLabel && <span>System</span>}
+          {!withLabel && <span className="theme-toggle-system">Auto</span>}
         </button>
       </div>
     </div>

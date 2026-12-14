@@ -31,9 +31,11 @@ import {
 } from "./design/brand-themes.ts";
 
 export type ThemeMode = "light" | "dark";
+export type ThemeSource = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
 const STORAGE_KEY = "agentos:theme";
+const SOURCE_KEY = "agentos:theme-source";
 
 function readStoredMode(): ThemeMode {
   try {
@@ -45,6 +47,16 @@ function readStoredMode(): ThemeMode {
   return "dark";
 }
 
+function readStoredSource(): ThemeSource {
+  try {
+    const raw = localStorage.getItem(SOURCE_KEY);
+    if (raw === "light" || raw === "dark" || raw === "system") return raw;
+  } catch {
+    // ignore
+  }
+  return readStoredMode();
+}
+
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
@@ -53,8 +65,10 @@ function applyTheme(mode: ThemeMode) {
 
 type ThemeContextValue = {
   mode: ThemeMode;
+  source: ThemeSource;
   resolved: ResolvedTheme;
   setMode: (mode: ThemeMode) => void;
+  setSource: (source: ThemeSource) => void;
   cycle: () => void;
   palette: PaletteId;
   setPalette: (palette: PaletteId) => void;
@@ -130,6 +144,8 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const [source, setSourceState] = React.useState<ThemeSource>(() => readStoredSource());
+
   const setMode = React.useCallback(
     (next: ThemeMode) => {
       if (isUltronSpecialEdition(palette) && next === "light") return;
@@ -143,6 +159,32 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     },
     [palette],
   );
+
+  const setSource = React.useCallback(
+    (next: ThemeSource) => {
+      setSourceState(next);
+      try {
+        localStorage.setItem(SOURCE_KEY, next);
+      } catch {
+        // ignore
+      }
+      if (next === "system") {
+        const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        setMode(dark ? "dark" : "light");
+        return;
+      }
+      setMode(next);
+    },
+    [setMode],
+  );
+
+  React.useEffect(() => {
+    if (source !== "system") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => setMode(media.matches ? "dark" : "light");
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [source, setMode]);
 
   const setPalette = React.useCallback((next: PaletteId) => {
     setPaletteState(next);
@@ -222,8 +264,8 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
 
   const cycle = React.useCallback(() => {
     if (isUltronSpecialEdition(palette)) return;
-    setMode(mode === "dark" ? "light" : "dark");
-  }, [mode, setMode, palette]);
+    setSource(mode === "dark" ? "light" : "dark");
+  }, [mode, setSource, palette]);
 
   React.useEffect(() => {
     applyTheme(mode);
@@ -234,14 +276,39 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     applyBrandTheme(brandTheme);
   }, [palette, chatBackground, companionMark, brandTheme]);
 
+  React.useEffect(() => {
+    let frame = 0;
+    const onMove = (event: PointerEvent) => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const node = document.querySelector(".app-shell");
+      if (!(node instanceof HTMLElement)) return;
+      const rect = node.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const x = `${((event.clientX - rect.left) / rect.width) * 100}%`;
+      const y = `${((event.clientY - rect.top) / rect.height) * 100}%`;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        node.style.setProperty("--glass-mx", x);
+        node.style.setProperty("--glass-my", y);
+      });
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
   const specialEditionActive = brandTheme === "ultron" || isUltronSpecialEdition(palette);
   const accentColor = brandThemeById(brandTheme).radixAccent;
 
   const value = React.useMemo<ThemeContextValue>(
     () => ({
       mode,
+      source,
       resolved: mode,
       setMode,
+      setSource,
       cycle,
       palette,
       setPalette,
@@ -258,7 +325,9 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     }),
     [
       mode,
+      source,
       setMode,
+      setSource,
       cycle,
       palette,
       setPalette,

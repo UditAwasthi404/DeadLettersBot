@@ -74,6 +74,7 @@ import { Welcome } from "./components/Welcome.tsx";
 import { isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
 import { t } from "./i18n/index.ts";
 import { RawVncSession } from "./rfb.ts";
+import { GlassAppearance } from "./components/GlassAppearance.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
 import { ThemeController, useThemeMode } from "./theme.tsx";
@@ -3924,6 +3925,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
                 </p>
                 <ThemeToggle withLabel />
+                <GlassAppearance />
                 <PersonalizationPickers />
               </article>
               <article className="memory-entry settings-card">
@@ -6012,17 +6014,40 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       <Mic size={16} aria-hidden="true" />
                     </button>
                     <Button
-                      type="submit"
+                      type={
+                        activeRun && !draft.trim() && pendingFiles.length === 0 ? "button" : "submit"
+                      }
                       variant="solid"
-                      className="primary"
+                      className={`primary${activeRun && !draft.trim() && pendingFiles.length === 0 ? " is-stop" : ""}`}
                       disabled={
-                        sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)
+                        activeRun && !draft.trim() && pendingFiles.length === 0
+                          ? false
+                          : sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)
                       }
                       aria-busy={sendingPrompt}
-                      aria-label={sendingPrompt ? "Sending message" : "Send message"}
+                      aria-label={
+                        activeRun && !draft.trim() && pendingFiles.length === 0
+                          ? "Stop run"
+                          : sendingPrompt
+                            ? "Sending message"
+                            : "Send message"
+                      }
                       title="Send · Enter"
+                      onClick={
+                        activeRun && !draft.trim() && pendingFiles.length === 0
+                          ? () => {
+                              void window.agentOS.send({
+                                type: "interrupt",
+                                agentId: botId,
+                                runId: activeRun,
+                              });
+                            }
+                          : undefined
+                      }
                     >
-                      {sendingPrompt ? (
+                      {activeRun && !draft.trim() && pendingFiles.length === 0 ? (
+                        <Square className="glyph" aria-hidden="true" />
+                      ) : sendingPrompt ? (
                         <LoaderCircle className="glyph spin" aria-hidden="true" />
                       ) : (
                         <ArrowUp className="glyph" aria-hidden="true" />
