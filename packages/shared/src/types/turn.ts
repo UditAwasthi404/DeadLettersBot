@@ -24,6 +24,8 @@ export interface TurnInput {
   retryAttempt?: number;
   subagentId?: string;
   stepBudget?: number;
+  /** Composer target. "host" is this PC, "vm" is the cloud browser. Omitted means route from the prompt. */
+  surface?: "host" | "vm";
   /** Last durable in-turn checkpoint, used to resume interrupted turns. */
   resumeCheckpointBlobId?: string;
   resumeStepIndex?: number;

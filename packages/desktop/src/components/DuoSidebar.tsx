@@ -1,5 +1,25 @@
 import { Popover } from "@radix-ui/themes";
 import {
+  type ReactElement,
+  type ReactNode,
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { moveId, orderByIds, parseAgentOrder } from "../agent-order.ts";
+import deadletterMark from "../assets/brand/deadletter-mark.png";
+import ultronMark from "../assets/brand/ultron-mark.png";
+import { splitHighlight, splitPinned } from "../chat-title.ts";
+import {
+  type ConversationListItem,
+  formatChatTimestamp,
+  groupConversationsByBucket,
+} from "../conversation-buckets.ts";
+import {
   ChevronDown,
   LoaderCircle,
   MessageSquarePlus,
@@ -9,18 +29,9 @@ import {
   Pin,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
 } from "../design/icons/index.ts";
-import { cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { moveId, orderByIds, parseAgentOrder } from "../agent-order.ts";
-import { splitHighlight, splitPinned } from "../chat-title.ts";
-import {
-  type ConversationListItem,
-  formatChatTimestamp,
-  groupConversationsByBucket,
-} from "../conversation-buckets.ts";
-import deadletterMark from "../assets/brand/deadletter-mark.png";
-import ultronMark from "../assets/brand/ultron-mark.png";
 import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { BrandMark } from "./BrandMark.tsx";
@@ -63,6 +74,7 @@ type DuoSidebarProps = {
   onNewBot: () => void;
   onDeleteBot?: (botId: string) => void;
   onRenameBot?: (botId: string, name: string) => void;
+  onSetMaster?: (botId: string, hostMaster: boolean) => void;
   canCreateBot: boolean;
   canDeleteBot?: boolean;
   conversations?: readonly DuoSidebarConversation[];
@@ -109,7 +121,9 @@ function NavButton({
     >
       <span className="duo-sb-nav-icon" aria-hidden="true">
         {active && isValidElement(item.icon)
-          ? cloneElement(item.icon as ReactElement<{ weight?: "regular" | "fill" }>, { weight: "fill" })
+          ? cloneElement(item.icon as ReactElement<{ weight?: "regular" | "fill" }>, {
+              weight: "fill",
+            })
           : item.icon}
       </span>
       {!collapsed && <span className="duo-sb-nav-label">{item.label}</span>}
@@ -132,6 +146,7 @@ export function DuoSidebar({
   onNewBot,
   onDeleteBot,
   onRenameBot,
+  onSetMaster,
   canCreateBot,
   canDeleteBot = false,
   conversations = [],
@@ -383,7 +398,12 @@ export function DuoSidebar({
       </nav>
 
       {!collapsed && (
-        <div className="duo-sb-filters" role="tablist" aria-label="Library filters" ref={filterTrackRef}>
+        <div
+          className="duo-sb-filters"
+          role="tablist"
+          aria-label="Library filters"
+          ref={filterTrackRef}
+        >
           <span
             className={`duo-sb-filter-pill${filterPill.moving ? " is-moving" : ""}`}
             style={{ transform: `translateX(${filterPill.x}px)`, width: filterPill.w || undefined }}
@@ -625,13 +645,21 @@ export function DuoSidebar({
                     event.preventDefault();
                     setDropTargetId(bot.id);
                   }}
-                  onDragLeave={() => setDropTargetId((current) => (current === bot.id ? null : current))}
+                  onDragLeave={() =>
+                    setDropTargetId((current) => (current === bot.id ? null : current))
+                  }
                   onDrop={(event) => {
                     event.preventDefault();
                     setDropTargetId(null);
                     const fromId = event.dataTransfer.getData("text/plain");
                     if (!fromId || fromId === bot.id) return;
-                    saveAgentOrder(moveId(orderedBots.map((item) => item.id), fromId, bot.id));
+                    saveAgentOrder(
+                      moveId(
+                        orderedBots.map((item) => item.id),
+                        fromId,
+                        bot.id,
+                      ),
+                    );
                   }}
                   onContextMenu={(event) => {
                     if (collapsed) return;
@@ -673,7 +701,7 @@ export function DuoSidebar({
                       </span>
                     )}
                   </button>
-                  {!collapsed && (onRenameBot || (canDeleteBot && onDeleteBot)) && (
+                  {!collapsed && (onRenameBot || onSetMaster || (canDeleteBot && onDeleteBot)) && (
                     <Popover.Root
                       open={agentMenuId === bot.id}
                       onOpenChange={(open) => setAgentMenuId(open ? bot.id : null)}
@@ -689,7 +717,24 @@ export function DuoSidebar({
                           <MoreHorizontal size={15} aria-hidden="true" />
                         </button>
                       </Popover.Trigger>
-                      <Popover.Content className="duo-sb-chat-menu" side="right" align="start" sideOffset={6}>
+                      <Popover.Content
+                        className="duo-sb-chat-menu"
+                        side="right"
+                        align="start"
+                        sideOffset={6}
+                      >
+                        {onSetMaster ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAgentMenuId(null);
+                              onSetMaster(bot.id, !bot.hostMaster);
+                            }}
+                          >
+                            <ShieldCheck size={14} aria-hidden="true" />
+                            {bot.hostMaster ? "Remove master" : "Make master"}
+                          </button>
+                        ) : null}
                         {onRenameBot ? (
                           <button
                             type="button"

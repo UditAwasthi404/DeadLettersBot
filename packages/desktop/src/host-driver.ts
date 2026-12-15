@@ -12,9 +12,34 @@
  */
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PointerSpace } from "./host-computer";
+
+/** Full path when it exists, so a stock Windows 11 PATH cannot hide powershell.exe. */
+export function windowsPowershellPath(
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  const root = env.SystemRoot || env.WINDIR || "C:\\Windows";
+  const full = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return exists(full) ? full : "powershell.exe";
+}
+
+/** Bypass execution policy. The script is generated into userData, not loaded from the asar. */
+export function hostHelperLaunch(
+  platform: NodeJS.Platform,
+  scriptPath: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { command: string; args: string[] } {
+  if (platform === "win32") {
+    return {
+      command: windowsPowershellPath(env),
+      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+    };
+  }
+  return { command: "python3", args: ["-u", scriptPath] };
+}
 
 export interface HostDriver {
   readonly pointerSpace: PointerSpace;
@@ -28,6 +53,8 @@ export interface HostDriver {
   frontWindow(): Promise<string>;
   focusWindow(id: string): Promise<void>;
   launchApp(target: string): Promise<void>;
+  /** Start the helper and surface compile or launch errors. Safe to call more than once. */
+  probe(): Promise<void>;
   onUser(listener: (kind: "mouse" | "key") => void): () => void;
   stop(): void;
 }
@@ -54,6 +81,7 @@ export function createHostDriver(helperDir: string): HostDriver {
     timer: ReturnType<typeof setTimeout>;
   }> = [];
   let userListener: ((kind: "mouse" | "key") => void) | null = null;
+  let stderr = "";
 
   function failAll(error: Error): void {
     for (const waiter of waiters.splice(0)) {
@@ -94,18 +122,25 @@ export function createHostDriver(helperDir: string): HostDriver {
       mkdirSync(helperDir, { recursive: true });
       const windows = process.platform === "win32";
       const scriptPath = join(helperDir, windows ? "host-helper.ps1" : "host-helper.py");
-      writeFileSync(scriptPath, windows ? WINDOWS_HELPER : POSIX_HELPER, "utf8");
-      const command = windows ? "powershell.exe" : "python3";
-      const args = windows
-        ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath]
-        : ["-u", scriptPath];
-      const proc = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const scriptBody = windows ? WINDOWS_HELPER : POSIX_HELPER;
+      // PowerShell 5.1 reads a no-BOM file as the system ANSI code page.
+      writeFileSync(scriptPath, windows ? `\uFEFF${scriptBody}` : scriptBody, "utf8");
+      const launch = hostHelperLaunch(process.platform, scriptPath);
+      stderr = "";
+      const proc = spawn(launch.command, launch.args, {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
       child = proc;
-      const readyTimer = setTimeout(() => {
-        if (!pendingReady) return;
-        pendingReady = null;
-        reject(new Error("host helper did not start"));
-      }, 8000);
+      const readyTimer = setTimeout(
+        () => {
+          if (!pendingReady) return;
+          pendingReady = null;
+          const detail = stderr.trim();
+          reject(new Error(detail || "host helper did not start"));
+        },
+        windows ? 20_000 : 8_000,
+      );
       pendingReady = {
         resolve: () => {
           clearTimeout(readyTimer);
@@ -129,20 +164,24 @@ export function createHostDriver(helperDir: string): HostDriver {
       });
       proc.stderr.setEncoding("utf8");
       proc.stderr.on("data", (chunk: string) => {
+        stderr = `${stderr}${chunk}`.slice(-2_000);
         const text = chunk.trim();
         if (text) console.warn("[host]", text.slice(0, 400));
       });
       proc.on("error", (error) => {
         child = null;
-        failAll(error);
-        pendingReady?.reject(error);
+        const wrapped = new Error(stderr.trim() || error.message);
+        failAll(wrapped);
+        pendingReady?.reject(wrapped);
         pendingReady = null;
       });
-      proc.on("exit", () => {
+      proc.on("exit", (code) => {
         child = null;
-        pendingReady?.reject(new Error("host helper stopped"));
+        const detail = stderr.trim();
+        const message = detail || `host helper stopped${code ? ` (${code})` : ""}`;
+        pendingReady?.reject(new Error(message));
         pendingReady = null;
-        failAll(new Error("host helper stopped"));
+        failAll(new Error(message));
       });
     }).finally(() => {
       starting = null;
@@ -217,6 +256,7 @@ export function createHostDriver(helperDir: string): HostDriver {
     launchApp: async (target) => {
       await request({ op: "launch", target });
     },
+    probe: () => ensure(),
     onUser: (listener) => {
       userListener = listener;
       return () => {
@@ -243,6 +283,7 @@ const WINDOWS_HELPER = String.raw`
 $ErrorActionPreference = "Stop"
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+try {
 Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -265,13 +306,21 @@ public static class HostInput {
   const uint KEYUP = 0x0002, UNICODE = 0x0004;
   static int botUntil;
   static volatile bool running = true;
-  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
-  [StructLayout(LayoutKind.Explicit)] public struct InputUnion {
-    [FieldOffset(0)] public KEYBDINPUT ki;
+  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT {
+    public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public UIntPtr dwExtraInfo;
   }
   [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT {
-    public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public UIntPtr extra;
+    public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public UIntPtr dwExtraInfo;
   }
+  [StructLayout(LayoutKind.Sequential)] public struct HARDWAREINPUT {
+    public uint uMsg; public ushort wParamL; public ushort wParamH;
+  }
+  [StructLayout(LayoutKind.Explicit)] public struct InputUnion {
+    [FieldOffset(0)] public MOUSEINPUT mi;
+    [FieldOffset(0)] public KEYBDINPUT ki;
+    [FieldOffset(0)] public HARDWAREINPUT hi;
+  }
+  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
   public static void Arm() {
     try { SetProcessDpiAwareness(2); } catch { SetProcessDPIAware(); }
     new Thread(Poll) { IsBackground = true }.Start();
@@ -319,7 +368,10 @@ public static class HostInput {
     Grace(text.Length * 20 + 250);
     var list = new List<INPUT>();
     foreach (char ch in text) { list.Add(KeyChar(ch, false)); list.Add(KeyChar(ch, true)); }
-    if (list.Count > 0) SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+    if (list.Count > 0) {
+      uint sent = SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+      if (sent != (uint)list.Count) throw new Exception("SendInput typed " + sent + " of " + list.Count);
+    }
   }
   static INPUT KeyChar(char ch, bool up) {
     INPUT input = new INPUT();
@@ -392,6 +444,12 @@ public static class HostInput {
   public static void Write(string line) { lock (typeof(HostInput)) { Console.Out.WriteLine(line); Console.Out.Flush(); } }
 }
 "@
+} catch {
+  $msg = $_.Exception.ToString()
+  if ($msg.Length -gt 500) { $msg = $msg.Substring(0, 500) }
+  [Console]::Out.WriteLine((@{ ok = $false; ready = $true; error = $msg } | ConvertTo-Json -Compress))
+  exit 1
+}
 [HostInput]::Arm()
 [HostInput]::Write('{"ok":true,"ready":true}')
 function Emit($obj) { [HostInput]::Write(($obj | ConvertTo-Json -Compress -Depth 4)) }

@@ -9,6 +9,10 @@ export interface HostUiState {
   runId: string;
   agentId: string;
   shortcut: string;
+  helper: "off" | "starting" | "running" | "failed" | "unknown";
+  helperError?: string;
+  gateway: "offline" | "pending" | "accepted" | "rejected";
+  gatewayDetail?: string;
 }
 
 export interface HostLogUi {

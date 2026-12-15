@@ -68,21 +68,22 @@ import {
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import {
-  HOST_COMPUTER_OFF,
   HOST_COMPUTER_RULES,
+  type HostBlocker,
+  type HostControlReport,
+  classifyHostControl,
   describeHostAction,
   filterCatalogForHostMaster,
+  hostControlRefusal,
   hostRoutingParagraph,
-  routeComputerSurface,
+  isVmDesktopSubstitute,
+  parseHostControlReport,
+  resolveHostSurface,
 } from "@agentos/tools/host";
 import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
-import {
-  MAX_ATTACHMENT_BYTES,
-  attachmentKey,
-  guessMimeFromName,
-} from "./attachments.ts";
+import { MAX_ATTACHMENT_BYTES, attachmentKey, guessMimeFromName } from "./attachments.ts";
 import {
   TRUNCATED_SNAPSHOT_NUDGE,
   type ToolLogEntry,
@@ -103,15 +104,15 @@ import {
   describeSubagentReadOnlyConnectors,
 } from "./connector-availability.ts";
 import { conversationTranscriptScope } from "./conversation-fork.ts";
-import { DESKTOP_NUDGE_MESSAGE, shouldNudgeDesktopUse } from "./desktop-nudge.ts";
+import { desktopNudgeForTurn } from "./desktop-nudge.ts";
 import { TranscriptAppendAfterCheckpointError } from "./errors.ts";
-import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
 import {
   isFactualLookup,
   lookupConfigError,
   lookupMissed,
   sameToolSignature,
 } from "./factual-fast-path.ts";
+import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
 import { RunTrace, appendRunLog } from "./run-trace.ts";
 import { withSpan, withTraceParent } from "./telemetry.ts";
@@ -225,7 +226,12 @@ function conversationBlobKey(ctx: RunContext): string {
 
 async function readConversationTranscript(ctx: RunContext): Promise<ModelMessage[]> {
   const scoped = conversationBlobKey(ctx);
-  const legacy = ctx.blob.conversationKey(ctx.accountId, ctx.botId, "conversation", "messages.json");
+  const legacy = ctx.blob.conversationKey(
+    ctx.accountId,
+    ctx.botId,
+    "conversation",
+    "messages.json",
+  );
   const keys = scoped === legacy ? [scoped] : [scoped, legacy];
   for (const key of keys) {
     const raw = await ctx.blob.get(BUCKETS.conversationBlobs, key);
@@ -409,8 +415,18 @@ async function promoteWorkspaceWrite(
     bytes = Buffer.from(String(tc.args.content ?? ""), "utf8");
   } else if (ctx.vm && ctx.vmId) {
     try {
-      const read = await readFile({ path: path || String(tc.args.path ?? "") }, ctx.vmId, ctx.vm, signal);
-      if (read && typeof read === "object" && "content" in read && typeof read.content === "string") {
+      const read = await readFile(
+        { path: path || String(tc.args.path ?? "") },
+        ctx.vmId,
+        ctx.vm,
+        signal,
+      );
+      if (
+        read &&
+        typeof read === "object" &&
+        "content" in read &&
+        typeof read.content === "string"
+      ) {
         bytes = Buffer.from(read.content, "utf8");
       }
     } catch {
@@ -796,10 +812,7 @@ function publishRunTimings(
   code?: string,
 ): RunTimings {
   const timings = trace.snapshot();
-  logger.info(
-    { runId: trace.runId, status, ...(code ? { code } : {}), timings },
-    "run timings",
-  );
+  logger.info({ runId: trace.runId, status, ...(code ? { code } : {}), timings }, "run timings");
   void appendRunLog({
     runId: trace.runId,
     promptPreview: trace.promptPreview,
@@ -907,29 +920,8 @@ async function sendLocalExecRequest(
   return { stdout: "", stderr: "local execution timed out", exitCode: 1 };
 }
 
-interface HostControlState {
-  enabled: boolean;
-  masterBotId: string | null;
-  machineId: string;
-}
-
-async function readHostControl(ctx: RunContext): Promise<HostControlState> {
-  const raw = await ctx.redis.get(`host-control:${ctx.accountId}`);
-  if (!raw) return { enabled: false, masterBotId: null, machineId: "" };
-  try {
-    const parsed = JSON.parse(raw) as {
-      enabled?: unknown;
-      masterBotId?: unknown;
-      machineId?: unknown;
-    };
-    return {
-      enabled: parsed.enabled === true,
-      masterBotId: typeof parsed.masterBotId === "string" ? parsed.masterBotId : null,
-      machineId: typeof parsed.machineId === "string" ? parsed.machineId : "",
-    };
-  } catch {
-    return { enabled: false, masterBotId: null, machineId: "" };
-  }
+async function readHostControl(ctx: RunContext): Promise<HostControlReport | null> {
+  return parseHostControlReport(await ctx.redis.get(`host-control:${ctx.accountId}`));
 }
 
 async function sendHostComputerRequest(
@@ -1224,19 +1216,43 @@ ${server.cachedTools
     sections.memory = recalled.join("\n");
   }
   const hostControl = await readHostControl(ctx);
-  const hostReady =
-    ctx.bot.role !== "subagent" &&
-    ctx.bot.hostMaster === true &&
-    hostControl.enabled &&
-    hostControl.masterBotId === ctx.botId;
-  if (ctx.bot.hostMaster === true && ctx.bot.role !== "subagent") {
-    sections.computer += `\n\n${hostReady ? HOST_COMPUTER_RULES : HOST_COMPUTER_OFF}`;
-    if (hostReady) {
-      sections.computer += `\n\n${hostRoutingParagraph(routeComputerSurface(String(turnRow?.input?.prompt ?? "")))}`;
+  const hostPrompt = String(turnRow?.input?.prompt ?? "");
+  const explicitSurface = turnRow?.input?.surface;
+  const hostSurface = resolveHostSurface(hostPrompt, explicitSurface);
+  const hostTask = hostSurface === "host" || hostSurface === "split";
+  const vmMode =
+    explicitSurface === "vm" ||
+    hostSurface === "split" ||
+    (!hostTask && isComputerModeTask(hostPrompt));
+  const hostBlocker: HostBlocker = classifyHostControl({
+    role: ctx.bot.role,
+    hostMaster: ctx.bot.hostMaster === true,
+    report: hostControl,
+    now: Date.now(),
+  });
+  // The database master flag plus a fresh desktop opt-in is enough. A missing
+  // masterBotId on the redis report used to hide HostComputer while Settings
+  // still showed both checkboxes.
+  const hostReady = hostBlocker === "ready";
+  const hostRefusal = hostReady
+    ? ""
+    : hostControlRefusal({ blocker: hostBlocker, helperError: hostControl?.helperError });
+  if (hostTask && !hostReady) {
+    sections.computer += `\n\n${hostRefusal}`;
+  } else if (hostReady && ctx.bot.role !== "subagent") {
+    sections.computer += `\n\n${HOST_COMPUTER_RULES}`;
+    if (hostTask) {
+      sections.computer += `\n\n${hostRoutingParagraph(hostSurface === "split" ? "split" : "host")}`;
     }
   }
   let systemPrompt = renderSystemPrompt(sections);
-  const computerMode = isComputerModeTask(String(turnRow?.input?.prompt ?? ""));
+  const computerMode = vmMode;
+  const rejectDesktopSubstitute =
+    hostTask && !vmMode
+      ? hostReady
+        ? "This turn is the user's real PC. Call HostComputer. Computer, browser tools, RequestLocalExec, RunShell, WriteFile, and AppendFile do not control that PC, and their results are not this screen."
+        : hostRefusal
+      : null;
   const catalogForRole =
     ctx.bot.role === "subagent"
       ? STATIC_CATALOG.filter((tool) => ctx.bot.tools.includes(tool.name))
@@ -1260,7 +1276,9 @@ ${server.cachedTools
   const activeToolCatalog = activeSkill
     ? toolCatalog
     : toolCatalog.filter((tool) => tool.name !== "CompleteSkillStep");
-  if (computerMode) {
+  if (computerMode && hostTask) {
+    systemPrompt = `${systemPrompt}\n\n[Computer mode]\nThis task needs both machines. Use HostComputer for the local app or file on this PC, and Computer on the VM only for the website. A HostComputer result is the real PC, not the VM. FetchURL, SearchWeb, WriteFile, and AppendFile still cannot substitute for the browser part.`;
+  } else if (computerMode) {
     systemPrompt = `${systemPrompt}\n\n[Computer mode]\nThe user asked you to operate the agent computer/browser/desktop. You must complete browsing and on-screen editing through Computer (navigate, new_tab, scroll, type, screenshot). FetchURL, SearchWeb, WriteFile, and AppendFile are unavailable for this turn. If the browser cannot connect after one reconnect, stop and tell the user you could not connect — never finish via a text-fetch or direct disk-write substitute.`;
   }
   const inferenceTools = activeToolCatalog.map((tool) => {
@@ -1637,19 +1655,18 @@ ${server.cachedTools
             `skill stopped before completing step ${skillProgressIndex + 1} of ${activeSkill.steps.length}`,
           );
         // Models often answer like a chatbot (links, tutorials) with zero tools.
-        if (
-          shouldNudgeDesktopUse({
-            desktopUsedThisTurn,
-            nudgeAlreadySent: computerUseNudgeSent,
-            userPrompt: userPromptText,
-            sendToUserContents: assistantContent ? [assistantContent] : [],
-            endTurn: true,
-          }) &&
-          !activeSkill &&
-          stepIndex + 1 < stepBudget
-        ) {
+        const earlyNudge = desktopNudgeForTurn({
+          desktopUsedThisTurn,
+          nudgeAlreadySent: computerUseNudgeSent,
+          userPrompt: userPromptText,
+          sendToUserContents: assistantContent ? [assistantContent] : [],
+          endTurn: true,
+          hostTask,
+          hostReady,
+        });
+        if (earlyNudge && !activeSkill && stepIndex + 1 < stepBudget) {
           computerUseNudgeSent = true;
-          exchangeMessages.push({ role: "user", content: DESKTOP_NUDGE_MESSAGE });
+          exchangeMessages.push({ role: "user", content: earlyNudge });
           ctx.send({
             type: "activity",
             agentId: ctx.agentId,
@@ -1695,7 +1712,10 @@ ${server.cachedTools
         });
 
         let browserEnsureError: string | null = null;
-        if (BROWSER_TOOLS.has(tc.name)) {
+        if (
+          BROWSER_TOOLS.has(tc.name) &&
+          !(rejectDesktopSubstitute && isVmDesktopSubstitute(tc.name))
+        ) {
           const bootStarted = performance.now();
           try {
             const boot = await ensureBrowser(ctx);
@@ -1778,8 +1798,7 @@ ${server.cachedTools
         const toolStartedAt = performance.now();
         const signature = sameToolSignature(tc.name, tc.args, lastToolSignature);
         lastToolSignature = signature.signature;
-        const browserHeld =
-          factualLookup && !factualBrowserAllowed && BROWSER_TOOLS.has(tc.name);
+        const browserHeld = factualLookup && !factualBrowserAllowed && BROWSER_TOOLS.has(tc.name);
         let tr = signature.repeated
           ? {
               toolCallId: tc.id,
@@ -1800,155 +1819,106 @@ ${server.cachedTools
                 isError: true,
               }
             : unadvertisedTool
-          ? {
-              toolCallId: tc.id,
-              name: tc.name,
-              result: { error: "tool is not available to this agent" },
-              isError: true,
-            }
-          : approvalDenied
-            ? {
-                toolCallId: tc.id,
-                name: tc.name,
-                result: { error: "approval denied, timed out, or handoff cancelled" },
-                isError: true,
-              }
-            : tc.name === "SecureHandoff"
-              ? await (async () => {
-                  let shot: unknown = {
-                    returned: true,
-                    continueTask: true,
-                    instruction:
-                      "Control returned. Look at the screenshot. If askUser is true or a login wall is still visible, call SecureHandoff again. Otherwise continue the original user task now (open/navigate, type, press send). Do not SendToUser asking them to log in.",
-                  };
-                  const handoffBootStarted = performance.now();
-                  let handoffBootNoted = false;
-                  try {
-                    const boot = await ensureBrowser(ctx);
-                    trace.noteBrowserEnsure(boot);
-                    handoffBootNoted = true;
-                    if (ctx.browser) {
-                      const look = (await ctx.browser.computer({
-                        action: "screenshot",
-                      })) as Record<string, unknown>;
-                      shot = {
-                        ...look,
-                        returned: true,
-                        continueTask: true,
-                        instruction: look.askUser
-                          ? "Login/captcha wall is still on screen. Call SecureHandoff again so the user can finish. Do not end the turn."
-                          : "No login wall detected. Continue the original user task now (navigate/type/send). Do not ask them to log in in chat.",
-                      };
-                    }
-                  } catch (err) {
-                    if (!handoffBootNoted) {
-                      trace.noteBrowserEnsure({
-                        cold: true,
-                        ms: performance.now() - handoffBootStarted,
-                      });
-                    }
-                    logger.warn(loggedError(err), "post-handoff screenshot failed");
-                  }
-                  const split = detachImage(shot);
-                  return {
+              ? {
+                  toolCallId: tc.id,
+                  name: tc.name,
+                  result: { error: "tool is not available to this agent" },
+                  isError: true,
+                }
+              : approvalDenied
+                ? {
                     toolCallId: tc.id,
                     name: tc.name,
-                    result: split.result,
-                    isError: false,
-                    ...(split.images ? { images: split.images } : {}),
-                  };
-                })()
-              : tc.name === "CompleteSkillStep"
-                ? (() => {
-                    const requestedStep = Number(tc.args.stepIndex);
-                    const expectedStep = skillProgressIndex + 1;
-                    if (!activeSkill || requestedStep !== expectedStep) {
+                    result: { error: "approval denied, timed out, or handoff cancelled" },
+                    isError: true,
+                  }
+                : tc.name === "SecureHandoff"
+                  ? await (async () => {
+                      let shot: unknown = {
+                        returned: true,
+                        continueTask: true,
+                        instruction:
+                          "Control returned. Look at the screenshot. If askUser is true or a login wall is still visible, call SecureHandoff again. Otherwise continue the original user task now (open/navigate, type, press send). Do not SendToUser asking them to log in.",
+                      };
+                      const handoffBootStarted = performance.now();
+                      let handoffBootNoted = false;
+                      try {
+                        const boot = await ensureBrowser(ctx);
+                        trace.noteBrowserEnsure(boot);
+                        handoffBootNoted = true;
+                        if (ctx.browser) {
+                          const look = (await ctx.browser.computer({
+                            action: "screenshot",
+                          })) as Record<string, unknown>;
+                          shot = {
+                            ...look,
+                            returned: true,
+                            continueTask: true,
+                            instruction: look.askUser
+                              ? "Login/captcha wall is still on screen. Call SecureHandoff again so the user can finish. Do not end the turn."
+                              : "No login wall detected. Continue the original user task now (navigate/type/send). Do not ask them to log in in chat.",
+                          };
+                        }
+                      } catch (err) {
+                        if (!handoffBootNoted) {
+                          trace.noteBrowserEnsure({
+                            cold: true,
+                            ms: performance.now() - handoffBootStarted,
+                          });
+                        }
+                        logger.warn(loggedError(err), "post-handoff screenshot failed");
+                      }
+                      const split = detachImage(shot);
                       return {
                         toolCallId: tc.id,
                         name: tc.name,
-                        result: {
-                          error: activeSkill
-                            ? `expected active skill step ${expectedStep}`
-                            : "there is no active skill",
-                        },
-                        isError: true,
+                        result: split.result,
+                        isError: false,
+                        ...(split.images ? { images: split.images } : {}),
                       };
-                    }
-                    skillProgressIndex += 1;
-                    return {
-                      toolCallId: tc.id,
-                      name: tc.name,
-                      result: {
-                        completedStep: requestedStep,
-                        nextInstruction: activeSkill.steps[skillProgressIndex]?.instruction ?? null,
-                      },
-                      isError: false,
-                    };
-                  })()
-                : tc.name === "SendToAgent"
-                  ? await (async () => {
-                      try {
-                        if (!ctx.sendToAgent) throw new Error("peer messaging unavailable");
-                        await ctx.sendToAgent(
-                          String(tc.args.botId ?? ""),
-                          String(tc.args.message ?? ""),
-                          Boolean(tc.args.priority),
-                          (ctx.hopCount ?? 0) + 1,
-                        );
-                        return {
-                          toolCallId: tc.id,
-                          name: tc.name,
-                          result: { ok: true },
-                          isError: false,
-                        };
-                      } catch (err) {
-                        return {
-                          toolCallId: tc.id,
-                          name: tc.name,
-                          result: { error: err instanceof Error ? err.message : String(err) },
-                          isError: true,
-                        };
-                      }
                     })()
-                  : tc.name === "ConnectorCall"
-                    ? await (async () => {
-                        try {
-                          if (!ctx.connectorCall) throw new Error("connector service unavailable");
-                          const result = await ctx.connectorCall(
-                            String(tc.args.service ?? ""),
-                            String(tc.args.action ?? ""),
-                            typeof tc.args.params === "object" && tc.args.params !== null
-                              ? (tc.args.params as Record<string, unknown>)
-                              : {},
-                          );
+                  : tc.name === "CompleteSkillStep"
+                    ? (() => {
+                        const requestedStep = Number(tc.args.stepIndex);
+                        const expectedStep = skillProgressIndex + 1;
+                        if (!activeSkill || requestedStep !== expectedStep) {
                           return {
                             toolCallId: tc.id,
                             name: tc.name,
-                            result: wrapUntrusted("connected_service", result),
-                            isError: false,
-                          };
-                        } catch (err) {
-                          return {
-                            toolCallId: tc.id,
-                            name: tc.name,
-                            result: { error: err instanceof Error ? err.message : String(err) },
+                            result: {
+                              error: activeSkill
+                                ? `expected active skill step ${expectedStep}`
+                                : "there is no active skill",
+                            },
                             isError: true,
                           };
                         }
+                        skillProgressIndex += 1;
+                        return {
+                          toolCallId: tc.id,
+                          name: tc.name,
+                          result: {
+                            completedStep: requestedStep,
+                            nextInstruction:
+                              activeSkill.steps[skillProgressIndex]?.instruction ?? null,
+                          },
+                          isError: false,
+                        };
                       })()
-                    : tc.name === "ReadMemory" ||
-                        tc.name === "WriteMemory" ||
-                        tc.name === "DeleteMemory"
+                    : tc.name === "SendToAgent"
                       ? await (async () => {
                           try {
-                            if (!ctx.memoryCall) throw new Error("memory service unavailable");
+                            if (!ctx.sendToAgent) throw new Error("peer messaging unavailable");
+                            await ctx.sendToAgent(
+                              String(tc.args.botId ?? ""),
+                              String(tc.args.message ?? ""),
+                              Boolean(tc.args.priority),
+                              (ctx.hopCount ?? 0) + 1,
+                            );
                             return {
                               toolCallId: tc.id,
                               name: tc.name,
-                              result: await ctx.memoryCall(
-                                tc.name as "ReadMemory" | "WriteMemory" | "DeleteMemory",
-                                tc.args as Record<string, unknown>,
-                              ),
+                              result: { ok: true },
                               isError: false,
                             };
                           } catch (err) {
@@ -1960,81 +1930,45 @@ ${server.cachedTools
                             };
                           }
                         })()
-                      : tc.name === "GetDynamicTools"
-                        ? (() => {
-                            const requestedServerId = String(tc.args.serverId ?? "");
-                            const offset = Number(tc.args.offset ?? 0);
-                            const pageSize = requestedServerId ? 12 : 20;
-                            const requested = requestedServerId
-                              ? mcpConnections.find((server) => server.id === requestedServerId)
-                              : undefined;
-                            if (requestedServerId && !requested)
+                      : tc.name === "ConnectorCall"
+                        ? await (async () => {
+                            try {
+                              if (!ctx.connectorCall)
+                                throw new Error("connector service unavailable");
+                              const result = await ctx.connectorCall(
+                                String(tc.args.service ?? ""),
+                                String(tc.args.action ?? ""),
+                                typeof tc.args.params === "object" && tc.args.params !== null
+                                  ? (tc.args.params as Record<string, unknown>)
+                                  : {},
+                              );
                               return {
                                 toolCallId: tc.id,
                                 name: tc.name,
-                                result: { error: "MCP server is not connected to this account" },
+                                result: wrapUntrusted("connected_service", result),
+                                isError: false,
+                              };
+                            } catch (err) {
+                              return {
+                                toolCallId: tc.id,
+                                name: tc.name,
+                                result: { error: err instanceof Error ? err.message : String(err) },
                                 isError: true,
                               };
-                            const page = mcpConnections.slice(offset, offset + pageSize);
-                            const catalog = requested
-                              ? {
-                                  serverId: requested.id,
-                                  serverName: requested.name.slice(0, 100),
-                                  status: requested.lastHealth,
-                                  tools: requested.cachedTools
-                                    .slice(offset, offset + pageSize)
-                                    .map((tool) => ({
-                                      name: tool.name.slice(0, 120),
-                                      description: String(tool.description ?? "").slice(0, 300),
-                                      ...(tool.inputSchema !== undefined
-                                        ? { inputSchema: boundedMcpSchema(tool.inputSchema) }
-                                        : {}),
-                                      ...(tool.warning
-                                        ? { warning: String(tool.warning).slice(0, 200) }
-                                        : {}),
-                                    })),
-                                  ...(offset + pageSize < requested.cachedTools.length
-                                    ? { nextOffset: offset + pageSize }
-                                    : {}),
-                                }
-                              : {
-                                  servers: page.map((server) => ({
-                                    serverId: server.id,
-                                    serverName: server.name.slice(0, 100),
-                                    status: server.lastHealth,
-                                    toolCount: server.cachedTools.length,
-                                  })),
-                                  ...(offset + pageSize < mcpConnections.length
-                                    ? { nextOffset: offset + pageSize }
-                                    : {}),
-                                };
-                            return {
-                              toolCallId: tc.id,
-                              name: tc.name,
-                              result: wrapUntrusted("mcp_tool_catalog", catalog),
-                              isError: false,
-                            };
+                            }
                           })()
-                        : tc.name === "MCPCall" || tc.name === "CallDynamicTool"
+                        : tc.name === "ReadMemory" ||
+                            tc.name === "WriteMemory" ||
+                            tc.name === "DeleteMemory"
                           ? await (async () => {
                               try {
-                                if (!ctx.mcpCall) throw new Error("MCP service unavailable");
-                                const callArguments =
-                                  tc.name === "CallDynamicTool" ? tc.args.args : tc.args.arguments;
-                                const args =
-                                  typeof callArguments === "object" && callArguments !== null
-                                    ? (callArguments as Record<string, unknown>)
-                                    : {};
+                                if (!ctx.memoryCall) throw new Error("memory service unavailable");
                                 return {
                                   toolCallId: tc.id,
                                   name: tc.name,
-                                  result: wrapUntrusted(
-                                    "mcp_server",
-                                    await ctx.mcpCall(
-                                      String(tc.args.serverId ?? ""),
-                                      String(tc.args.toolName ?? ""),
-                                      args,
-                                    ),
+                                  result: await ctx.memoryCall(
+                                    tc.name as "ReadMemory" | "WriteMemory" | "DeleteMemory",
+                                    tc.args as Record<string, unknown>,
                                   ),
                                   isError: false,
                                 };
@@ -2049,69 +1983,172 @@ ${server.cachedTools
                                 };
                               }
                             })()
-                          : tc.name === "CreateSubagent" ||
-                              tc.name === "GetSubagentStatus" ||
-                              tc.name === "CancelSubagent" ||
-                              tc.name === "SteerSubagent"
-                            ? await (async () => {
-                                try {
-                                  if (!ctx.subagentCall)
-                                    throw new Error("subagent service unavailable");
-                                  return {
-                                    toolCallId: tc.id,
-                                    name: tc.name,
-                                    result: await ctx.subagentCall(
-                                      tc.name as
-                                        | "CreateSubagent"
-                                        | "GetSubagentStatus"
-                                        | "CancelSubagent"
-                                        | "SteerSubagent",
-                                      tc.args as Record<string, unknown>,
-                                    ),
-                                    isError: false,
-                                  };
-                                } catch (err) {
+                          : tc.name === "GetDynamicTools"
+                            ? (() => {
+                                const requestedServerId = String(tc.args.serverId ?? "");
+                                const offset = Number(tc.args.offset ?? 0);
+                                const pageSize = requestedServerId ? 12 : 20;
+                                const requested = requestedServerId
+                                  ? mcpConnections.find((server) => server.id === requestedServerId)
+                                  : undefined;
+                                if (requestedServerId && !requested)
                                   return {
                                     toolCallId: tc.id,
                                     name: tc.name,
                                     result: {
-                                      error: err instanceof Error ? err.message : String(err),
+                                      error: "MCP server is not connected to this account",
                                     },
                                     isError: true,
                                   };
-                                }
-                              })()
-                            : browserEnsureError && BROWSER_TOOLS.has(tc.name)
-                              ? {
+                                const page = mcpConnections.slice(offset, offset + pageSize);
+                                const catalog = requested
+                                  ? {
+                                      serverId: requested.id,
+                                      serverName: requested.name.slice(0, 100),
+                                      status: requested.lastHealth,
+                                      tools: requested.cachedTools
+                                        .slice(offset, offset + pageSize)
+                                        .map((tool) => ({
+                                          name: tool.name.slice(0, 120),
+                                          description: String(tool.description ?? "").slice(0, 300),
+                                          ...(tool.inputSchema !== undefined
+                                            ? { inputSchema: boundedMcpSchema(tool.inputSchema) }
+                                            : {}),
+                                          ...(tool.warning
+                                            ? { warning: String(tool.warning).slice(0, 200) }
+                                            : {}),
+                                        })),
+                                      ...(offset + pageSize < requested.cachedTools.length
+                                        ? { nextOffset: offset + pageSize }
+                                        : {}),
+                                    }
+                                  : {
+                                      servers: page.map((server) => ({
+                                        serverId: server.id,
+                                        serverName: server.name.slice(0, 100),
+                                        status: server.lastHealth,
+                                        toolCount: server.cachedTools.length,
+                                      })),
+                                      ...(offset + pageSize < mcpConnections.length
+                                        ? { nextOffset: offset + pageSize }
+                                        : {}),
+                                    };
+                                return {
                                   toolCallId: tc.id,
                                   name: tc.name,
-                                  result: { error: browserFailureMessage(browserEnsureError) },
-                                  isError: true,
-                                }
-                              : await withSpan(
-                                  "agent.tool.execution",
-                                  { "agent.tool.name": tc.name },
-                                  () =>
-                                    withActionTimeout(
-                                      dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
-                                        vm: ctx.vm,
-                                        vmId: ctx.vmId,
-                                        browser: ctx.browser,
-                                        computerMode,
-                                        signal: executionAbortController.signal,
-                                        hostMaster: hostReady,
-                                        localExec: (command, cwd) =>
-                                          sendLocalExecRequest(ctx, command, cwd),
-                                        hostComputer: (args) =>
-                                          sendHostComputerRequest(ctx, args, hostControl.machineId),
-                                      }),
-                                      BROWSER_TOOLS.has(tc.name)
-                                        ? ACTION_TIMEOUT_BROWSER_MS
-                                        : ACTION_TIMEOUT_TOOL_MS,
-                                      tc.id,
-                                      tc.name,
-                                    ),
-                                );
+                                  result: wrapUntrusted("mcp_tool_catalog", catalog),
+                                  isError: false,
+                                };
+                              })()
+                            : tc.name === "MCPCall" || tc.name === "CallDynamicTool"
+                              ? await (async () => {
+                                  try {
+                                    if (!ctx.mcpCall) throw new Error("MCP service unavailable");
+                                    const callArguments =
+                                      tc.name === "CallDynamicTool"
+                                        ? tc.args.args
+                                        : tc.args.arguments;
+                                    const args =
+                                      typeof callArguments === "object" && callArguments !== null
+                                        ? (callArguments as Record<string, unknown>)
+                                        : {};
+                                    return {
+                                      toolCallId: tc.id,
+                                      name: tc.name,
+                                      result: wrapUntrusted(
+                                        "mcp_server",
+                                        await ctx.mcpCall(
+                                          String(tc.args.serverId ?? ""),
+                                          String(tc.args.toolName ?? ""),
+                                          args,
+                                        ),
+                                      ),
+                                      isError: false,
+                                    };
+                                  } catch (err) {
+                                    return {
+                                      toolCallId: tc.id,
+                                      name: tc.name,
+                                      result: {
+                                        error: err instanceof Error ? err.message : String(err),
+                                      },
+                                      isError: true,
+                                    };
+                                  }
+                                })()
+                              : tc.name === "CreateSubagent" ||
+                                  tc.name === "GetSubagentStatus" ||
+                                  tc.name === "CancelSubagent" ||
+                                  tc.name === "SteerSubagent"
+                                ? await (async () => {
+                                    try {
+                                      if (!ctx.subagentCall)
+                                        throw new Error("subagent service unavailable");
+                                      return {
+                                        toolCallId: tc.id,
+                                        name: tc.name,
+                                        result: await ctx.subagentCall(
+                                          tc.name as
+                                            | "CreateSubagent"
+                                            | "GetSubagentStatus"
+                                            | "CancelSubagent"
+                                            | "SteerSubagent",
+                                          tc.args as Record<string, unknown>,
+                                        ),
+                                        isError: false,
+                                      };
+                                    } catch (err) {
+                                      return {
+                                        toolCallId: tc.id,
+                                        name: tc.name,
+                                        result: {
+                                          error: err instanceof Error ? err.message : String(err),
+                                        },
+                                        isError: true,
+                                      };
+                                    }
+                                  })()
+                                : browserEnsureError && BROWSER_TOOLS.has(tc.name)
+                                  ? {
+                                      toolCallId: tc.id,
+                                      name: tc.name,
+                                      result: { error: browserFailureMessage(browserEnsureError) },
+                                      isError: true,
+                                    }
+                                  : await withSpan(
+                                      "agent.tool.execution",
+                                      { "agent.tool.name": tc.name },
+                                      () =>
+                                        withActionTimeout(
+                                          dispatchTool(
+                                            tc,
+                                            activeToolCatalog,
+                                            ctx.bot.approvalSettings,
+                                            {
+                                              vm: ctx.vm,
+                                              vmId: ctx.vmId,
+                                              browser: ctx.browser,
+                                              computerMode,
+                                              signal: executionAbortController.signal,
+                                              hostMaster: hostReady,
+                                              rejectDesktopSubstitute,
+                                              localExec: (command, cwd) =>
+                                                sendLocalExecRequest(ctx, command, cwd),
+                                              hostComputer: (args) =>
+                                                sendHostComputerRequest(
+                                                  ctx,
+                                                  args,
+                                                  hostControl?.machineId ?? "",
+                                                ),
+                                            },
+                                          ),
+                                          BROWSER_TOOLS.has(tc.name)
+                                            ? ACTION_TIMEOUT_BROWSER_MS
+                                            : ACTION_TIMEOUT_TOOL_MS,
+                                          tc.id,
+                                          tc.name,
+                                        ),
+                                    );
         if (
           BROWSER_TOOLS.has(tc.name) &&
           !unadvertisedTool &&
@@ -2135,9 +2172,10 @@ ${server.cachedTools
                   computerMode,
                   signal: executionAbortController.signal,
                   hostMaster: hostReady,
+                  rejectDesktopSubstitute,
                   localExec: (command, cwd) => sendLocalExecRequest(ctx, command, cwd),
                   hostComputer: (args) =>
-                    sendHostComputerRequest(ctx, args, hostControl.machineId),
+                    sendHostComputerRequest(ctx, args, hostControl?.machineId ?? ""),
                 }),
                 ACTION_TIMEOUT_BROWSER_MS,
                 tc.id,
@@ -2430,13 +2468,17 @@ ${server.cachedTools
         }
 
         if (tc.name === "SendToUser" && !tr.isError) {
-          const rawContent = String(tc.args.content ?? "");
+          const modelContent = String(tc.args.content ?? "");
+          const rawContent = hostTask && !hostReady ? hostRefusal : modelContent;
           const endTurn = Boolean(tc.args.endTurn);
-          const honesty = enforceHonestSummary(rawContent, toolLog, {
-            computerMode,
-            browserConnectFailed: endTurn ? browserConnectFailed : null,
-            userPrompt: userPromptText,
-          });
+          const honesty =
+            hostTask && !hostReady
+              ? { content: rawContent, notes: [] as string[], blocked: false, unverified: false }
+              : enforceHonestSummary(rawContent, toolLog, {
+                  computerMode,
+                  browserConnectFailed: endTurn ? browserConnectFailed : null,
+                  userPrompt: userPromptText,
+                });
           const content = honesty.content;
           if (honesty.notes.length) {
             for (const note of honesty.notes) {
@@ -2603,21 +2645,19 @@ ${server.cachedTools
       // For retry, the failed tool result remains in model history and the next
       // inference retries the instruction. The counter above bounds retries.
       if (activeSkill && skillProgressIndex >= activeSkill.steps.length) break;
-      if (
-        endTurnFlag &&
-        !activeSkill &&
-        shouldNudgeDesktopUse({
-          desktopUsedThisTurn,
-          nudgeAlreadySent: computerUseNudgeSent,
-          userPrompt: userPromptText,
-          sendToUserContents,
-          endTurn: true,
-        }) &&
-        stepIndex < stepBudget
-      ) {
+      const turnNudge = desktopNudgeForTurn({
+        desktopUsedThisTurn,
+        nudgeAlreadySent: computerUseNudgeSent,
+        userPrompt: userPromptText,
+        sendToUserContents,
+        endTurn: true,
+        hostTask,
+        hostReady,
+      });
+      if (endTurnFlag && !activeSkill && turnNudge && stepIndex < stepBudget) {
         computerUseNudgeSent = true;
         endTurnFlag = false;
-        exchangeMessages.push({ role: "user", content: DESKTOP_NUDGE_MESSAGE });
+        exchangeMessages.push({ role: "user", content: turnNudge });
         ctx.send({
           type: "activity",
           agentId: ctx.agentId,

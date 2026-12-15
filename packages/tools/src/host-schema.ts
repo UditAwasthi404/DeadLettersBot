@@ -5,15 +5,24 @@ import { CONFIRM_CATEGORIES, HOST_ACTIONS, HOST_BATCH_LIMIT } from "./host-compu
 
 export {
   HOST_COMPUTER_DESCRIPTION,
+  HOST_COMPUTER_NUDGE,
   HOST_COMPUTER_OFF,
   HOST_COMPUTER_RULES,
+  HOST_CONTROL_FRESH_MS,
   KILL_SHORTCUT,
+  classifyHostControl,
   describeHostAction,
   filterCatalogForHostMaster,
+  hostControlRedisValue,
+  hostControlRefusal,
   hostRoutingParagraph,
+  isVmDesktopSubstitute,
   nextMasterFlags,
+  parseHostControlReport,
+  resolveHostSurface,
   routeComputerSurface,
 } from "./host-computer.ts";
+export type { HostBlocker, HostControlReport, HostHelperState } from "./host-computer.ts";
 
 const hostFields = {
   x: z.number().optional(),

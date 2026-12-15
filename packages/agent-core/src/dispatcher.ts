@@ -13,6 +13,7 @@ import {
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import { detachImage } from "@agentos/tools/computer";
+import { isVmDesktopSubstitute } from "@agentos/tools/host";
 import type { VMManager } from "@agentos/vm-manager";
 import { PermissionDeniedError, checkPermission } from "./permissions.ts";
 import type { CatalogTool } from "./tools/catalog.ts";
@@ -35,6 +36,11 @@ export interface DispatcherDeps {
   /** True only for the designated master bot while this desktop has host control on. */
   hostMaster?: boolean;
   hostComputer?: (args: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * When set, VM browser and local-shell tools are rejected before they run.
+   * Used when the turn is the user's real PC, so those tools cannot impersonate it.
+   */
+  rejectDesktopSubstitute?: string | null;
 }
 
 const COMPUTER_MODE_BLOCKED = new Set(["FetchURL", "SearchWeb", "WriteFile", "AppendFile"]);
@@ -94,6 +100,15 @@ export async function dispatchTool(
 ): Promise<ToolResult> {
   try {
     checkPermission(tc.name, catalog, policy);
+
+    if (deps.rejectDesktopSubstitute && isVmDesktopSubstitute(tc.name)) {
+      return {
+        toolCallId: tc.id,
+        name: tc.name,
+        result: { error: deps.rejectDesktopSubstitute },
+        isError: true,
+      };
+    }
 
     const blocked = computerModeBlock(tc.name, deps.computerMode);
     if (blocked) {

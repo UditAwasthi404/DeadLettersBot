@@ -48,6 +48,10 @@ export interface HostPublicState {
   runId: string;
   agentId: string;
   shortcut: string;
+  helper: "off" | "starting" | "running" | "failed" | "unknown";
+  helperError?: string;
+  gateway: "offline" | "pending" | "accepted" | "rejected";
+  gatewayDetail?: string;
 }
 
 interface StoredSettings {
@@ -116,13 +120,18 @@ export interface HostSession {
 
 export function createHostSession(options: {
   userData: string;
-  sendGateway: (frame: unknown) => void;
+  sendGateway: (frame: unknown) => boolean;
   broadcast: (channel: string, payload: unknown) => void;
 }): HostSession {
   const settingsPath = join(options.userData, "host-control.json");
   const settings = readSettings(settingsPath);
   const driver = createHostDriver(join(options.userData, "host-helper"));
   let phase: HostPhase = settings.optedIn ? "idle" : "off";
+  let helper: HostPublicState["helper"] = settings.optedIn ? "unknown" : "off";
+  let helperError = "";
+  let gatewayLink: HostPublicState["gateway"] = "offline";
+  let gatewayDetail = "";
+  let heartbeat: ReturnType<typeof setInterval> | null = null;
   let action = "";
   let runId = "";
   let agentId = "";
@@ -162,6 +171,10 @@ export function createHostSession(options: {
       runId,
       agentId,
       shortcut: process.platform === "darwin" ? "⌘⌥⇧K" : "Ctrl+Alt+Shift+K",
+      helper,
+      ...(helperError ? { helperError } : {}),
+      gateway: gatewayLink,
+      ...(gatewayDetail ? { gatewayDetail } : {}),
     };
   }
 
@@ -194,14 +207,39 @@ export function createHostSession(options: {
     emitStatus();
   }
 
+  async function refreshHelper(): Promise<void> {
+    if (!settings.optedIn) {
+      helper = "off";
+      helperError = "";
+      driver.stop();
+      return;
+    }
+    if (helper !== "running") helper = "starting";
+    try {
+      await driver.probe();
+      helper = "running";
+      helperError = "";
+    } catch (error) {
+      helper = "failed";
+      helperError = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+      console.warn("[host] helper failed", helperError);
+    }
+  }
+
   function publishState(): void {
-    options.sendGateway({
+    const sent = options.sendGateway({
       type: "hostControlState",
       enabled: settings.optedIn,
       masterBotId: settings.masterBotId,
       machineId: settings.machineId,
       mouseSpeed: settings.mouseSpeed,
+      helper,
+      helperError,
+      updatedAt: Date.now(),
     });
+    gatewayLink = sent ? (gatewayLink === "accepted" ? "accepted" : "pending") : "offline";
+    if (!sent) gatewayDetail = "The desktop socket is not open.";
+    emitStatus();
   }
 
   function registerKillShortcut(): void {
@@ -594,10 +632,13 @@ export function createHostSession(options: {
       if (on) await promptPermissions();
       if (!on) {
         driver.stop();
+        helper = "off";
+        helperError = "";
         setPhase("off");
       } else if (phase === "off") setPhase("idle");
       persist();
       registerKillShortcut();
+      if (on) await refreshHelper();
       publishState();
       emitStatus();
       return state();
@@ -636,6 +677,11 @@ export function createHostSession(options: {
       resumeSession();
       return state();
     });
+    ipcMain.handle("host:retry", async () => {
+      if (settings.optedIn) await refreshHelper();
+      publishState();
+      return state();
+    });
     ipcMain.on("host:chip-stop", () => {
       const next = reduceKillSwitch(killState, { type: "stop" });
       killState = next.state;
@@ -648,12 +694,28 @@ export function createHostSession(options: {
     screen.on("display-removed", () => {
       if (phase === "controlling" || phase === "paused") showChrome();
     });
+    if (settings.optedIn) {
+      void refreshHelper().then(() => publishState());
+    }
+    heartbeat = setInterval(() => {
+      void (async () => {
+        if (settings.optedIn) await refreshHelper();
+        publishState();
+      })();
+    }, 20_000);
   }
 
   return {
     start,
     publishState,
     onGatewayFrame: (frameMessage) => {
+      if (frameMessage.type === "hostControlAck") {
+        const ack = frameMessage as { ok?: boolean; detail?: string };
+        gatewayLink = ack.ok === false ? "rejected" : "accepted";
+        gatewayDetail = typeof ack.detail === "string" ? ack.detail.slice(0, 300) : "";
+        emitStatus();
+        return;
+      }
       if (frameMessage.type === "hostComputerRequest") {
         void handle(frameMessage as HostComputerRequest).catch((error) => {
           const request = frameMessage as HostComputerRequest;
@@ -683,6 +745,8 @@ export function createHostSession(options: {
         setPhase(settings.optedIn ? "idle" : "off");
     },
     destroy: () => {
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
       stopPoll();
       unregisterEscape();
       if (globalShortcut.isRegistered(KILL_SHORTCUT)) globalShortcut.unregister(KILL_SHORTCUT);

@@ -202,7 +202,7 @@ export function hostRoutingParagraph(surface: "host" | "vm" | "split"): string {
 }
 
 const HOST_CUES =
-  /\b(my computer|my pc|this (?:pc|computer|machine|desktop)|local (?:app|file|folder|machine)|on my (?:desktop|machine|computer)|file explorer|finder|notepad|excel|word|powerpoint|outlook|vscode|visual studio code|system settings|control panel|desktop app|this screen)\b/i;
+  /\b(my computer|my pc|this (?:pc|computer|machine|desktop)|my desktop|local (?:app|file|folder|machine)|on my (?:desktop|machine|computer)|file explorer|finder|notepad|excel|word|powerpoint|outlook|vscode|visual studio code|system settings|control panel|desktop app|this screen|taskbar|start menu|monitors?)\b/i;
 
 const WEB_CUES =
   /\b(https?:\/\/|website|web ?page|browser tab|google\.com|youtube|in the browser|on the web)\b/i;
@@ -222,6 +222,158 @@ export function filterCatalogForHostMaster<T extends { name: string }>(
   if (hostReady) return [...catalog];
   return catalog.filter((tool) => tool.name !== "HostComputer");
 }
+
+/** How long a desktop report stays fresh. The desktop heartbeats well inside this. */
+export const HOST_CONTROL_FRESH_MS = 120_000;
+
+export type HostHelperState = "off" | "starting" | "running" | "failed" | "unknown";
+
+export type HostBlocker =
+  | "ready"
+  | "not_master"
+  | "not_opted_in"
+  | "desktop_offline"
+  | "helper_failed";
+
+export interface HostControlReport {
+  enabled: boolean;
+  /** Informational. The database master flag decides who may drive; a missing id does not. */
+  masterBotId: string | null;
+  machineId: string;
+  updatedAt: number;
+  helper: HostHelperState;
+  helperError: string;
+}
+
+export function normalizeHostHelper(value: unknown): HostHelperState {
+  if (value === "off" || value === "starting" || value === "running" || value === "failed")
+    return value;
+  return "unknown";
+}
+
+/**
+ * Persist a desktop report. A stale or unknown master id must not drop opt-in:
+ * the runner keys off the bot's host_master column plus this enabled flag.
+ */
+export function hostControlRedisValue(input: {
+  enabled: boolean;
+  masterBotId: string | null;
+  masterIsValid: boolean;
+  machineId: string;
+  helper?: unknown;
+  helperError?: unknown;
+  now: number;
+}): { report: HostControlReport; detail: string } {
+  const pinned = input.masterIsValid ? input.masterBotId : null;
+  const detail =
+    input.masterBotId && !input.masterIsValid
+      ? "The desktop named a bot that is not the master. Opt-in is still saved."
+      : "";
+  return {
+    report: {
+      enabled: input.enabled,
+      masterBotId: pinned,
+      machineId: input.machineId.slice(0, 80),
+      updatedAt: input.now,
+      helper: normalizeHostHelper(input.helper),
+      helperError: typeof input.helperError === "string" ? input.helperError.slice(0, 300) : "",
+    },
+    detail,
+  };
+}
+
+export function parseHostControlReport(raw: string | null): HostControlReport | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      enabled?: unknown;
+      masterBotId?: unknown;
+      machineId?: unknown;
+      updatedAt?: unknown;
+      helper?: unknown;
+      helperError?: unknown;
+    };
+    if (typeof parsed.machineId !== "string" || !parsed.machineId) return null;
+    return {
+      enabled: parsed.enabled === true,
+      masterBotId: typeof parsed.masterBotId === "string" ? parsed.masterBotId : null,
+      machineId: parsed.machineId,
+      updatedAt:
+        typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt)
+          ? parsed.updatedAt
+          : 0,
+      helper: normalizeHostHelper(parsed.helper),
+      helperError: typeof parsed.helperError === "string" ? parsed.helperError : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function classifyHostControl(input: {
+  role: string;
+  hostMaster: boolean;
+  report: HostControlReport | null;
+  now: number;
+}): HostBlocker {
+  if (input.role === "subagent" || input.hostMaster !== true) return "not_master";
+  const report = input.report;
+  if (!report || input.now - report.updatedAt > HOST_CONTROL_FRESH_MS) return "desktop_offline";
+  if (!report.enabled) return "not_opted_in";
+  if (report.helper === "failed") return "helper_failed";
+  return "ready";
+}
+
+/** "host" forces this PC, "vm" forces the cloud browser, otherwise the prompt is routed. */
+export function resolveHostSurface(
+  prompt: string,
+  explicit?: string | null,
+): "host" | "split" | "neither" {
+  if (explicit === "host") return "host";
+  if (explicit === "vm") return "neither";
+  const routed = routeComputerSurface(prompt);
+  if (routed === "host") return "host";
+  if (routed === "split") return "split";
+  return "neither";
+}
+
+export function hostControlRefusal(input: {
+  blocker: Exclude<HostBlocker, "ready">;
+  helperError?: string;
+}): string {
+  const fix =
+    input.blocker === "not_master"
+      ? "This bot is not the master, so HostComputer is not available. In the chat banner choose Make master, or open Settings → This computer and check this bot. Only one bot can be master."
+      : input.blocker === "not_opted_in"
+        ? "This bot is the master, but Control this computer is off, so HostComputer is not available. In the chat banner choose Turn on control of this PC, or open Settings → This computer and check Control this computer."
+        : input.blocker === "desktop_offline"
+          ? "Host control is not connected to this desktop, so HostComputer is not available. Open DeadLetterBot on this PC, wait until Settings → This computer says Host control: on, connected, helper running, then try again."
+          : `The Windows, Mac, or Linux input helper failed to start${input.helperError ? `: ${input.helperError}` : ""}. HostComputer is not available until it is running. The same error is in Settings → This computer. On Windows the helper is a PowerShell script launched with -ExecutionPolicy Bypass from this app's data folder.`;
+  return `${fix} Tell the user that reason and that fix. Do not call Computer, RequestLocalExec, RunShell, or any browser tool, and do not claim those are this PC. The cloud Linux VM is a different machine.`;
+}
+
+const VM_DESKTOP_SUBSTITUTES = new Set([
+  "Computer",
+  "RequestLocalExec",
+  "RunShell",
+  "WriteFile",
+  "AppendFile",
+  "BrowserNavigate",
+  "BrowserClick",
+  "BrowserType",
+  "BrowserScreenshot",
+  "BrowserExtractContent",
+  "BrowserScroll",
+  "BrowserWaitForElement",
+  "BrowserEvaluate",
+]);
+
+export function isVmDesktopSubstitute(toolName: string): boolean {
+  return VM_DESKTOP_SUBSTITUTES.has(toolName);
+}
+
+export const HOST_COMPUTER_NUDGE =
+  "[AgentOS runtime]\nThis task is on the user's real computer. Call HostComputer (screenshot, then click or type). Do not call Computer, RequestLocalExec, or the VM browser, and do not tell the user to do it themselves.";
 
 export function nextMasterFlags<T extends { id: string; hostMaster: boolean }>(
   bots: readonly T[],

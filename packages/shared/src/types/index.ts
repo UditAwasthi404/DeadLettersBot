@@ -29,6 +29,7 @@ export type {
   HostComputerProgressFrame,
   HostComputerRequestFrame,
   HostComputerResultFrame,
+  HostControlAckFrame,
   HostControlStateFrame,
   LocalExecRequestFrame,
   LocalExecResultFrame,

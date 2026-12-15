@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld("agentOS", {
     getLog: () => ipcRenderer.invoke("host:getLog"),
     stop: () => ipcRenderer.invoke("host:stop"),
     resume: () => ipcRenderer.invoke("host:resume"),
+    retry: () => ipcRenderer.invoke("host:retry"),
     onStatus: (handler: (state: unknown) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, state: unknown) => handler(state);
       ipcRenderer.on("host:status", listener);
@@ -93,9 +94,11 @@ contextBridge.exposeInMainWorld("agentOS", {
   perf: {
     appendRun: (record: unknown) => ipcRenderer.invoke("perf:append", record) as Promise<void>,
   },
-  notify: (title: string, body: string) => ipcRenderer.invoke("app:notify", title, body) as Promise<void>,
+  notify: (title: string, body: string) =>
+    ipcRenderer.invoke("app:notify", title, body) as Promise<void>,
   crash: {
-    setEnabled: (enabled: boolean) => ipcRenderer.invoke("crash:setEnabled", enabled) as Promise<void>,
+    setEnabled: (enabled: boolean) =>
+      ipcRenderer.invoke("crash:setEnabled", enabled) as Promise<void>,
     write: (report: { kind: string; message: string; stack?: string }) =>
       ipcRenderer.invoke("crash:write", report) as Promise<void>,
   },

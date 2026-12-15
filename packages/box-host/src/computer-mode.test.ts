@@ -60,13 +60,31 @@ describe("computer mode policy", () => {
       { name: "Computer", args: { action: "new_tab" }, ok: true },
       { name: "Computer", args: { action: "scroll" }, ok: true },
       { name: "FetchURL", args: { url: "https://example.com" }, ok: true },
-      { name: "Computer", args: { action: "navigate" }, ok: false, error: "browser page not connected" },
+      {
+        name: "Computer",
+        args: { action: "navigate" },
+        ok: false,
+        error: "browser page not connected",
+      },
     ];
     expect(countBrowserActions(log)).toBe(3);
     expect(successfulNavigateCount(log)).toBe(1);
-    expect(detectFallbacks(log)).toEqual([
-      "Fallback used: FetchURL instead of browser navigate",
-    ]);
+    expect(detectFallbacks(log)).toEqual(["Fallback used: FetchURL instead of browser navigate"]);
+  });
+
+  test("HostComputer on the real PC is computer work, not a failed VM browser run", () => {
+    const log = [
+      { name: "HostComputer", args: { action: "screenshot" }, ok: true, resultOk: true },
+      { name: "HostComputer", args: { action: "type", text: "hello" }, ok: true, resultOk: true },
+    ];
+    const enforced = enforceHonestSummary(
+      "Opened Notepad on the desktop and typed the test line.",
+      log,
+      { computerMode: true },
+    );
+    expect(enforced.content).not.toMatch(/couldn't finish the computer task in the real browser/);
+    expect(enforced.content).toMatch(/Notepad/);
+    expect(enforced.blocked).toBe(false);
   });
 
   test("fail-loud honesty when browser never worked and summary claims success", () => {
@@ -101,9 +119,9 @@ describe("computer mode policy", () => {
   test("detects disconnect-style errors for reconnect", () => {
     expect(isBrowserDisconnectError({ error: "browser page not connected" })).toBe(true);
     expect(isBrowserDisconnectError({ error: "Target closed" })).toBe(true);
-    expect(
-      isBrowserDisconnectError({ error: browserFailureMessage("CDP endpoint refused") }),
-    ).toBe(true);
+    expect(isBrowserDisconnectError({ error: browserFailureMessage("CDP endpoint refused") })).toBe(
+      true,
+    );
     expect(isBrowserDisconnectError({ error: "element not found" })).toBe(false);
   });
 
@@ -247,14 +265,23 @@ describe("honest endTurn walk-back", () => {
       [
         navigated,
         missedClick,
-        { name: "Computer", args: { action: "snapshot", expect: "Thanks" }, ok: true, verified: true },
+        {
+          name: "Computer",
+          args: { action: "snapshot", expect: "Thanks" },
+          ok: true,
+          verified: true,
+        },
       ],
       opts,
     );
     expect(proved.blocked).toBe(false);
     const waited = enforceHonestSummary(
       "Done — submitted the form.",
-      [navigated, missedClick, { name: "Computer", args: { action: "wait_for", text: "Thanks" }, ok: true }],
+      [
+        navigated,
+        missedClick,
+        { name: "Computer", args: { action: "wait_for", text: "Thanks" }, ok: true },
+      ],
       opts,
     );
     expect(waited.blocked).toBe(false);
@@ -262,7 +289,12 @@ describe("honest endTurn walk-back", () => {
       "Done — submitted the form.",
       [
         navigated,
-        { name: "Computer", args: { action: "wait_for", text: "Thanks" }, ok: false, error: "Did not see Thanks" },
+        {
+          name: "Computer",
+          args: { action: "wait_for", text: "Thanks" },
+          ok: false,
+          error: "Did not see Thanks",
+        },
       ],
       opts,
     );
@@ -272,7 +304,10 @@ describe("honest endTurn walk-back", () => {
   test("plan rows never judge the task, even with verified:false", () => {
     const enforced = enforceHonestSummary(
       "Done — read the page.",
-      [navigated, { name: "Computer", args: { action: "plan", plan: "1. read" }, ok: true, verified: false }],
+      [
+        navigated,
+        { name: "Computer", args: { action: "plan", plan: "1. read" }, ok: true, verified: false },
+      ],
       opts,
     );
     expect(enforced.blocked).toBe(false);
@@ -285,7 +320,11 @@ describe("honest endTurn walk-back", () => {
       ok: false,
       error: "submit blocked: form values mismatch",
     };
-    const claimed = enforceHonestSummary("Done — submitted the form.", [navigated, failedSubmit], opts);
+    const claimed = enforceHonestSummary(
+      "Done — submitted the form.",
+      [navigated, failedSubmit],
+      opts,
+    );
     expect(claimed.blocked).toBe(true);
     expect(claimed.unverified).toBe(true);
     expect(claimed.notes.some((note) => /\(click\) failed/.test(note))).toBe(true);
@@ -293,7 +332,10 @@ describe("honest endTurn walk-back", () => {
 
     const okFalse = enforceHonestSummary(
       "Purchase complete — order placed.",
-      [navigated, { name: "Computer", args: { action: "click", ref: "@e4" }, ok: true, resultOk: false }],
+      [
+        navigated,
+        { name: "Computer", args: { action: "click", ref: "@e4" }, ok: true, resultOk: false },
+      ],
       opts,
     );
     expect(okFalse.blocked).toBe(true);
@@ -301,9 +343,7 @@ describe("honest endTurn walk-back", () => {
 
   test('rejects "full list on the site" data-extraction escapes', () => {
     expect(
-      isSiteEscapeAnswer(
-        "Found 100 listings for node.js on Indeed. The full list is on the site.",
-      ),
+      isSiteEscapeAnswer("Found 100 listings for node.js on Indeed. The full list is on the site."),
     ).toBe(true);
     const note = listAnswerIncomplete(
       "Found 100 listings for node.js. The full list is on the site.",
@@ -341,7 +381,7 @@ describe("honest endTurn walk-back", () => {
             args: { action: "snapshot" },
             ok: true,
             result:
-              "[text] snapshot s1 page 1/4\n@e1 link \"Sponsored\"\nPAGE 1/4, more content below: call snapshot with page=2 or scroll",
+              '[text] snapshot s1 page 1/4\n@e1 link "Sponsored"\nPAGE 1/4, more content below: call snapshot with page=2 or scroll',
           },
         ],
       }),
@@ -358,7 +398,9 @@ describe("honest endTurn walk-back", () => {
       const enforced = enforceHonestSummary(summary, [navigated, missedClick], opts);
       expect(enforced.blocked).toBe(false);
     }
-    expect(summaryClaimsSuccess("Done! I couldn't find a cheaper flight, but booked this one.")).toBe(true);
+    expect(
+      summaryClaimsSuccess("Done! I couldn't find a cheaper flight, but booked this one."),
+    ).toBe(true);
     expect(summaryClaimsSuccess("I have not done the submission yet.")).toBe(false);
     expect(summaryClaimsSuccess("Here are the three headlines on the page.")).toBe(false);
   });
@@ -366,7 +408,11 @@ describe("honest endTurn walk-back", () => {
   test("set_field and fill_form readback counts as their verdict", () => {
     const filled = enforceHonestSummary(
       "Filled the form.",
-      [navigated, missedClick, { name: "Computer", args: { action: "fill_form", mapping: { Name: "Ada" } }, ok: true }],
+      [
+        navigated,
+        missedClick,
+        { name: "Computer", args: { action: "fill_form", mapping: { Name: "Ada" } }, ok: true },
+      ],
       opts,
     );
     expect(filled.blocked).toBe(false);
@@ -396,7 +442,11 @@ describe("honest endTurn walk-back", () => {
     };
     const resolved = enforceHonestSummary(
       "Deleted the item.",
-      [navigated, heldClick, { name: "Computer", args: { action: "dialog", accept: true }, ok: true, verified: true }],
+      [
+        navigated,
+        heldClick,
+        { name: "Computer", args: { action: "dialog", accept: true }, ok: true, verified: true },
+      ],
       opts,
     );
     expect(resolved.blocked).toBe(false);
@@ -410,10 +460,16 @@ describe("honest endTurn walk-back", () => {
   test("latestComputerVerdict reports failed, unknown, and none", () => {
     expect(latestComputerVerdict([]).state).toBe("none");
     expect(
-      latestComputerVerdict([navigated, { name: "Computer", args: { action: "vault_fill" }, ok: true }]),
+      latestComputerVerdict([
+        navigated,
+        { name: "Computer", args: { action: "vault_fill" }, ok: true },
+      ]),
     ).toEqual({ state: "unknown", action: "vault_fill" });
     expect(
-      latestComputerVerdict([navigated, { name: "Computer", args: { action: "type" }, ok: false, error: "x" }]),
+      latestComputerVerdict([
+        navigated,
+        { name: "Computer", args: { action: "type" }, ok: false, error: "x" },
+      ]),
     ).toEqual({ state: "failed", action: "type" });
   });
 
@@ -459,12 +515,20 @@ describe("computerResultFlags", () => {
       {
         ok: true,
         action: "batch",
-        steps: [{ ok: true, action: "type", verified: true }, { ok: true, action: "snapshot" }],
+        steps: [
+          { ok: true, action: "type", verified: true },
+          { ok: true, action: "snapshot" },
+        ],
       },
     );
     expect(typed.verified).toBe(true);
     const checked = computerResultFlags(
-      { actions: [{ action: "click", ref: "@e3" }, { action: "wait", expect: "Saved" }] },
+      {
+        actions: [
+          { action: "click", ref: "@e3" },
+          { action: "wait", expect: "Saved" },
+        ],
+      },
       {
         ok: true,
         action: "batch",
@@ -476,7 +540,12 @@ describe("computerResultFlags", () => {
     );
     expect(checked.verified).toBe(true);
     const askUser = computerResultFlags(
-      { actions: [{ action: "type", ref: "@e2", text: "x" }, { action: "click", ref: "@e9" }] },
+      {
+        actions: [
+          { action: "type", ref: "@e2", text: "x" },
+          { action: "click", ref: "@e9" },
+        ],
+      },
       {
         ok: false,
         action: "batch",

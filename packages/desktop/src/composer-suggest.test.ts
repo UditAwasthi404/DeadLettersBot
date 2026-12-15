@@ -31,11 +31,15 @@ describe("composer suggestions", () => {
     expect(matches.map((item) => item.insert)).toEqual(["@ind-sl-score.pdf "]);
   });
 
-  test("marks a computer-mode send so search does not hide the browser", () => {
-    expect(withComposerMode("what is the score", "computer")).toMatch(/computer browser/);
-    expect(withComposerMode("open the browser and check", "computer")).toBe(
-      "open the browser and check",
-    );
+  test("marks a VM send so search does not hide the browser", () => {
+    expect(withComposerMode("what is the score", "vm")).toMatch(/computer browser/);
+    expect(withComposerMode("open the browser and check", "vm")).toBe("open the browser and check");
     expect(withComposerMode("what is the score", "chat")).toBe("what is the score");
+  });
+
+  test("marks This PC without calling it the VM browser", () => {
+    expect(withComposerMode("list the open windows", "host")).toMatch(/^On this PC/);
+    expect(withComposerMode("list the open windows", "host")).not.toMatch(/browser/);
+    expect(withComposerMode("open Notepad on this PC", "host")).toBe("open Notepad on this PC");
   });
 });
