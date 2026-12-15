@@ -3905,6 +3905,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setConnectOpen(true);
       return;
     }
+    if (fix === "resume") {
+      try {
+        setHostState(await window.agentOS.host.resume());
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     try {
       setHostState(await window.agentOS.host.retry());
     } catch (err) {
@@ -7757,6 +7765,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                           <span className="sp-agent-row-title">This computer</span>
                           <span className="sp-agent-row-sub">{chatHostStatus.line}</span>
                         </span>
+                        {hostState?.phase === "paused" ? (
+                          <button
+                            type="button"
+                            className="host-resume"
+                            onClick={() => void applyHostFix("resume")}
+                          >
+                            Resume
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   </section>

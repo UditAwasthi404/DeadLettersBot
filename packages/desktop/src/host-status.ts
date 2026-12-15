@@ -1,6 +1,6 @@
 import type { HostUiState } from "./host-ui.ts";
 
-export type HostFix = "master" | "opt-in" | "connect" | "helper" | "gateway" | null;
+export type HostFix = "master" | "opt-in" | "connect" | "helper" | "gateway" | "resume" | null;
 
 export interface HostControlStatus {
   line: string;
@@ -86,8 +86,8 @@ export function hostControlStatus(input: {
     return {
       line: "Host control: on, connected, paused",
       ready: true,
-      fix: null,
-      fixLabel: "",
+      fix: "resume",
+      fixLabel: "Resume",
     };
   }
   if (input.helper !== "running") {
