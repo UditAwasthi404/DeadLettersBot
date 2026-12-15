@@ -34,6 +34,7 @@ describe("Windows host helper launch", () => {
     expect(source).toContain("SendInput");
     expect(source).toContain("Add-Type");
     expect(source).toContain("ready = $true; error = $msg");
+    expect(source).toContain('kind\\":\\"click\\"');
     expect(source).toMatch(/ExecutionPolicy", "Bypass"/);
   });
 });

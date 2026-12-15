@@ -27,8 +27,12 @@ import {
   type MouseSpeed,
   buildHostLogEntry,
   describeHostAction,
+  HOST_TAKEOVER_GRACE_MS,
+  armHostGrace,
+  detectUserClick,
   detectUserKey,
   detectUserMouse,
+  shouldAutoResumeHostPause,
   downscaleSize,
   executeHostRequest,
   frameSample,
@@ -143,6 +147,11 @@ export function createHostSession(options: {
   let commandedAt = 0;
   let previousCursor = { x: 0, y: 0 };
   let botTypedAt = 0;
+  let botClickedAt = 0;
+  let graceUntil = 0;
+  let lastInputAt = 0;
+  /** Stop and the kill switch hold the pause. A mouse takeover does not. */
+  let pauseHeld = false;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let killState = reduceKillSwitch(initialKillSwitch(), {
     type: "session",
@@ -154,9 +163,17 @@ export function createHostSession(options: {
   const chipPreload = join(__dirname, "host-preload.js");
 
   driver.onUser((kind) => {
-    if (kind !== "key" || phase !== "controlling") return;
-    if (!detectUserKey({ at: Date.now(), botTypedAt })) return;
-    takeover("key");
+    const now = Date.now();
+    if (kind === "key") {
+      if (!detectUserKey({ at: now, botTypedAt, graceUntil })) return;
+      if (phase === "controlling") takeover("key");
+      else if (phase === "paused") lastInputAt = now;
+      return;
+    }
+    if (kind !== "click") return;
+    if (!detectUserClick({ at: now, botClickedAt, graceUntil })) return;
+    if (phase === "controlling") takeover("mouse");
+    else if (phase === "paused") lastInputAt = now;
   });
 
   function state(): HostPublicState {
@@ -186,7 +203,12 @@ export function createHostSession(options: {
     writeFileSync(settingsPath, JSON.stringify(settings));
   }
 
+  function extendGrace(now = Date.now()): void {
+    graceUntil = Math.max(graceUntil, armHostGrace(now, HOST_TAKEOVER_GRACE_MS));
+  }
+
   function setPhase(next: HostPhase): void {
+    if (next === "controlling" && phase !== "controlling") extendGrace();
     phase = next;
     killState = reduceKillSwitch(killState, { type: "session", session: next }).state;
     if (next === "controlling") {
@@ -195,7 +217,7 @@ export function createHostSession(options: {
       showChrome();
     } else if (next === "paused") {
       unregisterEscape();
-      stopPoll();
+      startPoll();
       showChrome();
     } else {
       unregisterEscape();
@@ -394,18 +416,25 @@ export function createHostSession(options: {
     const cursor = screen.getCursorScreenPoint();
     previousCursor = { x: cursor.x, y: cursor.y };
     pollTimer = setInterval(() => {
-      if (phase !== "controlling") return;
       const current = screen.getCursorScreenPoint();
       const now = Date.now();
+      const point = { x: current.x, y: current.y };
       const moved = detectUserMouse({
         previous: previousCursor,
-        current: { x: current.x, y: current.y },
+        current: point,
         commanded,
         commandedAt,
         now,
+        graceUntil,
       });
-      previousCursor = { x: current.x, y: current.y };
-      if (moved) takeover("mouse");
+      previousCursor = point;
+      if (phase === "controlling") {
+        if (moved) takeover("mouse");
+        return;
+      }
+      if (phase !== "paused" || pauseHeld) return;
+      if (moved) lastInputAt = now;
+      if (shouldAutoResumeHostPause({ held: pauseHeld, lastInputAt, now })) resumeSession();
     }, 50);
   }
 
@@ -416,7 +445,9 @@ export function createHostSession(options: {
   }
 
   function takeover(kind: "mouse" | "key"): void {
-    if (phase !== "controlling") return;
+    if (phase !== "controlling" || pauseHeld) return;
+    if (Date.now() < graceUntil) return;
+    lastInputAt = Date.now();
     pendingUser = kind;
     action = kind === "key" ? "Paused — you typed" : "Paused — you moved the mouse";
     setPhase("paused");
@@ -427,6 +458,7 @@ export function createHostSession(options: {
 
   function stopSession(): void {
     halted = true;
+    pauseHeld = true;
     pendingUser = null;
     const stoppingRun = runId;
     const stoppingAgent = agentId;
@@ -441,7 +473,9 @@ export function createHostSession(options: {
   function resumeSession(): void {
     if (!settings.optedIn || phase !== "paused") return;
     halted = false;
+    pauseHeld = false;
     pendingUser = null;
+    extendGrace();
     setPhase("controlling");
     if (runId && agentId) options.sendGateway({ type: "resume", agentId, runId });
   }
@@ -496,6 +530,7 @@ export function createHostSession(options: {
     action = describeHostAction(String(args.action ?? "screenshot"), args);
     runId = request.runId;
     agentId = request.agentId;
+    if (phase === "idle" || phase === "off") pauseHeld = false;
     if (settings.optedIn && phase !== "paused") setPhase("controlling");
     else emitStatus();
     options.sendGateway({
@@ -554,7 +589,9 @@ export function createHostSession(options: {
         }
       },
       button: async (button, count) => {
-        botTypedAt = Date.now();
+        const now = Date.now();
+        botTypedAt = now;
+        botClickedAt = now;
         await driver.button(button, count);
       },
       drag: async (path, delayMs) => {
@@ -588,6 +625,7 @@ export function createHostSession(options: {
       options.sendGateway({ type: "pause", agentId: request.agentId, runId: request.runId });
     }
     if (result.stopped) stopSession();
+    else if (!result.paused) extendGrace();
     remember(
       buildHostLogEntry({
         at: Date.now(),

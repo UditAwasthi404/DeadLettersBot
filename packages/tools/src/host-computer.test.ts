@@ -10,8 +10,11 @@ import {
   assertSingleMaster,
   classifyHostControl,
   classifyHostRisk,
+  detectUserClick,
   detectUserKey,
   detectUserMouse,
+  hostPauseFollowup,
+  shouldAutoResumeHostPause,
   dipToPhysical,
   downscaleSize,
   executeHostRequest,
@@ -396,6 +399,68 @@ describe("kill switch", () => {
     ).toBe(false);
     expect(detectUserKey({ at: 500, botTypedAt: 490 })).toBe(false);
     expect(detectUserKey({ at: 500, botTypedAt: 100 })).toBe(true);
+  });
+
+  test("ignores the send click and the helper's own pointer, then resumes after idle", () => {
+    const graceUntil = 3_000;
+    expect(
+      detectUserMouse({
+        previous: { x: 0, y: 0 },
+        current: { x: 200, y: 0 },
+        commanded: null,
+        commandedAt: 0,
+        now: 1_000,
+        graceUntil,
+      }),
+    ).toBe(false);
+    expect(
+      detectUserMouse({
+        previous: { x: 0, y: 0 },
+        current: { x: 400, y: 0 },
+        commanded: { x: 400, y: 0 },
+        commandedAt: 1_000,
+        now: 6_000,
+        graceUntil,
+      }),
+    ).toBe(false);
+    expect(
+      detectUserMouse({
+        previous: { x: 0, y: 0 },
+        current: { x: 8, y: 0 },
+        commanded: null,
+        commandedAt: 0,
+        now: 6_000,
+        graceUntil,
+      }),
+    ).toBe(false);
+    expect(
+      detectUserMouse({
+        previous: { x: 0, y: 0 },
+        current: { x: 80, y: 40 },
+        commanded: { x: 10, y: 10 },
+        commandedAt: 1_000,
+        now: 6_000,
+        graceUntil,
+      }),
+    ).toBe(true);
+    expect(detectUserKey({ at: 1_000, botTypedAt: 0, graceUntil })).toBe(false);
+    expect(detectUserKey({ at: 4_000, botTypedAt: 0, graceUntil })).toBe(true);
+    expect(detectUserClick({ at: 1_000, botClickedAt: 0, graceUntil })).toBe(false);
+    expect(detectUserClick({ at: 4_000, botClickedAt: 3_900, graceUntil })).toBe(false);
+    expect(detectUserClick({ at: 4_500, botClickedAt: 0, graceUntil })).toBe(true);
+    expect(
+      shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 3_000 }),
+    ).toBe(true);
+    expect(
+      shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 2_500 }),
+    ).toBe(false);
+    expect(shouldAutoResumeHostPause({ held: true, lastInputAt: 1_000, now: 9_000 })).toBe(
+      false,
+    );
+    expect(hostPauseFollowup({ waits: 0, resumed: true }).result.retry).toBe(true);
+    expect(hostPauseFollowup({ waits: 0, resumed: true }).result.error).toMatch(/again/);
+    expect(hostPauseFollowup({ waits: 0, resumed: false }).waits).toBe(1);
+    expect(hostPauseFollowup({ waits: 3, resumed: false }).result.error).toMatch(/Resume/);
   });
 });
 

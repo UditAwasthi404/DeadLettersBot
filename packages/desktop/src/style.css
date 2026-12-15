@@ -1161,6 +1161,7 @@ html[data-platform="win"] .chat-header {
   font-size: 13px;
 }
 
+.host-resume,
 .host-setup-banner button {
   flex: none;
   border: 0;

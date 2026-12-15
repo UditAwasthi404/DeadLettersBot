@@ -55,7 +55,7 @@ export interface HostDriver {
   launchApp(target: string): Promise<void>;
   /** Start the helper and surface compile or launch errors. Safe to call more than once. */
   probe(): Promise<void>;
-  onUser(listener: (kind: "mouse" | "key") => void): () => void;
+  onUser(listener: (kind: "mouse" | "key" | "click") => void): () => void;
   stop(): void;
 }
 
@@ -80,7 +80,7 @@ export function createHostDriver(helperDir: string): HostDriver {
     reject: (error: Error) => void;
     timer: ReturnType<typeof setTimeout>;
   }> = [];
-  let userListener: ((kind: "mouse" | "key") => void) | null = null;
+  let userListener: ((kind: "mouse" | "key" | "click") => void) | null = null;
   let stderr = "";
 
   function failAll(error: Error): void {
@@ -97,7 +97,10 @@ export function createHostDriver(helperDir: string): HostDriver {
     } catch {
       return;
     }
-    if (message.event === "user" && (message.kind === "mouse" || message.kind === "key")) {
+    if (
+      message.event === "user" &&
+      (message.kind === "mouse" || message.kind === "key" || message.kind === "click")
+    ) {
       userListener?.(message.kind);
       return;
     }
@@ -330,6 +333,12 @@ public static class HostInput {
     while (running) {
       Thread.Sleep(40);
       if (Environment.TickCount < botUntil) continue;
+      int[] buttons = new int[] { 1, 2 };
+      bool clicked = false;
+      foreach (int vk in buttons) {
+        if ((GetAsyncKeyState(vk) & 0x8000) != 0) { Write("{\"event\":\"user\",\"kind\":\"click\"}"); botUntil = Environment.TickCount + 400; clicked = true; break; }
+      }
+      if (clicked) continue;
       foreach (int vk in keys) {
         if ((GetAsyncKeyState(vk) & 0x8000) != 0) { Write("{\"event\":\"user\",\"kind\":\"key\"}"); botUntil = Environment.TickCount + 400; break; }
       }

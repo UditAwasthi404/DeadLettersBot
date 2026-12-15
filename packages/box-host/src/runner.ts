@@ -75,6 +75,7 @@ import {
   describeHostAction,
   filterCatalogForHostMaster,
   hostControlRefusal,
+  hostPauseFollowup,
   hostRoutingParagraph,
   isVmDesktopSubstitute,
   parseHostControlReport,
@@ -340,14 +341,26 @@ function estimateTokens(messages: ModelMessage[]): number {
   return Math.ceil(JSON.stringify(lean).length / 3.5 + images * 1_600);
 }
 
-async function waitIfPaused(ctx: RunContext): Promise<"run" | "cancelled"> {
+async function waitIfPaused(
+  ctx: RunContext,
+  maxMs = 15 * 60 * 1000,
+  onTimeout: "cancelled" | "still_paused" = "cancelled",
+): Promise<"run" | "cancelled" | "still_paused"> {
   const started = Date.now();
   while ((await ctx.redis.get(`run:${ctx.runId}:paused`)) === "1") {
     if (await isCancelled(ctx.redis, ctx.runId)) return "cancelled";
-    if (Date.now() - started > 15 * 60 * 1000) return "cancelled";
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (Date.now() - started > maxMs) return onTimeout;
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
   return (await isCancelled(ctx.redis, ctx.runId)) ? "cancelled" : "run";
+}
+
+const hostPauseWaits = new Map<string, number>();
+
+function hostResultPaused(value: unknown): boolean {
+  return Boolean(
+    value && typeof value === "object" && (value as { paused?: unknown }).paused === true,
+  );
 }
 
 function activityLabelFor(name: string, args: Record<string, unknown>): string {
@@ -930,6 +943,7 @@ async function sendHostComputerRequest(
   machineId: string,
 ): Promise<unknown> {
   const first = await roundTripHostComputer(ctx, args, machineId, false);
+  if (hostResultPaused(first)) return await settleHostPause(ctx);
   if (!first || typeof first !== "object" || Array.isArray(first)) return first;
   const row = first as {
     needsConfirmation?: unknown;
@@ -952,13 +966,28 @@ async function sendHostComputerRequest(
       category: row.category,
     };
   }
-  return roundTripHostComputer(
+  const confirmed = await roundTripHostComputer(
     ctx,
     row.pending as Record<string, unknown>,
     machineId,
     true,
     typeof row.category === "string" ? row.category : undefined,
   );
+  if (hostResultPaused(confirmed)) return await settleHostPause(ctx);
+  return confirmed;
+}
+
+async function settleHostPause(ctx: RunContext): Promise<unknown> {
+  const outcome = await waitIfPaused(ctx, 8_000, "still_paused");
+  if (outcome === "cancelled") {
+    return { ok: false, stopped: true, error: "Host control was stopped." };
+  }
+  const follow = hostPauseFollowup({
+    waits: hostPauseWaits.get(ctx.runId) ?? 0,
+    resumed: outcome === "run",
+  });
+  hostPauseWaits.set(ctx.runId, follow.waits);
+  return follow.result;
 }
 
 async function roundTripHostComputer(

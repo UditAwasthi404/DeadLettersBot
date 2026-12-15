@@ -42,5 +42,7 @@ describe("host control status", () => {
       /controlling this PC/,
     );
     expect(hostControlStatus({ ...ready, phase: "paused" }).line).toMatch(/paused/);
+    expect(hostControlStatus({ ...ready, phase: "paused" }).fix).toBe("resume");
+    expect(hostControlStatus({ ...ready, phase: "paused" }).fixLabel).toBe("Resume");
   });
 });
