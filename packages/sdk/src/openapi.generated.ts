@@ -1360,6 +1360,7 @@ export interface operations {
                 /** @enum {string} */
                 localMachineAccess: "never" | "always_confirm" | "always_allow";
               };
+          hostMaster?: boolean;
           skills?: string[];
           memorySettings?: {
             agentScope: boolean;
@@ -1382,7 +1383,6 @@ export interface operations {
           inferenceProvider?: string;
           inferenceModel?: string;
           retainData?: boolean;
-          hostMaster?: boolean;
           /** @enum {string} */
           localMachineAccess?: "never" | "always_confirm" | "always_allow";
         };
