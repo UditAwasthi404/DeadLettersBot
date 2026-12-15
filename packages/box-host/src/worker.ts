@@ -36,6 +36,7 @@ import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { AccountFrameTransport } from "./account-frames.ts";
 import { isSubagentReadOnlyConnectorAction } from "./connector-availability.ts";
 import { accessTokenForConnection } from "./connector-token.ts";
+import { conversationTranscriptScope } from "./conversation-fork.ts";
 import { loggedError, logger } from "./logger.ts";
 import { peerHopBudgetExceeded } from "./peer-hops.ts";
 import { queueRoutine } from "./routine-queue.ts";
@@ -386,10 +387,18 @@ export async function processMemoryExtractionJobs(
           const blobKey = deps.blob.conversationKey(
             job.accountId,
             job.botId,
+            conversationTranscriptScope(turn.conversationId),
+            "messages.json",
+          );
+          const legacyKey = deps.blob.conversationKey(
+            job.accountId,
+            job.botId,
             "conversation",
             "messages.json",
           );
-          const raw = await deps.blob.get(BUCKETS.conversationBlobs, blobKey);
+          const raw =
+            (await deps.blob.get(BUCKETS.conversationBlobs, blobKey)) ??
+            (blobKey === legacyKey ? null : await deps.blob.get(BUCKETS.conversationBlobs, legacyKey));
           if (!raw) throw new Error("settled conversation blob is missing");
           const messages = JSON.parse(new TextDecoder().decode(raw)) as ModelMessage[];
           if (!Array.isArray(messages)) throw new Error("settled conversation blob is invalid");

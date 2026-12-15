@@ -1,0 +1,199 @@
+/* Liquid Glass — macOS Tahoe-inspired chrome material.
+   Scoped to brand theme `glass`. Glass the navigation layer only. */
+
+html[data-brand-theme="glass"] .app-shell {
+  background:
+    radial-gradient(120% 80% at 12% -10%, rgba(126, 182, 255, 0.22), transparent 55%),
+    radial-gradient(90% 70% at 88% 0%, rgba(180, 210, 255, 0.14), transparent 50%),
+    radial-gradient(70% 50% at 50% 110%, rgba(90, 140, 220, 0.12), transparent 55%),
+    linear-gradient(180deg, #10131b 0%, var(--bg-base) 48%, #0a0c12 100%) !important;
+}
+
+html[data-theme="light"][data-brand-theme="glass"] .app-shell {
+  background:
+    radial-gradient(110% 80% at 8% -8%, rgba(126, 182, 255, 0.35), transparent 52%),
+    radial-gradient(90% 60% at 92% 0%, rgba(255, 255, 255, 0.7), transparent 48%),
+    radial-gradient(60% 40% at 50% 100%, rgba(160, 190, 240, 0.28), transparent 55%),
+    linear-gradient(180deg, #f4f7fc 0%, var(--bg-base) 55%, #dfe7f4 100%) !important;
+}
+
+html[data-brand-theme="glass"] .sp-body {
+  background: transparent !important;
+}
+
+html[data-brand-theme="glass"] .app-shell > .window-titlebar,
+html[data-brand-theme="glass"] .sp-left,
+html[data-brand-theme="glass"] .sp-right {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--glass-highlight) 22%, transparent) 0%,
+      transparent 28%
+    ),
+    var(--glass-fill) !important;
+  border: 1px solid var(--glass-stroke) !important;
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 55%, transparent) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.45);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.45);
+}
+
+html[data-brand-theme="glass"] .app-shell > .window-titlebar {
+  border-radius: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-top: 0 !important;
+}
+
+html[data-brand-theme="glass"] .sp-left,
+html[data-brand-theme="glass"] .sp-right {
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+
+html[data-brand-theme="glass"] .sp-main.chat-panel,
+html[data-brand-theme="glass"] .chat-panel {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+html[data-brand-theme="glass"] .sp-main.has-scrolled .sp-main-header,
+html[data-brand-theme="glass"] .chat-header.sp-main-header {
+  background: color-mix(in srgb, var(--glass-fill-strong) 80%, transparent) !important;
+  backdrop-filter: blur(16px) saturate(1.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35);
+  border-bottom: 1px solid color-mix(in srgb, var(--glass-stroke) 70%, transparent) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 40%, transparent);
+}
+
+html[data-brand-theme="glass"] .composer-dock,
+html[data-brand-theme="glass"] .composer {
+  position: relative;
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--glass-highlight) 28%, transparent) 0%,
+      transparent 36%
+    ),
+    var(--glass-fill-strong) !important;
+  border: 1px solid var(--glass-stroke) !important;
+  border-radius: 18px !important;
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 65%, transparent) !important;
+  backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(1.5);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(1.5);
+}
+
+html[data-brand-theme="glass"] .composer:focus-within,
+html[data-brand-theme="glass"] .composer-dock:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-stroke)) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
+    var(--glass-shadow),
+    inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 70%, transparent) !important;
+}
+
+html[data-brand-theme="glass"] .composer:focus-within::after,
+html[data-brand-theme="glass"] .composer-dock:focus-within::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    color-mix(in srgb, var(--glass-highlight) 35%, transparent) 48%,
+    transparent 72%
+  );
+  opacity: 0.55;
+  mix-blend-mode: screen;
+  animation: glass-sheen 900ms ease-out 1;
+}
+
+html[data-brand-theme="glass"] .duo-sb-filters {
+  background: var(--glass-fill) !important;
+  border: 1px solid var(--glass-stroke) !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 50%, transparent),
+    var(--glass-shadow) !important;
+  backdrop-filter: blur(14px) saturate(1.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
+}
+
+html[data-brand-theme="glass"] .duo-sb-filter.is-active {
+  background: var(--glass-fill-strong) !important;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--glass-stroke)),
+    inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 55%, transparent) !important;
+}
+
+html[data-brand-theme="glass"] .sp-chips .sp-agent-chip.is-selected,
+html[data-brand-theme="glass"] .sp-tab.is-active,
+html[data-brand-theme="glass"] .chat-pill,
+html[data-brand-theme="glass"] .duo-sb-nav-item.is-active,
+html[data-brand-theme="glass"] .attachment-chip,
+html[data-brand-theme="glass"] .file-card {
+  background: var(--glass-fill-strong) !important;
+  border: 1px solid var(--glass-stroke) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 45%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+
+html[data-brand-theme="glass"] .brand-theme-card {
+  background: var(--glass-fill) !important;
+  border-color: var(--glass-stroke) !important;
+  backdrop-filter: blur(12px) saturate(1.25);
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 40%, transparent);
+}
+
+html[data-brand-theme="glass"] .brand-theme-card.is-active {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--glass-stroke)) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 50%, transparent);
+}
+
+@keyframes glass-sheen {
+  from {
+    opacity: 0;
+    transform: translateX(-12%);
+  }
+  to {
+    opacity: 0.55;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-brand-theme="glass"] .composer:focus-within::after,
+  html[data-brand-theme="glass"] .composer-dock:focus-within::after {
+    animation: none !important;
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-brand-theme="glass"] .app-shell > .window-titlebar,
+  html[data-brand-theme="glass"] .sp-left,
+  html[data-brand-theme="glass"] .sp-right,
+  html[data-brand-theme="glass"] .composer-dock,
+  html[data-brand-theme="glass"] .composer,
+  html[data-brand-theme="glass"] .sp-main.has-scrolled .sp-main-header,
+  html[data-brand-theme="glass"] .chat-header.sp-main-header,
+  html[data-brand-theme="glass"] .sp-chips .sp-agent-chip.is-selected,
+  html[data-brand-theme="glass"] .sp-tab.is-active,
+  html[data-brand-theme="glass"] .chat-pill,
+  html[data-brand-theme="glass"] .brand-theme-card,
+  html[data-brand-theme="glass"] .file-card,
+  html[data-brand-theme="glass"] .duo-sb-filters {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--bg-elevated) !important;
+  }
+}

@@ -44,8 +44,9 @@ describe("pet skins", () => {
     const rendered = readFileSync("src/pet/skins/RenderedSkin.tsx", "utf8");
     expect(rendered).not.toMatch(/<img(?![a-zA-Z])/);
     expect(rendered).toContain("<image");
-    for (const skin of ["kitty", "deadletter", "ultron"] as const) {
-      const source = readFileSync(`src/pet/skins/${skin}.tsx`, "utf8");
+    for (const skin of ["kitty", "deadletter", "ultron", "glass"] as const) {
+      const sourceFile = skin === "glass" ? "deadletter" : skin;
+      const source = readFileSync(`src/pet/skins/${sourceFile}.tsx`, "utf8");
       expect(source).not.toMatch(/<img(?![a-zA-Z])/);
       for (const mood of MOODS) {
         const view = render(
@@ -73,7 +74,7 @@ describe("pet skins", () => {
         if (skin === "kitty") {
           expect(view.container.querySelector("image")).toBeNull();
         } else {
-          const pose = renderedPose(mood, skin);
+          const pose = renderedPose(mood, skin === "glass" ? "deadletter" : skin);
           expect(poseHref(view.container)).toBeTruthy();
           expect(view.container.querySelector(`.pet-r-pose--${pose}`)).toBeTruthy();
         }

@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { nextDebouncedLabel } from "../chat-transcript.ts";
+import {
+  type LiveStepView,
+  type TranscriptItem,
+  liveSteps,
+  nextDebouncedLabel,
+} from "../chat-transcript.ts";
+import { Check, LoaderCircle, TriangleAlert } from "../design/icons/index.ts";
 
 type LiveActivityProps = {
   label: string;
   stepCount?: number;
   exiting?: boolean;
+  steps?: readonly TranscriptItem[];
 };
 
 const MIN_LABEL_MS = 600;
@@ -13,7 +20,12 @@ const MIN_LABEL_MS = 600;
  * One live progress bubble: current step label with soft crossfade, shimmer, and
  * a pulsing lavender dot. Debounces fast label bursts (≥600ms on screen).
  */
-export function LiveActivity({ label, stepCount = 0, exiting = false }: LiveActivityProps) {
+function stepDuration(ms?: number): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 500) return "";
+  return `${Math.max(1, Math.round(ms / 1000))}s`;
+}
+
+export function LiveActivity({ label, stepCount = 0, exiting = false, steps }: LiveActivityProps) {
   const [shown, setShown] = useState(() => label.trim() || "Thinking…");
   const [fadeKey, setFadeKey] = useState(0);
   const shownRef = useRef(shown);
@@ -70,23 +82,50 @@ export function LiveActivity({ label, stepCount = 0, exiting = false }: LiveActi
     };
   }, [label]);
 
+  const timeline: LiveStepView[] = steps ? liveSteps(steps, shown) : [];
+  const showTimeline = timeline.length > 0 && steps && steps.length > 0;
+
   return (
     <output
-      className={`live-activity${exiting ? " is-exiting" : ""}`}
-      role="status"
+      className={`live-activity${exiting ? " is-exiting" : ""}${showTimeline ? " is-timeline" : ""}`}
       aria-live="polite"
     >
-      <i className="live-activity-dot" aria-hidden="true" />
-      <span className="live-activity-label-wrap">
-        <span key={fadeKey} className="live-activity-label live-activity-label-enter">
-          <span className="live-activity-shimmer">{shown}</span>
-        </span>
-      </span>
-      {stepCount > 0 ? (
-        <span className="live-activity-count" aria-hidden="true">
-          · {stepCount} step{stepCount === 1 ? "" : "s"}
-        </span>
-      ) : null}
+      {showTimeline ? (
+        <ol className="live-steps">
+          {timeline.map((step) => {
+            const duration = stepDuration(step.durationMs);
+            return (
+              <li key={step.id} className={`live-step is-${step.state}`}>
+                {step.state === "failed" ? (
+                  <TriangleAlert size={14} aria-hidden="true" />
+                ) : step.state === "running" ? (
+                  <LoaderCircle size={14} className="live-step-spin" aria-hidden="true" />
+                ) : (
+                  <Check size={14} aria-hidden="true" />
+                )}
+                <span className={step.state === "running" ? "live-activity-shimmer" : undefined}>
+                  {step.label}
+                </span>
+                {duration ? <span className="live-step-time">{duration}</span> : null}
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <>
+          <span className="live-activity-dot" />
+          <span className="live-activity-label-wrap">
+            <span key={fadeKey} className="live-activity-label live-activity-label-enter">
+              <span className="live-activity-shimmer">{shown}</span>
+            </span>
+          </span>
+          {stepCount > 0 ? (
+            <span className="live-activity-count" aria-hidden="true">
+              · {stepCount} step{stepCount === 1 ? "" : "s"}
+            </span>
+          ) : null}
+        </>
+      )}
     </output>
   );
 }

@@ -1,5 +1,29 @@
 # Kitty
 
+A desktop agent that chats, uses the computer, and hands you the files.
+
+![Tour of the chat, the thread, files, and first-run steps](docs/design/screenshots/demo.gif)
+
+[Download the latest release](https://github.com/UditAwasthi404/DeadLettersBot/releases). Tagged builds publish a Windows installer, a macOS disk image, and a Linux AppImage. Those builds are unsigned until a code-signing certificate is configured for the release workflow.
+
+![Empty chat](docs/design/screenshots/fixtures/light-empty.png)
+
+The chat is a centered thread: your messages sit in a pill, the agent's reply is plain text, and a run shows its steps as they happen.
+
+![A score answer with a source and a file preview](docs/design/screenshots/fixtures/light-tools.png)
+
+Files the agent writes open beside the chat. Search, pin, and rename chats from the sidebar. The first launch asks you to connect the runtime, name an agent, and send one task.
+
+```mermaid
+flowchart LR
+  desktop["Desktop app"] --> gateway["Gateway"]
+  gateway --> runner["Turn loop"]
+  runner --> model["Model provider"]
+  runner --> vm["Browser VM"]
+  gateway --> db["Postgres"]
+  gateway --> blob["MinIO files"]
+```
+
 Kitty is a self-hostable, multi-bot agent runtime. The desktop app is Kitty. Package names and API types still use AgentOS. It combines a TypeScript monorepo, a WebSocket turn gateway, provider adapters, a Docker-backed browser VM, scoped memory, approvals, peer messages, skills, and routines.
 
 > **Project status:** Phase 1–4 source implementations include the agent runtime, persistent memory and review workflows, approvals and secure handoff, multi-bot messaging and subagents, skills, scheduled and event-driven routines, Google/Microsoft/Salesforce connectors, MCP, signed webhooks, a typed SDK, and a Radix Themes desktop app. Compose self-hosting and a Kubernetes Helm chart are included. Remaining release gates are documented in [Project Status](docs/PROJECT_STATUS.md): Docker image/runtime acceptance, fresh-cluster Kubernetes acceptance, live provider credentials, measured performance and task evaluations, installer/signing acceptance, and credentialed package publication.

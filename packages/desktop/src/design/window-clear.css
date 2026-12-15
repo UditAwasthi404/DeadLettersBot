@@ -1,0 +1,31 @@
+/* Last stylesheet. Clears the window unless Appearance is set to Opaque.
+   backdrop-filter is intentionally absent: on a transparent Windows window it paints a solid frost. */
+
+html:not([data-window-material="opaque"]),
+html:not([data-window-material="opaque"]) body,
+html:not([data-window-material="opaque"]) #root,
+html:not([data-window-material="opaque"]) .radix-themes,
+html:not([data-window-material="opaque"]) .app-shell,
+html:not([data-window-material="opaque"]) .sp-body,
+html:not([data-window-material="opaque"]) .window-titlebar,
+html:not([data-window-material="opaque"]) .app-shell > .window-titlebar {
+  background: rgba(0, 0, 0, 0) !important;
+  background-color: rgba(0, 0, 0, 0) !important;
+  background-image: none !important;
+}
+
+html:not([data-window-material="opaque"]) .sp-left,
+html:not([data-window-material="opaque"]) .sp-main,
+html:not([data-window-material="opaque"]) .sp-right,
+html:not([data-window-material="opaque"]) .chat-panel,
+html:not([data-window-material="opaque"]) .messages,
+html:not([data-window-material="opaque"]) .duo-sb,
+html:not([data-window-material="opaque"]) .settings-card,
+html:not([data-window-material="opaque"]) .memory-entry,
+html:not([data-window-material="opaque"]) .composer,
+html:not([data-window-material="opaque"]) .message-bubble {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

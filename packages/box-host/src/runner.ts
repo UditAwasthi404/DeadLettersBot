@@ -32,6 +32,7 @@ import {
   type Database,
   type ModelMessage,
   type RedisClient,
+  type RunTimings,
   type ServerFrame,
   type TokenUsage,
   type ToolCall,
@@ -63,6 +64,7 @@ import {
   detachImage,
   managerAfterWorker,
   presentToolResult,
+  readFile,
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import {
@@ -76,6 +78,11 @@ import {
 import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
+import {
+  MAX_ATTACHMENT_BYTES,
+  attachmentKey,
+  guessMimeFromName,
+} from "./attachments.ts";
 import {
   TRUNCATED_SNAPSHOT_NUDGE,
   type ToolLogEntry,
@@ -95,16 +102,29 @@ import {
   describeConnectedConnectors,
   describeSubagentReadOnlyConnectors,
 } from "./connector-availability.ts";
+import { conversationTranscriptScope } from "./conversation-fork.ts";
 import { DESKTOP_NUDGE_MESSAGE, shouldNudgeDesktopUse } from "./desktop-nudge.ts";
 import { TranscriptAppendAfterCheckpointError } from "./errors.ts";
 import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
+import {
+  isFactualLookup,
+  lookupConfigError,
+  lookupMissed,
+  sameToolSignature,
+} from "./factual-fast-path.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
+import { RunTrace, appendRunLog } from "./run-trace.ts";
 import { withSpan, withTraceParent } from "./telemetry.ts";
 import { deliverWebhookEvent } from "./webhooks.ts";
 
-const BOT_STEP_BUDGET = Number(process.env.BOT_STEP_BUDGET ?? 50);
-const BOT_TOKEN_BUDGET = Number(process.env.BOT_TOKEN_BUDGET ?? 1_000_000);
-const BOT_TIME_BUDGET_MS = Number(process.env.BOT_TIME_BUDGET_MS ?? 900_000);
+export const DEFAULT_STEP_BUDGET = 50;
+export const DEFAULT_TOKEN_BUDGET = 1_000_000;
+export const DEFAULT_TURN_BUDGET_MS = 900_000;
+export const ACTION_TIMEOUT_BROWSER_MS = 45_000;
+export const ACTION_TIMEOUT_TOOL_MS = 90_000;
+const BOT_STEP_BUDGET = Number(process.env.BOT_STEP_BUDGET ?? DEFAULT_STEP_BUDGET);
+const BOT_TOKEN_BUDGET = Number(process.env.BOT_TOKEN_BUDGET ?? DEFAULT_TOKEN_BUDGET);
+const BOT_TIME_BUDGET_MS = Number(process.env.BOT_TIME_BUDGET_MS ?? DEFAULT_TURN_BUDGET_MS);
 
 const BROWSER_TOOLS = new Set([
   "Computer",
@@ -190,10 +210,29 @@ export interface RunContext {
   subagentResult?: string;
   stepBudget?: number;
   traceParent?: string;
+  /** Set from the turn row so each chat keeps its own transcript blob. */
+  conversationId?: string | null;
 }
 
 function conversationBlobKey(ctx: RunContext): string {
-  return ctx.blob.conversationKey(ctx.accountId, ctx.botId, "conversation", "messages.json");
+  return ctx.blob.conversationKey(
+    ctx.accountId,
+    ctx.botId,
+    conversationTranscriptScope(ctx.conversationId),
+    "messages.json",
+  );
+}
+
+async function readConversationTranscript(ctx: RunContext): Promise<ModelMessage[]> {
+  const scoped = conversationBlobKey(ctx);
+  const legacy = ctx.blob.conversationKey(ctx.accountId, ctx.botId, "conversation", "messages.json");
+  const keys = scoped === legacy ? [scoped] : [scoped, legacy];
+  for (const key of keys) {
+    const raw = await ctx.blob.get(BUCKETS.conversationBlobs, key);
+    if (!raw) continue;
+    return sanitizeForJsonb(JSON.parse(new TextDecoder().decode(raw)) as ModelMessage[]);
+  }
+  return [];
 }
 
 function stepCheckpointKey(ctx: RunContext, stepIndex: number): string {
@@ -268,9 +307,7 @@ async function loadMessages(
     );
     return originalMessages;
   }
-  const raw = await ctx.blob.get(BUCKETS.conversationBlobs, conversationBlobKey(ctx));
-  if (!raw) return [];
-  return sanitizeForJsonb(JSON.parse(new TextDecoder().decode(raw)) as ModelMessage[]);
+  return readConversationTranscript(ctx);
 }
 
 async function isCancelled(redis: RedisClient, runId: string): Promise<boolean> {
@@ -333,7 +370,97 @@ function activityLabelFor(name: string, args: Record<string, unknown>): string {
   if (name === "BrowserType") return "Typing";
   if (name === "BrowserScreenshot") return "Looking at the screen";
   if (name === "BrowserScroll") return "Scrolling";
+  if (name === "WriteFile" || name === "AppendFile") {
+    const path = typeof args.path === "string" ? args.path : "";
+    const base = path.split("/").filter(Boolean).pop() || "file";
+    return name === "AppendFile" ? `Appending ${base}` : `Writing ${base}`;
+  }
   return action;
+}
+
+/**
+ * Copy a successful WriteFile/AppendFile payload into durable attachment storage
+ * so the desktop can offer a download card after the VM is gone.
+ */
+async function promoteWorkspaceWrite(
+  ctx: RunContext,
+  tc: ToolCall,
+  tr: ToolResult,
+  signal?: AbortSignal,
+): Promise<ToolResult> {
+  if (tr.isError || (tc.name !== "WriteFile" && tc.name !== "AppendFile")) return tr;
+  if (!tr.result || typeof tr.result !== "object" || Array.isArray(tr.result)) return tr;
+  const base = tr.result as Record<string, unknown>;
+  if (base.ok !== true) return tr;
+
+  const path =
+    typeof base.path === "string" && base.path
+      ? base.path
+      : typeof tc.args.path === "string"
+        ? tc.args.path
+        : "";
+  const name =
+    (typeof base.name === "string" && base.name.trim()) ||
+    path.split("/").filter(Boolean).pop() ||
+    "file";
+
+  let bytes: Buffer | null = null;
+  if (tc.name === "WriteFile") {
+    bytes = Buffer.from(String(tc.args.content ?? ""), "utf8");
+  } else if (ctx.vm && ctx.vmId) {
+    try {
+      const read = await readFile({ path: path || String(tc.args.path ?? "") }, ctx.vmId, ctx.vm, signal);
+      if (read && typeof read === "object" && "content" in read && typeof read.content === "string") {
+        bytes = Buffer.from(read.content, "utf8");
+      }
+    } catch {
+      bytes = null;
+    }
+  }
+
+  if (!bytes || bytes.byteLength < 1) {
+    return {
+      ...tr,
+      result: {
+        ...base,
+        path: path || base.path,
+        name,
+        sizeBytes:
+          typeof base.sizeBytes === "number" && Number.isFinite(base.sizeBytes)
+            ? base.sizeBytes
+            : 0,
+      },
+    };
+  }
+
+  if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    return {
+      ...tr,
+      result: {
+        ...base,
+        path: path || base.path,
+        name,
+        sizeBytes: bytes.byteLength,
+      },
+    };
+  }
+
+  const attachmentId = crypto.randomUUID();
+  const uri = attachmentKey(ctx.accountId, attachmentId);
+  const mimeType = guessMimeFromName(name);
+  await ctx.blob.put(BUCKETS.conversationBlobs, uri, bytes, mimeType);
+  return {
+    ...tr,
+    result: {
+      ok: true,
+      path: path || `/${name}`,
+      name,
+      sizeBytes: bytes.byteLength,
+      mimeType,
+      attachmentId,
+      uri,
+    },
+  };
 }
 
 /** When Computer returns nextAction after a stuck loop, surface it in the live activity strip. */
@@ -569,8 +696,12 @@ async function compactHistory(
   return { messages: compacted, archiveId };
 }
 
-async function ensureBrowser(ctx: RunContext, opts: { force?: boolean } = {}): Promise<void> {
-  if (!opts.force && ctx.browser?.isConnected()) return;
+async function ensureBrowser(
+  ctx: RunContext,
+  opts: { force?: boolean } = {},
+): Promise<{ cold: boolean; ms: number }> {
+  const started = performance.now();
+  if (!opts.force && ctx.browser?.isConnected()) return { cold: false, ms: 0 };
 
   if (ctx.browser) {
     await ctx.browser.disconnect().catch(() => {});
@@ -628,6 +759,55 @@ async function ensureBrowser(ctx: RunContext, opts: { force?: boolean } = {}): P
     ctx.browser = null;
     throw err;
   }
+  return { cold: true, ms: performance.now() - started };
+}
+
+async function withActionTimeout(
+  work: Promise<ToolResult>,
+  ms: number,
+  toolCallId: string,
+  name: string,
+): Promise<ToolResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<ToolResult>((resolve) => {
+        timer = setTimeout(() => {
+          resolve({
+            toolCallId,
+            name,
+            result: {
+              error: `Timed out after ${Math.round(ms / 1000)}s. Try a different action.`,
+            },
+            isError: true,
+          });
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function publishRunTimings(
+  trace: RunTrace,
+  status: "settled" | "error" | "cancelled",
+  code?: string,
+): RunTimings {
+  const timings = trace.snapshot();
+  logger.info(
+    { runId: trace.runId, status, ...(code ? { code } : {}), timings },
+    "run timings",
+  );
+  void appendRunLog({
+    runId: trace.runId,
+    promptPreview: trace.promptPreview,
+    status,
+    ...(code ? { code } : {}),
+    ...timings,
+  }).catch((err) => logger.warn(loggedError(err), "run log append failed"));
+  return timings;
 }
 
 function toolErrorMessage(result: unknown): string {
@@ -913,6 +1093,7 @@ async function runTurnBody(ctx: RunContext, span?: Span): Promise<void> {
   };
 
   const [turnRow] = await ctx.db.select().from(turns).where(eq(turns.id, ctx.turnId)).limit(1);
+  ctx.conversationId = turnRow?.conversationId ?? undefined;
   const sections = buildDefaultSections(ctx.bot);
   const requestedSkills = new Set([
     ...ctx.bot.skills,
@@ -1115,6 +1296,12 @@ ${server.cachedTools
   let computerUseNudgeSent = false;
   let desktopUsedThisTurn = false;
   const userPromptText = String(turnRow?.input?.prompt ?? "");
+  const factualLookup = isFactualLookup(userPromptText);
+  let factualBrowserAllowed = false;
+  let lastToolSignature = "";
+  if (factualLookup) {
+    systemPrompt = `${systemPrompt}\n\n[Factual lookup]\nCall SearchWeb or FetchURL and answer from that. Do not call Computer or other browser tools unless search returns an error or no results.`;
+  }
   const toolLog: ToolLogEntry[] = [];
   let unverifiedHolds = 0;
   let truncationHolds = 0;
@@ -1157,6 +1344,8 @@ ${server.cachedTools
         cancelCheckInFlight = false;
       });
   }, 400);
+
+  const trace = new RunTrace(ctx.runId, userPromptText.slice(0, 160), startedAt);
 
   try {
     if (turnRow?.input.skillId && !activeSkill)
@@ -1249,6 +1438,7 @@ ${server.cachedTools
           runId: ctx.runId,
           code: "cancelled",
           message: "run cancelled",
+          timings: publishRunTimings(trace, "cancelled", "cancelled"),
         });
         return;
       }
@@ -1276,6 +1466,7 @@ ${server.cachedTools
           runId: ctx.runId,
           code: "cancelled",
           message: "run cancelled",
+          timings: publishRunTimings(trace, "cancelled", "cancelled"),
         });
         return;
       }
@@ -1368,6 +1559,11 @@ ${server.cachedTools
             runId: ctx.runId,
             code: cancelled ? "cancelled" : "skill_approval_denied",
             message: `Skill checkpoint was not approved: ${reason}`,
+            timings: publishRunTimings(
+              trace,
+              cancelled ? "cancelled" : "error",
+              cancelled ? "cancelled" : "skill_approval_denied",
+            ),
           });
           return;
         }
@@ -1378,18 +1574,24 @@ ${server.cachedTools
       let assistantContent = "";
 
       const inferenceStartedAt = performance.now();
+      trace.noteInference();
       compactOlderComputerResults(exchangeMessages);
       retainRecentImages(exchangeMessages, 1);
       const requestMessages = modelHistory(systemPrompt, userInfoMessage, exchangeMessages);
       let providerUsage: TokenUsage | null = null;
       let completionEstimate = 0;
       try {
+        const stepInferenceTools =
+          factualLookup && !factualBrowserAllowed
+            ? inferenceTools.filter((tool) => !BROWSER_TOOLS.has(tool.name))
+            : inferenceTools;
         for await (const ev of observeInferenceStream(
           ctx.session,
           requestMessages,
-          inferenceTools,
+          stepInferenceTools,
         )) {
           if (ev.type === "token") {
+            trace.noteToken();
             assistantContent += ev.delta;
             ctx.send({
               type: "token",
@@ -1480,6 +1682,7 @@ ${server.cachedTools
             runId: ctx.runId,
             code: "cancelled",
             message: "run cancelled",
+            timings: publishRunTimings(trace, "cancelled", "cancelled"),
           });
           return;
         }
@@ -1493,12 +1696,15 @@ ${server.cachedTools
 
         let browserEnsureError: string | null = null;
         if (BROWSER_TOOLS.has(tc.name)) {
+          const bootStarted = performance.now();
           try {
-            await ensureBrowser(ctx);
+            const boot = await ensureBrowser(ctx);
+            trace.noteBrowserEnsure(boot);
             browserConnectFailed = null;
           } catch (err) {
             browserEnsureError = err instanceof Error ? err.message : String(err);
             browserConnectFailed = browserEnsureError;
+            trace.noteBrowserEnsure({ cold: true, ms: performance.now() - bootStarted });
             logger.error(loggedError(err), "browser connect failed");
           }
         }
@@ -1570,7 +1776,30 @@ ${server.cachedTools
           }
         }
         const toolStartedAt = performance.now();
-        let tr = unadvertisedTool
+        const signature = sameToolSignature(tc.name, tc.args, lastToolSignature);
+        lastToolSignature = signature.signature;
+        const browserHeld =
+          factualLookup && !factualBrowserAllowed && BROWSER_TOOLS.has(tc.name);
+        let tr = signature.repeated
+          ? {
+              toolCallId: tc.id,
+              name: tc.name,
+              result: {
+                error: "Same action as the previous step. Change the action or the target.",
+                blockedSignature: signature.signature.slice(0, 180),
+              },
+              isError: true,
+            }
+          : browserHeld
+            ? {
+                toolCallId: tc.id,
+                name: tc.name,
+                result: {
+                  error: "Search first. The browser opens only after search misses.",
+                },
+                isError: true,
+              }
+            : unadvertisedTool
           ? {
               toolCallId: tc.id,
               name: tc.name,
@@ -1592,8 +1821,12 @@ ${server.cachedTools
                     instruction:
                       "Control returned. Look at the screenshot. If askUser is true or a login wall is still visible, call SecureHandoff again. Otherwise continue the original user task now (open/navigate, type, press send). Do not SendToUser asking them to log in.",
                   };
+                  const handoffBootStarted = performance.now();
+                  let handoffBootNoted = false;
                   try {
-                    await ensureBrowser(ctx);
+                    const boot = await ensureBrowser(ctx);
+                    trace.noteBrowserEnsure(boot);
+                    handoffBootNoted = true;
                     if (ctx.browser) {
                       const look = (await ctx.browser.computer({
                         action: "screenshot",
@@ -1608,6 +1841,12 @@ ${server.cachedTools
                       };
                     }
                   } catch (err) {
+                    if (!handoffBootNoted) {
+                      trace.noteBrowserEnsure({
+                        cold: true,
+                        ms: performance.now() - handoffBootStarted,
+                      });
+                    }
                     logger.warn(loggedError(err), "post-handoff screenshot failed");
                   }
                   const split = detachImage(shot);
@@ -1853,18 +2092,25 @@ ${server.cachedTools
                                   "agent.tool.execution",
                                   { "agent.tool.name": tc.name },
                                   () =>
-                                    dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
-                                      vm: ctx.vm,
-                                      vmId: ctx.vmId,
-                                      browser: ctx.browser,
-                                      computerMode,
-                                      signal: executionAbortController.signal,
-                                      hostMaster: hostReady,
-                                      localExec: (command, cwd) =>
-                                        sendLocalExecRequest(ctx, command, cwd),
-                                      hostComputer: (args) =>
-                                        sendHostComputerRequest(ctx, args, hostControl.machineId),
-                                    }),
+                                    withActionTimeout(
+                                      dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
+                                        vm: ctx.vm,
+                                        vmId: ctx.vmId,
+                                        browser: ctx.browser,
+                                        computerMode,
+                                        signal: executionAbortController.signal,
+                                        hostMaster: hostReady,
+                                        localExec: (command, cwd) =>
+                                          sendLocalExecRequest(ctx, command, cwd),
+                                        hostComputer: (args) =>
+                                          sendHostComputerRequest(ctx, args, hostControl.machineId),
+                                      }),
+                                      BROWSER_TOOLS.has(tc.name)
+                                        ? ACTION_TIMEOUT_BROWSER_MS
+                                        : ACTION_TIMEOUT_TOOL_MS,
+                                      tc.id,
+                                      tc.name,
+                                    ),
                                 );
         if (
           BROWSER_TOOLS.has(tc.name) &&
@@ -1873,24 +2119,37 @@ ${server.cachedTools
           tc.name !== "SecureHandoff" &&
           isBrowserDisconnectError(tr.result)
         ) {
+          const reconnectStarted = performance.now();
+          let reconnectNoted = false;
           try {
-            await ensureBrowser(ctx, { force: true });
+            const boot = await ensureBrowser(ctx, { force: true });
+            trace.noteBrowserEnsure(boot);
+            reconnectNoted = true;
             browserConnectFailed = null;
             tr = await withSpan("agent.tool.execution.retry", { "agent.tool.name": tc.name }, () =>
-              dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
-                vm: ctx.vm,
-                vmId: ctx.vmId,
-                browser: ctx.browser,
-                computerMode,
-                signal: executionAbortController.signal,
-                hostMaster: hostReady,
-                localExec: (command, cwd) => sendLocalExecRequest(ctx, command, cwd),
-                hostComputer: (args) => sendHostComputerRequest(ctx, args, hostControl.machineId),
-              }),
+              withActionTimeout(
+                dispatchTool(tc, activeToolCatalog, ctx.bot.approvalSettings, {
+                  vm: ctx.vm,
+                  vmId: ctx.vmId,
+                  browser: ctx.browser,
+                  computerMode,
+                  signal: executionAbortController.signal,
+                  hostMaster: hostReady,
+                  localExec: (command, cwd) => sendLocalExecRequest(ctx, command, cwd),
+                  hostComputer: (args) =>
+                    sendHostComputerRequest(ctx, args, hostControl.machineId),
+                }),
+                ACTION_TIMEOUT_BROWSER_MS,
+                tc.id,
+                tc.name,
+              ),
             );
           } catch (err) {
             const reason = err instanceof Error ? err.message : String(err);
             browserConnectFailed = reason;
+            if (!reconnectNoted) {
+              trace.noteBrowserEnsure({ cold: true, ms: performance.now() - reconnectStarted });
+            }
             tr = {
               toolCallId: tc.id,
               name: tc.name,
@@ -1917,6 +2176,16 @@ ${server.cachedTools
           },
         );
         observeMillis("tool_duration_ms", performance.now() - toolStartedAt, { tool: tc.name });
+        trace.noteTool(tc.name, performance.now() - toolStartedAt);
+        if (
+          lookupMissed(tc.name, tr.result, Boolean(tr.isError)) &&
+          !lookupConfigError(tr.result)
+        ) {
+          factualBrowserAllowed = true;
+        }
+        if (!approvalDenied && !unadvertisedTool) {
+          tr = await promoteWorkspaceWrite(ctx, tc, tr, executionAbortController.signal);
+        }
         if (typeof tc.args.plan === "string" && tc.args.plan.trim()) {
           livePlan = tc.args.plan.trim().slice(0, 400);
           const lines = livePlan
@@ -2383,6 +2652,7 @@ ${server.cachedTools
       }
     }
 
+    const timings = trace.snapshot();
     await settleTurn(
       ctx,
       exchangeMessages,
@@ -2393,7 +2663,15 @@ ${server.cachedTools
       routineRunId,
       startedAt,
       summaryArchiveId,
+      timings,
     );
+    logger.info({ runId: ctx.runId, status: "settled", timings }, "run timings");
+    void appendRunLog({
+      runId: trace.runId,
+      promptPreview: trace.promptPreview,
+      status: "settled",
+      ...timings,
+    }).catch((err) => logger.warn(loggedError(err), "run log append failed"));
   } catch (err) {
     span?.setStatus({ code: SpanStatusCode.ERROR });
     if (err instanceof Error) span?.recordException(err);
@@ -2512,6 +2790,7 @@ ${server.cachedTools
       runId: ctx.runId,
       code: "turn_error",
       message: err instanceof Error ? err.message : String(err),
+      timings: publishRunTimings(trace, "error", "turn_error"),
     });
   } finally {
     clearInterval(cancellationPoll);
@@ -2536,6 +2815,7 @@ async function settleTurn(
   routineRunId?: string,
   startedAt = Date.now(),
   summaryArchiveId?: string,
+  timings?: RunTimings,
 ): Promise<void> {
   await Promise.allSettled(checkpointChain);
   await ctx.browser?.disconnect();
@@ -2606,6 +2886,7 @@ async function settleTurn(
     agentId: ctx.agentId,
     runId: ctx.runId,
     usage,
+    ...(timings ? { timings } : {}),
   });
   void deliverWebhookEvent(ctx.db, ctx.accountId, "turn.settled", {
     botId: ctx.botId,

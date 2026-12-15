@@ -5,6 +5,7 @@ import {
   activitySummaryLabel,
   friendlyHost,
   groupTranscript,
+  liveSteps,
   nextDebouncedLabel,
   summarizeToolContent,
   windowRange,
@@ -60,6 +61,32 @@ describe("groupTranscript turn grouping", () => {
     if (activity?.kind === "activity") {
       expect(activity.steps.map((step) => step.id)).toEqual(["a", "b"]);
     }
+  });
+
+  it("surfaces WriteFile artifacts as file rows outside activity", () => {
+    const file = {
+      name: "jvm_vs_jre.txt",
+      path: "/home/agent/jvm_vs_jre.txt",
+      sizeBytes: 42,
+      mimeType: "text/plain",
+      attachmentId: "22222222-2222-2222-2222-222222222222",
+    };
+    const rows = groupTranscript([
+      { id: "u", role: "user", content: "write a note" },
+      tool("a", "Computer", JSON.stringify({ action: "snapshot" })),
+      {
+        id: "f",
+        role: "tool",
+        toolName: "WriteFile result",
+        content: JSON.stringify({ ok: true, ...file }),
+        runId: "run1",
+        file,
+      },
+      { id: "m", role: "assistant", content: "Created the comparison file.", runId: "run1" },
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["message", "activity", "file", "message"]);
+    const fileRow = rows.find((row) => row.kind === "file");
+    expect(fileRow?.kind === "file" && fileRow.item.file?.name).toBe("jvm_vs_jre.txt");
   });
 
   it("yields a live row while the turn is running", () => {
@@ -228,6 +255,26 @@ describe("labels and debounce", () => {
     expect(range.end).toBe(100);
     expect(range.start).toBe(100 - Math.ceil(400 / 80) - 4);
     expect(range.paddingBottom).toBe(0);
+  });
+
+  it("turns tool starts and results into a live timeline", () => {
+    const rows = liveSteps(
+      [
+        tool("a", "SearchWeb", JSON.stringify({ query: "IND vs SL score" })),
+        tool("b", "SearchWeb result", JSON.stringify({ error: "Page blocked, trying another source" }), "run1"),
+        tool("c", "Computer", JSON.stringify({ action: "navigate", url: "https://www.espncricinfo.com" })),
+      ],
+      "Opening espncricinfo.com…",
+    );
+    expect(rows.map((row) => row.state)).toEqual(["failed", "running"]);
+    expect(rows[0]?.label).toMatch(/Page blocked/);
+    expect(rows[1]?.label).toMatch(/espncricinfo/);
+  });
+
+  it("shows Thinking while a run has no tool rows yet", () => {
+    expect(liveSteps([], "Thinking…")).toEqual([
+      { id: "thinking", label: "Thinking…", state: "running" },
+    ]);
   });
 
   it("windows from the scroll offset when the reader looks upward", () => {

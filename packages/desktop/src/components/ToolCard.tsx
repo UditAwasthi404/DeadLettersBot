@@ -1,4 +1,4 @@
-import { ChevronDown, Wrench } from "lucide-react";
+import { ChevronDown, Wrench } from "../design/icons/index.ts";
 import { useId, useState } from "react";
 import { Badge } from "./Badge.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";

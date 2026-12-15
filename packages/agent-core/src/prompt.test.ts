@@ -75,6 +75,7 @@ describe("buildDefaultSections / assembleTurnAction / hashSection", () => {
     expect(s.base).toContain("activity frames only");
     expect(s.base).toContain("one final SendToUser with endTurn=true");
     expect(s.base).toContain("markdown table");
+    expect(s.base).toContain("download card");
     expect(s.base).not.toContain("Report meaningful progress via SendToUser");
     expect(s.base).toContain("Computer");
     expect(s.computer).toContain("Default to Computer");

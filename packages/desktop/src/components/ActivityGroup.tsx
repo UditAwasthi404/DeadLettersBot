@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "../design/icons/index.ts";
 import { useEffect, useState } from "react";
 import {
   type ActivityStatus,
@@ -48,7 +48,19 @@ export function ActivityGroup({
         <div className="activity-body">
           <ol>
             {steps.map((step) => (
-              <li key={step.id} className={step.role === "tool" ? "is-tool" : "is-note"}>
+              <li
+                key={step.id}
+                className={
+                  [
+                    step.role === "tool" ? "is-tool" : "is-note",
+                    /"error"\s*:|did not finish|timed out|blocked/i.test(step.content)
+                      ? "is-failed"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+              >
                 <span>
                   {step.role === "assistant"
                     ? step.content.trim().slice(0, 120)

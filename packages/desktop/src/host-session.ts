@@ -71,8 +71,8 @@ interface HostComputerRequest {
 
 const OVERLAY_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;background:transparent;overflow:hidden}
-#border{position:fixed;inset:0;border:3px solid #ff5a36;box-shadow:inset 0 0 0 1px rgba(255,90,54,.85);pointer-events:none}
-#ghost{position:absolute;width:28px;height:28px;margin:-16px 0 0 -16px;border:2px solid #ff5a36;border-radius:50%;background:rgba(255,90,54,.28);box-shadow:0 0 0 6px rgba(255,90,54,.18);display:none}
+#border{position:fixed;inset:0;border:2px solid rgba(242,139,130,.92);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28), inset 0 0 28px rgba(242,139,130,.16);pointer-events:none}
+#ghost{position:absolute;width:28px;height:28px;margin:-16px 0 0 -16px;border:1px solid rgba(255,255,255,.55);border-radius:50%;background:rgba(242,139,130,.32);box-shadow:0 0 0 6px rgba(242,139,130,.16), inset 0 1px 0 rgba(255,255,255,.45);display:none}
 </style></head><body><div id="border"></div><div id="ghost"></div>
 <script>
 window.hostOverlay = function (state) {
@@ -86,13 +86,13 @@ window.hostOverlay = function (state) {
 </script></body></html>`;
 
 const CHIP_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;background:transparent;font:13px/1.3 "Segoe UI",sans-serif;color:#f6f4f1}
-.chip{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px 0 12px;border-radius:999px;background:#1c1412;border:1px solid rgba(255,90,54,.7);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+html,body{margin:0;background:transparent;font:13px/1.3 "Segoe UI",sans-serif;color:#f4f4f5}
+.chip{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px 0 14px;border-radius:999px;background:rgba(22,24,30,.72);border:1px solid rgba(255,255,255,.28);box-shadow:0 10px 28px rgba(6,10,20,.35), inset 0 1px 0 rgba(255,255,255,.38);backdrop-filter:blur(18px)}
 strong{font-weight:650}
 span{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.9}
 button{border:0;border-radius:999px;padding:6px 10px;font:inherit;font-weight:650;cursor:pointer}
-.stop{background:#ff5a36;color:#2a0d08}
-.resume{background:#f6f4f1;color:#1c1412}
+.stop{background:#f28b82;color:#2a1210}
+.resume{background:rgba(255,255,255,.16);color:#f4f4f5;border:1px solid rgba(255,255,255,.28)}
 </style></head><body><div class="chip"><strong id="title">Master bot</strong><span id="action"></span><button id="resume" class="resume" type="button" hidden>Resume</button><button id="stop" class="stop" type="button">Stop</button></div>
 <script>
 var resume = document.getElementById("resume");

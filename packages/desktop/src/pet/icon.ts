@@ -21,9 +21,13 @@ function kittyFallback(): NativeImage {
   );
 }
 
-/** Window, dock, and installer icon. Always the DeadLetterBot mark. */
+/** Window, dock, and installer icon. The squircle export is the product mark. */
 export function createAppIcon(): NativeImage {
-  return fromFile(join(__dirname, "../../build/deadletter/icon.ico")) ?? kittyFallback();
+  return (
+    fromFile(join(__dirname, "../../assets/icons/export/icon.ico")) ??
+    fromFile(join(__dirname, "../../build/deadletter/icon.ico")) ??
+    kittyFallback()
+  );
 }
 
 /**
@@ -32,6 +36,27 @@ export function createAppIcon(): NativeImage {
  * Kitty keeps the original companion icon.
  */
 export function createTrayIcon(theme: PetSettings["brandTheme"] = "deadletter"): NativeImage {
+  if (theme === "glass") {
+    const image = nativeImage.createEmpty();
+    try {
+      const dir = join(__dirname, "../../assets/icons/export");
+      image.addRepresentation({
+        scaleFactor: 1,
+        width: 16,
+        height: 16,
+        buffer: readFileSync(join(dir, "icon-16.png")),
+      });
+      image.addRepresentation({
+        scaleFactor: 2,
+        width: 32,
+        height: 32,
+        buffer: readFileSync(join(dir, "icon-32.png")),
+      });
+      if (!image.isEmpty()) return image;
+    } catch (error) {
+      console.warn("[desktop] glass tray icon unavailable", error);
+    }
+  }
   if (theme === "deadletter" || theme === "ultron") {
     try {
       const dir = join(__dirname, "../../build", theme);

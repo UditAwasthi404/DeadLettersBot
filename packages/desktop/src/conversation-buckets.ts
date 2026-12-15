@@ -30,6 +30,18 @@ export function conversationBucket(
   return "older";
 }
 
+/** Thread date divider: Today, Yesterday, or a short calendar date. */
+export function dayDividerLabel(iso: string | undefined, now: Date = new Date()): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const start = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  const days = Math.round((start(now).getTime() - start(date).getTime()) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 export const CONVERSATION_BUCKET_LABELS: Record<ConversationBucketId, string> = {
   today: "Today",
   yesterday: "Yesterday",
@@ -56,4 +68,27 @@ export function groupConversationsByBucket<T extends ConversationListItem>(
   return (["today", "yesterday", "week", "older"] as const)
     .filter((id) => buckets[id].length > 0)
     .map((id) => ({ id, label: CONVERSATION_BUCKET_LABELS[id], items: buckets[id] }));
+}
+
+/** Compact relative timestamp for sidebar chat rows ("2h", "Mon"). */
+export function formatChatTimestamp(updatedAt: string | Date, now: Date = new Date()): string {
+  const date = updatedAt instanceof Date ? updatedAt : new Date(updatedAt);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const diffMs = Math.max(0, now.getTime() - date.getTime());
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
+
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfWeek = new Date(startOfToday);
+  startOfWeek.setDate(startOfWeek.getDate() - 6);
+  if (date >= startOfWeek) {
+    return date.toLocaleDateString(undefined, { weekday: "short" });
+  }
+
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }

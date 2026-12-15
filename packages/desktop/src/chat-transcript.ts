@@ -1,3 +1,11 @@
+export type TranscriptFile = {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  mimeType: string;
+  attachmentId: string;
+};
+
 export type TranscriptItem = {
   id: string;
   role: "user" | "assistant" | "tool";
@@ -15,6 +23,8 @@ export type TranscriptItem = {
   nonce?: string;
   /** Persisted turn duration for finished activity summaries. */
   durationMs?: number;
+  /** Downloadable file artifact from WriteFile/AppendFile. */
+  file?: TranscriptFile;
 };
 
 export type ActivityStatus = "live" | "done" | "stopped";
@@ -22,6 +32,7 @@ export type ActivityStatus = "live" | "done" | "stopped";
 export type TranscriptRow<T extends TranscriptItem = TranscriptItem> =
   | { kind: "message"; item: T }
   | { kind: "approval"; item: T }
+  | { kind: "file"; item: T }
   | {
       kind: "activity";
       id: string;
@@ -94,12 +105,14 @@ export function groupTranscript<T extends TranscriptItem>(
   const stepCountOf = (list: readonly T[]) =>
     list.filter((step) => step.role === "tool" && !step.approval).length || list.length;
 
+  const files: T[] = [];
+
   const flushTurn = (finalMessage: T | null, live: boolean) => {
-    if (!turnId && steps.length === 0 && approvals.length === 0) {
+    if (!turnId && steps.length === 0 && approvals.length === 0 && files.length === 0) {
       if (finalMessage) rows.push({ kind: "message", item: finalMessage });
       return;
     }
-    const id = turnId || steps[0]?.id || approvals[0]?.id || finalMessage?.id || "turn";
+    const id = turnId || steps[0]?.id || approvals[0]?.id || files[0]?.id || finalMessage?.id || "turn";
     if (steps.length > 0 || live) {
       const status: ActivityStatus = live ? "live" : options.stopped ? "stopped" : "done";
       const label = live
@@ -116,9 +129,11 @@ export function groupTranscript<T extends TranscriptItem>(
       });
     }
     for (const item of approvals) rows.push({ kind: "approval", item });
+    for (const item of files) rows.push({ kind: "file", item });
     if (finalMessage) rows.push({ kind: "message", item: finalMessage });
     steps = [];
     approvals = [];
+    files.length = 0;
     turnId = "";
     turnStart = -1;
   };
@@ -141,6 +156,12 @@ export function groupTranscript<T extends TranscriptItem>(
     if (item.role === "tool" && item.approval) {
       ensureTurn(item, index);
       approvals.push(item);
+      continue;
+    }
+
+    if (item.role === "tool" && item.file) {
+      ensureTurn(item, index);
+      files.push(item);
       continue;
     }
 
@@ -177,7 +198,7 @@ export function groupTranscript<T extends TranscriptItem>(
     flushTurn(item, false);
   }
 
-  if (steps.length || approvals.length || options.activeRunId) {
+  if (steps.length || approvals.length || files.length || options.activeRunId) {
     if (!turnId && options.activeRunId) turnId = options.activeRunId;
     flushTurn(null, Boolean(options.activeRunId));
   }
@@ -271,8 +292,15 @@ export function activityLabel(toolName: string | undefined, params: unknown): st
     return typeof args.url === "string" ? `Reading ${friendlyHost(args.url)}…` : "Reading a page…";
   }
   if (name === "SecureHandoff") return "Waiting for your approval…";
-  if (name === "RequestApproval" || name === "Approval required")
-    return "Waiting for your approval…";
+  if (name === "RequestApproval" || name === "Approval required") return "Waiting for your approval…";
+  if (name === "WriteFile" || name === "AppendFile") {
+    const path =
+      typeof (args as { path?: unknown }).path === "string"
+        ? String((args as { path: string }).path)
+        : "";
+    const base = path.split("/").filter(Boolean).pop() || "file";
+    return name === "AppendFile" ? `Appending ${base}` : `Writing ${base}`;
+  }
   return name ? `Using ${name}…` : "Working…";
 }
 
@@ -358,10 +386,79 @@ export function nextDebouncedLabel(state: {
   };
 }
 
+export type LiveStepView = {
+  id: string;
+  label: string;
+  state: "running" | "done" | "failed";
+  durationMs?: number;
+};
+
+/** Pair tool starts with their results so the live row can show a timeline. */
+export function liveSteps(
+  steps: readonly TranscriptItem[],
+  liveLabel?: string,
+): LiveStepView[] {
+  const rows: LiveStepView[] = [];
+  for (const step of steps) {
+    if (step.role !== "tool" || step.approval) continue;
+    const name = step.toolName ?? "";
+    if (/ result$/.test(name)) {
+      const detail = summarizeToolContent(name, step.content);
+      const failed = stepFailed(step.content, detail);
+      const open = [...rows].reverse().find((row) => row.state === "running");
+      if (open) {
+        open.state = failed ? "failed" : "done";
+        if (failed && detail) open.label = detail;
+        if (typeof step.durationMs === "number") open.durationMs = step.durationMs;
+      }
+      continue;
+    }
+    for (const row of rows) {
+      if (row.state === "running") row.state = "done";
+    }
+    rows.push({
+      id: step.id,
+      label: summarizeToolContent(name, step.content),
+      state: "running",
+    });
+  }
+  const current = liveLabel?.trim();
+  if (rows.length === 0) {
+    return [{ id: "thinking", label: current || "Thinking…", state: "running" }];
+  }
+  if (rows.every((row) => row.state !== "running") && current) {
+    rows.push({ id: "next", label: current, state: "running" });
+  }
+  return rows;
+}
+
+function stepFailed(content: string, detail: string): boolean {
+  if (/did not finish|timed out|blocked|search first|same action/i.test(detail)) return true;
+  return /"isError"\s*:\s*true|"error"\s*:/i.test(content);
+}
+
 function resultLine(value: unknown): string {
   if (!value || typeof value !== "object") return "Checking it worked…";
-  const row = value as { ok?: unknown; verified?: unknown; message?: unknown };
+  const row = value as {
+    ok?: unknown;
+    verified?: unknown;
+    message?: unknown;
+    error?: unknown;
+    name?: unknown;
+    path?: unknown;
+    attachmentId?: unknown;
+  };
+  if (typeof row.error === "string" && row.error.trim()) return firstLine(row.error, 120);
   if (typeof row.message === "string" && row.message.trim()) return firstLine(row.message, 88);
+  if (typeof row.attachmentId === "string" && row.attachmentId) {
+    const fileName =
+      typeof row.name === "string" && row.name.trim()
+        ? row.name.trim()
+        : typeof row.path === "string"
+          ? row.path.split("/").filter(Boolean).pop() || "file"
+          : "file";
+    return `Wrote ${fileName}`;
+  }
   if (row.verified === false) return "Checking it worked…";
   if (row.verified === true) return "Checking it worked…";
   if (row.ok === false) return "Did not finish";

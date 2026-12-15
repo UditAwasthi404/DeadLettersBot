@@ -31,6 +31,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+      - name: Performance budget
+        run: node scripts/check-perf-budget.mjs
       - name: Unit tests
         run: pnpm test
       - name: Eval suite

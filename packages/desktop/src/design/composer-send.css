@@ -1,0 +1,77 @@
+/* Send arrow eases into a stop square while a run is active. */
+
+.composer-send-glyph {
+  position: relative;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+}
+
+.composer-send-glyph .glyph {
+  grid-area: 1 / 1;
+  transition:
+    opacity 160ms ease,
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.composer-footer .primary:not(.is-stop) .composer-glyph-stop,
+.composer-footer .primary.is-stop .composer-glyph-send {
+  opacity: 0;
+  transform: scale(0.55);
+}
+
+.composer-footer .primary.is-stop .composer-glyph-stop,
+.composer-footer .primary:not(.is-stop) .composer-glyph-send {
+  opacity: 1;
+  transform: none;
+}
+
+.composer-glyph-stop {
+  fill: currentColor;
+}
+
+.composer-footer button.primary,
+.composer-footer .rt-Button.solid {
+  transition:
+    background-color 180ms ease,
+    border-radius 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+
+.composer-footer .primary.is-stop,
+.composer-footer button.primary.is-stop,
+.composer-footer .rt-Button.solid.is-stop {
+  border-radius: 12px !important;
+  background: var(--text-primary) !important;
+  color: var(--bg-base) !important;
+}
+
+.composer-footer .primary.is-stop .glyph,
+.composer-footer button.primary.is-stop .glyph,
+.composer-footer .rt-Button.solid.is-stop .glyph {
+  color: var(--bg-base) !important;
+}
+
+.fixture-send {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  width: min(420px, calc(100% - 48px));
+  margin: 48px auto;
+}
+
+.fixture-send .composer {
+  padding: 12px;
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  border: var(--hairline-width) solid var(--hairline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-send-glyph .glyph,
+  .composer-footer button.primary,
+  .composer-footer .rt-Button.solid {
+    transition: none !important;
+  }
+}

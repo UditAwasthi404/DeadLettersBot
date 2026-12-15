@@ -19,6 +19,8 @@ jobs:
             artifact: desktop-macos
           - os: windows-latest
             artifact: desktop-windows
+          - os: ubuntu-latest
+            artifact: desktop-linux
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +44,14 @@ jobs:
         run: pnpm --filter @agentos/desktop exec electron-builder --mac dmg zip --universal --publish never
       - name: Package Windows installer
         if: runner.os == 'Windows'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: pnpm --filter @agentos/desktop exec electron-builder --win nsis --x64 --publish never
+      - name: Package Linux AppImage
+        if: runner.os == 'Linux'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter @agentos/desktop exec electron-builder --linux AppImage --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -50,6 +59,7 @@ jobs:
             packages/desktop/release/*.dmg
             packages/desktop/release/*.zip
             packages/desktop/release/*.exe
+            packages/desktop/release/*.AppImage
             packages/desktop/release/*.blockmap
             packages/desktop/release/latest*.yml
           if-no-files-found: error

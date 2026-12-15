@@ -1,0 +1,44 @@
+.fixture-sidebar {
+  width: 320px;
+  height: 720px;
+  margin: 24px;
+}
+
+.fixture-sidebar .duo-sb {
+  height: 100%;
+}
+
+.duo-sb-hit {
+  background: var(--accent-subtle);
+  color: inherit;
+  border-radius: 3px;
+}
+
+.duo-sb-unread {
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.duo-sb-bot-row[draggable="true"] {
+  cursor: grab;
+}
+
+.duo-sb-bot-row.is-drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.duo-sb-bot-title-row .spin {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.duo-sb-account-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

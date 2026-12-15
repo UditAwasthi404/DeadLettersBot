@@ -1,6 +1,6 @@
-/** Exactly three product themes. Kitty and Ultron are theme names only. */
+/** Product themes. Kitty and Ultron are theme names only; glass is macOS Liquid Glass chrome. */
 
-export type BrandThemeId = "deadletter" | "kitty" | "ultron";
+export type BrandThemeId = "deadletter" | "kitty" | "ultron" | "glass";
 
 export type BrandTheme = {
   id: BrandThemeId;
@@ -74,6 +74,24 @@ export const BRAND_THEMES: readonly BrandTheme[] = [
       "sentinel-cat",
     ],
     status: { search: "scanning", read: "analyzing", click: "executing", write: "overriding" },
+  },
+  {
+    id: "glass",
+    label: "Liquid Glass",
+    badge: "macOS",
+    special: false,
+    darkOnly: false,
+    radixAccent: "blue",
+    defaultBackground: "soft-waves",
+    marks: [
+      "letter-classic",
+      "letter-wink",
+      "letter-sealed",
+      "letter-smile",
+      "letter-airmail",
+      "letter-signal",
+    ],
+    status: { search: "searching", read: "reading", click: "clicking", write: "writing" },
   },
 ] as const;
 

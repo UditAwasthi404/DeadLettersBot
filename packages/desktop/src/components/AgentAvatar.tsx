@@ -1,4 +1,4 @@
-import { User, Wrench } from "lucide-react";
+import { User, Wrench } from "../design/icons/index.ts";
 import { COMPANION_MARKS, seededCompanionMark, type CompanionMarkId } from "../design/personalization.ts";
 import { useOptionalThemeMode } from "../theme.tsx";
 import { CompanionMark } from "./CompanionMark.tsx";

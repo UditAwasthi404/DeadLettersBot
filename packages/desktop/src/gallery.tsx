@@ -1,4 +1,4 @@
-import { Bookmark, Check, Inbox, MoreHorizontal, Settings, Trash2 } from "lucide-react";
+import { Bookmark, Check, Inbox, MoreHorizontal, Settings, Trash2 } from "./design/icons/index.ts";
 import { useId, useState, type ReactNode } from "react";
 import { useThemeMode } from "./theme.tsx";
 import { ApprovalCard } from "./components/ApprovalCard.tsx";

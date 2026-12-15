@@ -1,4 +1,4 @@
-import { CheckCircle2, TriangleAlert, X } from "lucide-react";
+import { CheckCircle2, TriangleAlert, X } from "../design/icons/index.ts";
 import { useEffect, useRef } from "react";
 
 export type ToastKind = "error" | "success";

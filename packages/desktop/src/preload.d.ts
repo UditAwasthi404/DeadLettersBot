@@ -1,5 +1,6 @@
 import type { HostLogUi, HostUiState } from "./host-ui";
 import type { PetBridgeEvent, PetSettings } from "./pet/types";
+import type { GlassChrome, WindowMaterial } from "./window-material.ts";
 
 declare global {
   interface Window {
@@ -7,6 +8,10 @@ declare global {
       platform: string;
       windowControl?(action: "minimize" | "maximize" | "close"): Promise<void>;
       setNativeTheme?(theme: "light" | "dark"): Promise<void>;
+      window?: {
+        getChrome(): Promise<GlassChrome>;
+        setMaterial(material: WindowMaterial): Promise<GlassChrome>;
+      };
       apiRequest(request: {
         baseUrl: string;
         token: string;
@@ -52,6 +57,18 @@ declare global {
       onUpdateReady(handler: () => void): () => void;
       restartToUpdate(): Promise<void>;
       onFrame(handler: (frame: unknown) => void): () => void;
+      perf?: {
+        appendRun(record: unknown): Promise<void>;
+      };
+      notify?(title: string, body: string): Promise<void>;
+      crash?: {
+        setEnabled(enabled: boolean): Promise<void>;
+        write(report: { kind: string; message: string; stack?: string }): Promise<void>;
+      };
+      files?: {
+        save(file: { name: string; dataBase64: string }): Promise<{ path: string }>;
+        reveal(path: string): Promise<void>;
+      };
       onStatus(handler: (status: string) => void): () => void;
       pet: {
         getSettings(): Promise<PetSettings>;

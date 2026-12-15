@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "../design/icons/index.ts";
 import type * as React from "react";
 import wordmarkDark from "../assets/brand/deadletter-wordmark-dark.svg";
 import wordmarkLight from "../assets/brand/deadletter-wordmark-light.svg";

@@ -26,7 +26,10 @@
       "**/vendor/**",
       "**/.turbo/**",
       "**/.qoder/**",
-      "**/drizzle/**"
+      "**/drizzle/**",
+      "**/.tmp*",
+      "**/.tmp-*/**",
+      "**/test-results/**"
     ]
   }
 }

@@ -1,13 +1,14 @@
 import { Button } from "@radix-ui/themes";
-import { ArrowUpRight, Link2, ListChecks, Sparkles } from "lucide-react";
+import { ArrowUpRight, Link2, ListChecks, Search, Sparkles } from "../design/icons/index.ts";
 import { welcomeImageFor } from "../design/theme-rasters.ts";
 import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
-const SUGGESTIONS = [
+export const WELCOME_SUGGESTIONS = [
   { label: "What can you help me with?", Icon: Sparkles },
   { label: "Review my connected accounts", Icon: Link2 },
   { label: "Plan a recurring routine", Icon: ListChecks },
+  { label: "Look something up", Icon: Search },
 ];
 
 export function Welcome({
@@ -26,7 +27,7 @@ export function Welcome({
       <div className="welcome-hero">
         <img className={hero.rendered ? "is-rendered" : undefined} src={hero.src} alt="" />
         <span className="welcome-hero-glow" aria-hidden="true" />
-        <AgentAvatar name={botName ?? "DeadLetterBot"} size="xl" />
+        <AgentAvatar name={botName ?? "Kitty"} size="xl" />
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />
@@ -36,7 +37,7 @@ export function Welcome({
         {disabled
           ? "Connect a workspace to begin"
           : botName
-            ? `What should ${botName} do?`
+            ? `Hey! Message ${botName}`
             : "What do you want to get done?"}
       </h1>
       <p>
@@ -49,23 +50,21 @@ export function Welcome({
           Jump anywhere from the title bar search, or press <kbd>Ctrl</kbd> <kbd>K</kbd>.
         </p>
       )}
-      {disabled ? null : (
-        <div className="suggestion-row">
-          {SUGGESTIONS.map(({ label, Icon }) => (
-            <Button
-              key={label}
-              type="button"
-              variant="ghost"
-              disabled={disabled}
-              onClick={() => onPick(label)}
-            >
-              <Icon size={14} aria-hidden="true" />
-              {label}
-              <ArrowUpRight size={13} className="suggestion-arrow" aria-hidden="true" />
-            </Button>
-          ))}
-        </div>
-      )}
+      <div className="suggestion-row">
+        {WELCOME_SUGGESTIONS.map(({ label, Icon }) => (
+          <Button
+            key={label}
+            type="button"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onPick(label)}
+          >
+            <Icon size={14} aria-hidden="true" />
+            {label}
+            <ArrowUpRight size={13} className="suggestion-arrow" aria-hidden="true" />
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }

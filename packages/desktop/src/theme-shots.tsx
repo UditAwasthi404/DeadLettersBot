@@ -7,7 +7,7 @@ import {
   Settings2,
   ShieldCheck,
   X,
-} from "lucide-react";
+} from "./design/icons/index.ts";
 import { type CSSProperties, useState } from "react";
 import { createRoot } from "react-dom/client";
 import kittyBackdrop from "./assets/auth-backdrop.webp";
@@ -40,7 +40,9 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
-import "./design/product.css";
+import "./design/glass.css";
+import "./design/liquid-glass.css";
+import "./design/message-thread.css";
 import "./pet/pet.css";
 import "./pet/pet-skins.css";
 import "./pet/pet-settings.css";
@@ -53,7 +55,7 @@ function readParam(name: string): string {
 
 function readTheme(): BrandThemeId {
   const theme = readParam("theme");
-  if (theme === "kitty" || theme === "ultron" || theme === "deadletter") return theme;
+  if (theme === "kitty" || theme === "ultron" || theme === "deadletter" || theme === "glass") return theme;
   return "deadletter";
 }
 

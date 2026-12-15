@@ -7,7 +7,7 @@ import {
   Search,
   ShieldCheck,
   X,
-} from "lucide-react";
+} from "./design/icons/index.ts";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CommandPalette } from "./command-palette.tsx";
@@ -26,16 +26,20 @@ import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/personalization.css";
+import "./design/themes.css";
+import "./design/liquid-glass.css";
 import "./design/ultron.css";
 import "./design/tokens.css";
+import "./design/glass.css";
 import "./shell.css";
+import "./design/window-chrome.css";
 import "./components.css";
 import "./grok.css";
 import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
-import "./design/product.css";
+import "./design/message-thread.css";
 
 type PreviewView =
   | "idle"
@@ -269,6 +273,8 @@ function Preview() {
               selectedConversationId="c1"
               onSelectConversation={() => setView("running")}
               onNewChat={() => setView("idle")}
+              onRenameConversation={() => {}}
+              onDeleteConversation={() => {}}
               accountName="UA"
               connected={!offline}
               gatewayLabel={offline ? "Not connected" : "127.0.0.1:8787"}

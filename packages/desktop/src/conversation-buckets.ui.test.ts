@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   conversationBucket,
+  dayDividerLabel,
+  formatChatTimestamp,
   groupConversationsByBucket,
   type ConversationListItem,
 } from "./conversation-buckets.ts";
@@ -11,6 +13,13 @@ describe("conversation buckets", () => {
   function atLocal(daysAgo: number, hour = 12): Date {
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, 0, 0);
   }
+
+  it("labels thread dates as Today, Yesterday, or a short date", () => {
+    expect(dayDividerLabel(atLocal(0, 9).toISOString(), now)).toBe("Today");
+    expect(dayDividerLabel(atLocal(1, 9).toISOString(), now)).toBe("Yesterday");
+    expect(dayDividerLabel(atLocal(40, 9).toISOString(), now)).toMatch(/Mar|Apr/);
+    expect(dayDividerLabel(undefined, now)).toBeNull();
+  });
 
   it("classifies today / yesterday / week / older", () => {
     expect(conversationBucket(atLocal(0, 8), now)).toBe("today");
@@ -39,5 +48,12 @@ describe("conversation buckets", () => {
     const groups = groupConversationsByBucket(items, now);
     expect(groups.map((group) => group.label)).toEqual(["Today", "Older"]);
     expect(groups[0]?.items[0]?.id).toBe("2");
+  });
+
+  it("formats compact sidebar timestamps", () => {
+    expect(formatChatTimestamp(new Date(now.getTime() - 30_000), now)).toBe("now");
+    expect(formatChatTimestamp(new Date(now.getTime() - 12 * 60_000), now)).toBe("12m");
+    expect(formatChatTimestamp(new Date(now.getTime() - 2 * 60 * 60_000), now)).toBe("2h");
+    expect(formatChatTimestamp(atLocal(1, 9), now)).toMatch(/^[A-Z][a-z]{2}$/);
   });
 });

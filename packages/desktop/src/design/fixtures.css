@@ -1,0 +1,94 @@
+.fixture-app {
+  min-height: 100vh;
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.fixture-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 24px 0;
+}
+
+.fixture-nav button {
+  border: var(--hairline-width) solid var(--hairline-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fixture-nav button.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: rgba(0, 0, 0, 0);
+}
+
+.fixture-stage {
+  width: min(768px, calc(100% - 48px));
+  margin: 24px auto 48px;
+}
+
+output.fixture-banner {
+  display: block;
+}
+
+.fixture-banner {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: var(--hairline-width) solid var(--hairline-strong);
+}
+
+.fixture-error {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: var(--hairline-width) solid var(--hairline-strong);
+}
+
+.fixture-error p {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+}
+
+.fixture-composer {
+  margin-top: 24px;
+  padding: 12px;
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  border: var(--hairline-width) solid var(--hairline-strong);
+  box-shadow: var(--shadow-float);
+}
+
+.fixture-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.fixture-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.fixture-chip button {
+  border: 0;
+  background: rgba(0, 0, 0, 0);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+}

@@ -20,6 +20,8 @@ export type {
   ApproveFrame,
   ClientFrame,
   ErrorFrame,
+  RunStepTiming,
+  RunTimings,
   ActivityFrame,
   InterruptFrame,
   PauseFrame,
