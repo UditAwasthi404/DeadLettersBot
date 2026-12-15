@@ -63,23 +63,25 @@ import {
 import { AppButton } from "./components/AppButton.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
 import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
-import type { ConversationListItem } from "./conversation-buckets.ts";
 import { EmptyState } from "./components/EmptyState.tsx";
+import { HostControlCard } from "./components/HostControlCard.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
-import { Skeleton } from "./components/Skeleton.tsx";
+import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
+import { Skeleton } from "./components/Skeleton.tsx";
+import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
 import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
+import type { ConversationListItem } from "./conversation-buckets.ts";
+import type { HostLogUi, HostUiState } from "./host-ui.ts";
 import { t } from "./i18n/index.ts";
-import { RawVncSession } from "./rfb.ts";
-import { ThemeToggle } from "./components/ThemeToggle.tsx";
-import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
-import { ThemeController, useThemeMode } from "./theme.tsx";
-import { WindowTitlebar } from "./titlebar.tsx";
 import type { PetSettings } from "./pet/types.ts";
 import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
+import { RawVncSession } from "./rfb.ts";
+import { ThemeController, useThemeMode } from "./theme.tsx";
+import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
@@ -225,6 +227,7 @@ interface Bot {
   role: string;
   inferenceSettings?: { providerId?: string; model?: string };
   localMachineAccess?: LocalPolicy;
+  hostMaster?: boolean;
   retainData?: boolean;
   approvalSettings?: { autoReviewRules: AutoReviewRule[]; defaultLevel: PermissionLevel };
 }
@@ -624,6 +627,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [sidebarCollapsed, leftWidth, rightWidth]);
   const [petOpen, setPetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hostState, setHostState] = useState<HostUiState | null>(null);
+  const [hostLog, setHostLog] = useState<HostLogUi[]>([]);
+  const [botDraftMaster, setBotDraftMaster] = useState(false);
   const [petSettings, setPetSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
   const [petShortcutDraft, setPetShortcutDraft] = useState(DEFAULT_PET_SETTINGS.shortcut);
   useEffect(() => {
@@ -645,6 +651,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     });
     return () => { active = false; stopSettings(); stopOpen(); stopTask(); };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void window.agentOS.host.getState().then((next) => {
+      if (active) setHostState(next);
+    });
+    void window.agentOS.host.getLog().then((entries) => {
+      if (active) setHostLog(entries);
+    });
+    const stopStatus = window.agentOS.host.onStatus((next) => setHostState(next));
+    const stopLog = window.agentOS.host.onLog((entries) => setHostLog(entries));
+    return () => {
+      active = false;
+      stopStatus();
+      stopLog();
+    };
+  }, []);
   useEffect(() => {
     const onResize = () => {
       if (window.innerWidth < 1100) setRightCollapsed(true);
@@ -658,6 +681,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [token, setToken] = useState("");
   const [status, setStatus] = useState("disconnected");
   const [bots, setBots] = useState<Bot[]>([]);
+  const masterBotId = bots.find((bot) => bot.hostMaster)?.id ?? "";
+  useEffect(() => {
+    if (!masterBotId && bots.length === 0) return;
+    void window.agentOS.host
+      .setMaster(masterBotId || null)
+      .then(setHostState)
+      .catch(() => undefined);
+  }, [masterBotId, bots.length]);
   const [botId, setBotId] = useState(() => {
     try {
       return localStorage.getItem("agentos:last-bot-id") ?? "";
@@ -1627,7 +1658,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function createBot(name: string) {
+  async function createBot(name: string, hostMaster = false) {
     const trimmed = name.trim();
     if (!trimmed) return;
     try {
@@ -1636,7 +1667,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         token,
         path: "/v1/bots",
         method: "POST",
-        body: { name: trimmed },
+        body: { name: trimmed, ...(hostMaster ? { hostMaster: true } : {}) },
       });
       const roster = (await window.agentOS.apiRequest({
         baseUrl,
@@ -1647,10 +1678,47 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setBotId(roster[roster.length - 1]?.id ?? "");
       setBotDraftOpen(false);
       setBotDraftName("");
+      setBotDraftMaster(false);
       showWorkspace("chat");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  async function setBotMaster(targetId: string, hostMaster: boolean) {
+    if (!token) return;
+    try {
+      await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/bots/${targetId}`,
+        method: "PATCH",
+        body: { hostMaster },
+      });
+      const roster = (await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: "/v1/bots",
+      })) as Bot[];
+      setBots(roster);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function setHostOptIn(enabled: boolean) {
+    if (enabled && hostState?.optedIn !== true) {
+      const agreed = window.confirm(
+        "The master bot will see this screen and move the real mouse and keyboard in any app. It stays off until you agree.\n\nStop it with Ctrl+Alt+Shift+K, by pressing Esc twice, or with Stop — even if DeadLetterBot is in the background. If you move the mouse or type, it pauses until you resume. Sending messages, payments, deleting files, passwords, terminal commands, and system settings ask first.\n\nTurn on control of this computer?",
+      );
+      if (!agreed) return;
+    }
+    void window.agentOS.host
+      .optIn(enabled)
+      .then(setHostState)
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+      });
   }
 
   async function deleteBot(targetId: string) {
@@ -3673,6 +3741,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         bots={bots.map((bot) => ({
           ...bot,
           running: Boolean(activeRun && bot.id === botId),
+          hostMaster: bot.hostMaster === true,
+          controlling:
+            bot.hostMaster === true &&
+            (hostState?.phase === "controlling" || hostState?.phase === "paused"),
         }))}
         selectedBotId={botId}
         botQuery={botQuery}
@@ -3800,6 +3872,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <div className="chat-pill">
                   {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
                   <strong>{headerTitle}</strong>
+                  {selectedBot?.hostMaster && (
+                    <span
+                      className={`master-pill${
+                        hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
+                          ? " is-live"
+                          : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
+                            ? " is-paused"
+                            : ""
+                      }`}
+                    >
+                      {hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
+                        ? "Controlling this PC"
+                        : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
+                          ? "Paused"
+                          : "Master"}
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div className="workspace-crumb">
@@ -3843,6 +3932,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   Latest
                 </AppButton>
               )}
+              {hostState?.phase === "paused" && hostState.agentId === botId && (
+                <AppButton
+                  type="button"
+                  onClick={() => {
+                    void window.agentOS.host.resume().then(setHostState);
+                  }}
+                >
+                  Resume
+                </AppButton>
+              )}
               {activeRun && (
                 <AppButton
                   type="button"
@@ -3871,7 +3970,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 className="skill-editor"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void createBot(botDraftName);
+                  void createBot(botDraftName, botDraftMaster);
                 }}
               >
                 <label htmlFor="agentos-control-08">
@@ -3885,6 +3984,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     required
                     className="app-field"
                   />
+                </label>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={botDraftMaster}
+                    onChange={(event) => setBotDraftMaster(event.target.checked)}
+                  />
+                  Master bot — controls this computer
                 </label>
                 <div className="memory-actions">
                   <Dialog.Close>
@@ -3912,6 +4019,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   [
                     ["settings-appearance", "Appearance"],
                     ["settings-workspace", "Workspace"],
+                    ["settings-host", "This computer"],
                     ["settings-companion", "Companion"],
                     ["settings-quiet", "Quiet hours"],
                     ["settings-more", "More"],
@@ -3988,6 +4096,28 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
+              <HostControlCard
+                bots={bots}
+                state={hostState}
+                log={hostLog}
+                busy={!token}
+                onOptIn={setHostOptIn}
+                onSpeed={(speed) => {
+                  void window.agentOS.host.setSpeed(speed).then(setHostState);
+                }}
+                onCategories={(categories) => {
+                  void window.agentOS.host.setCategories(categories).then(setHostState);
+                }}
+                onMaster={(targetId, enabled) => {
+                  void setBotMaster(targetId, enabled);
+                }}
+                onStop={() => {
+                  void window.agentOS.host.stop().then(setHostState);
+                }}
+                onResume={() => {
+                  void window.agentOS.host.resume().then(setHostState);
+                }}
+              />
               <article id="settings-companion" className="memory-entry settings-card">
                 <h3>Companion</h3>
                 <label className="skill-approval-toggle">

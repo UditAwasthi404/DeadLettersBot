@@ -30,6 +30,8 @@ export interface Bot {
   tools: string[];
   /** Runs on the connected desktop. Missing rows default to always_confirm. */
   localMachineAccess?: "never" | "always_confirm" | "always_allow";
+  /** At most one bot on the account may control the user's real computer. */
+  hostMaster?: boolean;
   /** Stored preference. This self-hosted build does not upload conversation data. */
   retainData?: boolean;
   memorySettings: BotMemorySettings;

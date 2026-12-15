@@ -62,7 +62,12 @@
     "files": ["dist/**", "dist-electron/**", "package.json"],
     "mac": {
       "icon": "build/deadletter/icon.icns",
-      "target": ["dmg"]
+      "target": ["dmg"],
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "DeadLetterBot captures the screen only while the master bot is controlling this Mac, so it can see what it clicks.",
+        "NSAccessibilityUsageDescription": "DeadLetterBot uses Accessibility to move the pointer and type while the master bot is controlling this Mac. You can stop it at any time.",
+        "NSAppleEventsUsageDescription": "DeadLetterBot uses System Events to focus windows and launch apps while the master bot is controlling this Mac."
+      }
     },
     "win": {
       "icon": "build/deadletter/icon.ico",

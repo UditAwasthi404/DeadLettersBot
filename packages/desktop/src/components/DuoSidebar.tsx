@@ -30,6 +30,8 @@ export type DuoSidebarBot = {
   name: string;
   role: string;
   running?: boolean;
+  hostMaster?: boolean;
+  controlling?: boolean;
 };
 
 export type DuoSidebarConversation = ConversationListItem & {
@@ -475,8 +477,8 @@ export function DuoSidebar({
                     type="button"
                     className={`duo-sb-bot${selected ? " is-selected" : ""}${bot.running ? " is-running" : ""}`}
                     aria-pressed={selected}
-                    aria-label={`${bot.name}, ${bot.role}`}
-                    title={`${bot.name} · ${bot.role}`}
+                    aria-label={`${bot.name}, ${bot.role}${bot.hostMaster ? ", master" : ""}${bot.controlling ? ", controlling this PC" : ""}`}
+                    title={`${bot.name} · ${bot.role}${bot.hostMaster ? " · Master" : ""}`}
                     onClick={() => onSelectBot(bot.id)}
                   >
                     <AgentAvatar name={bot.name} />
@@ -484,6 +486,11 @@ export function DuoSidebar({
                       <span className="duo-sb-bot-copy">
                         <strong className="duo-sb-bot-name">{bot.name}</strong>
                         <small className="duo-sb-bot-meta">
+                          {bot.hostMaster ? (
+                            <span className={`duo-sb-master${bot.controlling ? " is-live" : ""}`}>
+                              {bot.controlling ? "On this PC" : "Master"}
+                            </span>
+                          ) : null}
                           Agent · {bot.running ? "Running" : bot.role || "Idle"}
                         </small>
                       </span>

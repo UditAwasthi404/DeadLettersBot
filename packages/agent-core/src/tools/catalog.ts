@@ -3,6 +3,7 @@
 import type { InferenceTool } from "@agentos/inference";
 import type { PermissionLevel } from "@agentos/shared";
 import { COMPUTER_DESCRIPTION, COMPUTER_PARAMETERS } from "@agentos/tools/computer";
+import { HOST_COMPUTER_DESCRIPTION, HOST_COMPUTER_PARAMETERS } from "@agentos/tools/host";
 import { type ZodTypeAny, z } from "zod";
 
 export type CatalogTool = {
@@ -253,6 +254,12 @@ export const STATIC_CATALOG: CatalogTool[] = [
     name: "Computer",
     description: COMPUTER_DESCRIPTION,
     parameters: COMPUTER_PARAMETERS,
+    permissionLevel: 0,
+  },
+  {
+    name: "HostComputer",
+    description: HOST_COMPUTER_DESCRIPTION,
+    parameters: HOST_COMPUTER_PARAMETERS,
     permissionLevel: 0,
   },
   {

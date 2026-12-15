@@ -36,6 +36,7 @@ const Bot = z.object({
   approvalSettings: ApprovalSettings,
   localMachineAccess: LocalMachineAccess,
   retainData: z.boolean(),
+  hostMaster: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -84,6 +85,7 @@ const CreateBot = z.object({
   systemPrompt: z.string().optional(),
   profileText: z.string().optional(),
   tools: z.array(z.string()).optional(),
+  hostMaster: z.boolean().optional(),
 });
 const UpdateBot = CreateBot.partial().extend({
   role: z.enum(["main", "peer"]).optional(),
@@ -94,6 +96,7 @@ const UpdateBot = CreateBot.partial().extend({
   inferenceProvider: z.string().optional(),
   inferenceModel: z.string().optional(),
   retainData: z.boolean().optional(),
+  hostMaster: z.boolean().optional(),
   localMachineAccess: LocalMachineAccess.optional(),
   tools: z
     .union([z.array(z.string()), z.object({ localMachineAccess: LocalMachineAccess })])

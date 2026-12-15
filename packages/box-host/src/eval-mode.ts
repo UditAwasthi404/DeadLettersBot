@@ -28,6 +28,7 @@ import type {
   ToolCall,
   ToolResult,
 } from "@agentos/shared";
+import { filterCatalogForHostMaster } from "@agentos/tools/host";
 import type { ExecResult, VMInfo, VMManager } from "@agentos/vm-manager";
 
 export type EvalFixtureEvent =
@@ -296,7 +297,10 @@ function evalBot(request: EvalRequest): Bot {
 export async function runEvalMode(request: EvalRequest): Promise<EvalResult> {
   const bot = evalBot(request);
   const disabled = new Set(request.disabledToolIds ?? []);
-  const catalog = STATIC_CATALOG.filter((tool) => !disabled.has(tool.name));
+  const catalog = filterCatalogForHostMaster(
+    STATIC_CATALOG.filter((tool) => !disabled.has(tool.name)),
+    bot.hostMaster === true,
+  );
   const sections = buildDefaultSections(bot);
   if (request.systemOverride) sections.base = request.systemOverride;
   if (request.simulatedTime) {

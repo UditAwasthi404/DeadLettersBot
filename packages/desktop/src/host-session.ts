@@ -1,0 +1,784 @@
+/**
+ * Master-bot session on the user's computer.
+ * Opt-in, kill switch, overlay, and input all live in the main process.
+ * The screen is never captured unless host control is on.
+ */
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  BrowserWindow,
+  desktopCapturer,
+  globalShortcut,
+  ipcMain,
+  screen,
+  systemPreferences,
+} from "electron";
+import {
+  CONFIRM_CATEGORIES,
+  type ConfirmCategory,
+  DEFAULT_CONFIRM_CATEGORIES,
+  type HostDisplay,
+  type HostExecState,
+  type HostFrame,
+  type HostLogEntry,
+  type HostPhase,
+  KILL_SHORTCUT,
+  type MouseSpeed,
+  buildHostLogEntry,
+  describeHostAction,
+  detectUserKey,
+  detectUserMouse,
+  downscaleSize,
+  executeHostRequest,
+  frameSample,
+  initialKillSwitch,
+  reduceKillSwitch,
+} from "./host-computer";
+import { createHostDriver } from "./host-driver";
+
+export interface HostPublicState {
+  optedIn: boolean;
+  mouseSpeed: MouseSpeed;
+  confirmCategories: ConfirmCategory[];
+  masterBotId: string | null;
+  machineId: string;
+  phase: HostPhase;
+  action: string;
+  runId: string;
+  agentId: string;
+  shortcut: string;
+}
+
+interface StoredSettings {
+  optedIn: boolean;
+  mouseSpeed: MouseSpeed;
+  confirmCategories: ConfirmCategory[];
+  masterBotId: string | null;
+  machineId: string;
+}
+
+interface HostComputerRequest {
+  type: "hostComputerRequest";
+  agentId?: string;
+  runId?: string;
+  actionId?: string;
+  machineId?: string;
+  args?: Record<string, unknown>;
+  approved?: boolean;
+  approvedCategory?: string;
+}
+
+const OVERLAY_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent;overflow:hidden}
+#border{position:fixed;inset:0;border:3px solid #ff5a36;box-shadow:inset 0 0 0 1px rgba(255,90,54,.85);pointer-events:none}
+#ghost{position:absolute;width:28px;height:28px;margin:-16px 0 0 -16px;border:2px solid #ff5a36;border-radius:50%;background:rgba(255,90,54,.28);box-shadow:0 0 0 6px rgba(255,90,54,.18);display:none}
+</style></head><body><div id="border"></div><div id="ghost"></div>
+<script>
+window.hostOverlay = function (state) {
+  var ghost = document.getElementById("ghost");
+  if (!ghost) return;
+  if (!state || !state.show) { ghost.style.display = "none"; return; }
+  ghost.style.display = "block";
+  ghost.style.left = state.x + "px";
+  ghost.style.top = state.y + "px";
+};
+</script></body></html>`;
+
+const CHIP_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent;font:13px/1.3 "Segoe UI",sans-serif;color:#f6f4f1}
+.chip{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px 0 12px;border-radius:999px;background:#1c1412;border:1px solid rgba(255,90,54,.7);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+strong{font-weight:650}
+span{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.9}
+button{border:0;border-radius:999px;padding:6px 10px;font:inherit;font-weight:650;cursor:pointer}
+.stop{background:#ff5a36;color:#2a0d08}
+.resume{background:#f6f4f1;color:#1c1412}
+</style></head><body><div class="chip"><strong id="title">Master bot</strong><span id="action"></span><button id="resume" class="resume" type="button" hidden>Resume</button><button id="stop" class="stop" type="button">Stop</button></div>
+<script>
+var resume = document.getElementById("resume");
+var stop = document.getElementById("stop");
+stop.addEventListener("click", function () { hostChip.stop(); });
+resume.addEventListener("click", function () { hostChip.resume(); });
+window.hostChipState = function (state) {
+  document.getElementById("action").textContent = state.action || "";
+  resume.hidden = !state.paused;
+  document.getElementById("title").textContent = state.paused ? "Paused" : "Controlling this PC";
+};
+</script></body></html>`;
+
+export interface HostSession {
+  start(): void;
+  publishState(): void;
+  onGatewayFrame(frame: { type?: string }): void;
+  onRunFinished(runId: string): void;
+  destroy(): void;
+}
+
+export function createHostSession(options: {
+  userData: string;
+  sendGateway: (frame: unknown) => void;
+  broadcast: (channel: string, payload: unknown) => void;
+}): HostSession {
+  const settingsPath = join(options.userData, "host-control.json");
+  const settings = readSettings(settingsPath);
+  const driver = createHostDriver(join(options.userData, "host-helper"));
+  let phase: HostPhase = settings.optedIn ? "idle" : "off";
+  let action = "";
+  let runId = "";
+  let agentId = "";
+  let halted = false;
+  let pendingUser: "mouse" | "key" | null = null;
+  let frame: HostFrame | null = null;
+  let hash: string | null = null;
+  let commanded = { x: 0, y: 0 };
+  let commandedAt = 0;
+  let previousCursor = { x: 0, y: 0 };
+  let botTypedAt = 0;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let killState = reduceKillSwitch(initialKillSwitch(), {
+    type: "session",
+    session: phase,
+  }).state;
+  const log: HostLogEntry[] = readLog(join(options.userData, "host-actions.json"));
+  const overlays = new Map<string, BrowserWindow>();
+  let chip: BrowserWindow | null = null;
+  const chipPreload = join(__dirname, "host-preload.js");
+
+  driver.onUser((kind) => {
+    if (kind !== "key" || phase !== "controlling") return;
+    if (!detectUserKey({ at: Date.now(), botTypedAt })) return;
+    takeover("key");
+  });
+
+  function state(): HostPublicState {
+    return {
+      optedIn: settings.optedIn,
+      mouseSpeed: settings.mouseSpeed,
+      confirmCategories: settings.confirmCategories,
+      masterBotId: settings.masterBotId,
+      machineId: settings.machineId,
+      phase,
+      action,
+      runId,
+      agentId,
+      shortcut: process.platform === "darwin" ? "⌘⌥⇧K" : "Ctrl+Alt+Shift+K",
+    };
+  }
+
+  function emitStatus(): void {
+    options.broadcast("host:status", state());
+  }
+
+  function persist(): void {
+    writeFileSync(settingsPath, JSON.stringify(settings));
+  }
+
+  function setPhase(next: HostPhase): void {
+    phase = next;
+    killState = reduceKillSwitch(killState, { type: "session", session: next }).state;
+    if (next === "controlling") {
+      registerEscape();
+      startPoll();
+      showChrome();
+    } else if (next === "paused") {
+      unregisterEscape();
+      stopPoll();
+      showChrome();
+    } else {
+      unregisterEscape();
+      stopPoll();
+      hideChrome();
+      action = "";
+    }
+    paintChip();
+    emitStatus();
+  }
+
+  function publishState(): void {
+    options.sendGateway({
+      type: "hostControlState",
+      enabled: settings.optedIn,
+      masterBotId: settings.masterBotId,
+      machineId: settings.machineId,
+      mouseSpeed: settings.mouseSpeed,
+    });
+  }
+
+  function registerKillShortcut(): void {
+    if (!settings.optedIn) {
+      if (globalShortcut.isRegistered(KILL_SHORTCUT)) globalShortcut.unregister(KILL_SHORTCUT);
+      return;
+    }
+    if (globalShortcut.isRegistered(KILL_SHORTCUT)) return;
+    globalShortcut.register(KILL_SHORTCUT, () => {
+      const next = reduceKillSwitch(killState, { type: "shortcut" });
+      killState = next.state;
+      if (next.kill) stopSession();
+    });
+  }
+
+  function registerEscape(): void {
+    if (globalShortcut.isRegistered("Escape")) return;
+    globalShortcut.register("Escape", () => {
+      const next = reduceKillSwitch(killState, { type: "escape", at: Date.now() });
+      killState = next.state;
+      if (next.kill) stopSession();
+    });
+  }
+
+  function unregisterEscape(): void {
+    if (globalShortcut.isRegistered("Escape")) globalShortcut.unregister("Escape");
+  }
+
+  function showChrome(): void {
+    const displays = listDisplays();
+    const seen = new Set<string>();
+    for (const display of displays) {
+      seen.add(display.id);
+      const existing = overlays.get(display.id);
+      if (existing && !existing.isDestroyed()) {
+        existing.setBounds({
+          x: display.dipX,
+          y: display.dipY,
+          width: Math.max(1, display.dipWidth),
+          height: Math.max(1, display.dipHeight),
+        });
+        if (!existing.isVisible()) existing.showInactive();
+        continue;
+      }
+      const win = new BrowserWindow({
+        x: display.dipX,
+        y: display.dipY,
+        width: Math.max(1, display.dipWidth),
+        height: Math.max(1, display.dipHeight),
+        frame: false,
+        transparent: true,
+        focusable: false,
+        skipTaskbar: true,
+        hasShadow: false,
+        resizable: false,
+        movable: false,
+        show: false,
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      });
+      win.setIgnoreMouseEvents(true);
+      win.setAlwaysOnTop(true, "screen-saver");
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(OVERLAY_HTML)}`);
+      win.once("ready-to-show", () => win.showInactive());
+      overlays.set(display.id, win);
+    }
+    for (const [id, win] of overlays) {
+      if (seen.has(id)) continue;
+      if (!win.isDestroyed()) win.close();
+      overlays.delete(id);
+    }
+    ensureChip(displays);
+    paintChip();
+  }
+
+  function ensureChip(displays: HostDisplay[]): void {
+    const primary = displays.find((display) => display.primary) ?? displays[0];
+    if (!primary) return;
+    const width = 460;
+    const height = 48;
+    const x = Math.round(primary.dipX + (primary.dipWidth - width) / 2);
+    const y = Math.round(primary.dipY + primary.dipHeight - height - 28);
+    if (chip && !chip.isDestroyed()) {
+      chip.setBounds({ x, y, width, height });
+      if (!chip.isVisible()) chip.showInactive();
+      return;
+    }
+    chip = new BrowserWindow({
+      x,
+      y,
+      width,
+      height,
+      frame: false,
+      transparent: true,
+      focusable: false,
+      skipTaskbar: true,
+      resizable: false,
+      movable: false,
+      alwaysOnTop: true,
+      show: false,
+      webPreferences: {
+        preload: chipPreload,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    chip.setAlwaysOnTop(true, "screen-saver");
+    void chip.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(CHIP_HTML)}`);
+    chip.once("ready-to-show", () => {
+      chip?.showInactive();
+      paintChip();
+    });
+  }
+
+  function hideChrome(): void {
+    for (const win of overlays.values()) {
+      if (!win.isDestroyed()) win.hide();
+    }
+    if (chip && !chip.isDestroyed()) chip.hide();
+  }
+
+  function paintChip(): void {
+    const payload = JSON.stringify({
+      action,
+      paused: phase === "paused",
+    });
+    if (chip && !chip.isDestroyed()) {
+      void chip.webContents
+        .executeJavaScript(`window.hostChipState && window.hostChipState(${payload})`)
+        .catch(() => undefined);
+    }
+  }
+
+  function showGhost(dipX: number, dipY: number): void {
+    for (const display of listDisplays()) {
+      const win = overlays.get(display.id);
+      if (!win || win.isDestroyed()) continue;
+      const localX = dipX - display.dipX;
+      const localY = dipY - display.dipY;
+      const show =
+        localX >= 0 && localY >= 0 && localX <= display.dipWidth && localY <= display.dipHeight;
+      const payload = JSON.stringify({ show, x: localX, y: localY });
+      void win.webContents
+        .executeJavaScript(`window.hostOverlay && window.hostOverlay(${payload})`)
+        .catch(() => undefined);
+    }
+  }
+
+  function startPoll(): void {
+    if (pollTimer) return;
+    const cursor = screen.getCursorScreenPoint();
+    previousCursor = { x: cursor.x, y: cursor.y };
+    pollTimer = setInterval(() => {
+      if (phase !== "controlling") return;
+      const current = screen.getCursorScreenPoint();
+      const now = Date.now();
+      const moved = detectUserMouse({
+        previous: previousCursor,
+        current: { x: current.x, y: current.y },
+        commanded,
+        commandedAt,
+        now,
+      });
+      previousCursor = { x: current.x, y: current.y };
+      if (moved) takeover("mouse");
+    }, 50);
+  }
+
+  function stopPoll(): void {
+    if (!pollTimer) return;
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
+  function takeover(kind: "mouse" | "key"): void {
+    if (phase !== "controlling") return;
+    pendingUser = kind;
+    action = kind === "key" ? "Paused — you typed" : "Paused — you moved the mouse";
+    setPhase("paused");
+    if (runId && agentId) {
+      options.sendGateway({ type: "pause", agentId, runId });
+    }
+  }
+
+  function stopSession(): void {
+    halted = true;
+    pendingUser = null;
+    const stoppingRun = runId;
+    const stoppingAgent = agentId;
+    driver.stop();
+    setPhase(settings.optedIn ? "idle" : "off");
+    if (stoppingRun && stoppingAgent) {
+      options.sendGateway({ type: "interrupt", agentId: stoppingAgent, runId: stoppingRun });
+    }
+    killState = reduceKillSwitch(killState, { type: "reset" }).state;
+  }
+
+  function resumeSession(): void {
+    if (!settings.optedIn || phase !== "paused") return;
+    halted = false;
+    pendingUser = null;
+    setPhase("controlling");
+    if (runId && agentId) options.sendGateway({ type: "resume", agentId, runId });
+  }
+
+  function remember(entry: HostLogEntry): void {
+    log.unshift(entry);
+    if (log.length > 200) log.length = 200;
+    options.broadcast("host:log", log.slice(0, 50));
+    try {
+      writeFileSync(join(options.userData, "host-actions.json"), JSON.stringify(log.slice(0, 200)));
+    } catch (error) {
+      console.warn("[host] could not save the action log", error);
+    }
+  }
+
+  async function capture(display: HostDisplay) {
+    if (!settings.optedIn)
+      throw new Error("Host control is off, so this computer's screen was not captured.");
+    const physicalW = Math.max(1, Math.round(display.dipWidth * (display.scaleFactor || 1)));
+    const physicalH = Math.max(1, Math.round(display.dipHeight * (display.scaleFactor || 1)));
+    const sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: physicalW, height: physicalH },
+      fetchWindowIcons: false,
+    });
+    const source =
+      sources.find((item) => item.display_id === display.id) ??
+      sources[display.index] ??
+      sources[0];
+    if (!source || source.thumbnail.isEmpty()) throw new Error("screen capture is unavailable");
+    const size = source.thumbnail.getSize();
+    const scaled = downscaleSize(size.width, size.height);
+    const resized =
+      scaled.width === size.width && scaled.height === size.height
+        ? source.thumbnail
+        : source.thumbnail.resize({ width: scaled.width, height: scaled.height, quality: "good" });
+    let quality = 60;
+    let jpeg = resized.toJPEG(quality);
+    while (jpeg.length > 140_000 && quality > 28) {
+      quality -= 8;
+      jpeg = resized.toJPEG(quality);
+    }
+    const thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
+    return { jpeg, thumb, width: scaled.width, height: scaled.height };
+  }
+
+  async function handle(request: HostComputerRequest): Promise<void> {
+    if (!request.runId || !request.actionId || !request.agentId) return;
+    if (request.machineId && request.machineId !== settings.machineId) return;
+    if (request.agentId !== settings.masterBotId) return;
+    const args = request.args ?? {};
+    action = describeHostAction(String(args.action ?? "screenshot"), args);
+    runId = request.runId;
+    agentId = request.agentId;
+    if (settings.optedIn && phase !== "paused") setPhase("controlling");
+    else emitStatus();
+    options.sendGateway({
+      type: "hostComputerProgress",
+      agentId: request.agentId,
+      runId: request.runId,
+      actionId: request.actionId,
+      label: action,
+    });
+    const execState: HostExecState = {
+      optedIn: settings.optedIn,
+      master: true,
+      phase,
+      mouseSpeed: settings.mouseSpeed,
+      pointerSpace: driver.pointerSpace,
+      confirmCategories: settings.confirmCategories,
+      approved: request.approved === true,
+      ...(isCategory(request.approvedCategory)
+        ? { approvedCategory: request.approvedCategory }
+        : {}),
+      displays: listDisplays(),
+      frame,
+      hash,
+      halted: () => halted,
+      pollUser: () => {
+        const kind = pendingUser;
+        pendingUser = null;
+        return kind;
+      },
+    };
+    let thumbnail = "";
+    const result = await executeHostRequest(args, execState, {
+      capture: async (display) => {
+        const shot = await capture(display);
+        thumbnail = shot.thumb.toString("base64");
+        return {
+          jpegBase64: shot.jpeg.toString("base64"),
+          width: shot.width,
+          height: shot.height,
+          hash: frameSample(shot.jpeg),
+        };
+      },
+      pointer: async () => {
+        const cursor = screen.getCursorScreenPoint();
+        const pointer =
+          driver.pointerSpace === "physical" ? screen.dipToScreenPoint(cursor) : cursor;
+        return { x: pointer.x, y: pointer.y, dipX: cursor.x, dipY: cursor.y };
+      },
+      move: async (path, delayMs) => {
+        for (const point of path) {
+          commanded = { x: point.dipX, y: point.dipY };
+          commandedAt = Date.now();
+          showGhost(point.dipX, point.dipY);
+          await driver.move(point.x, point.y);
+          if (delayMs) await sleep(delayMs);
+        }
+      },
+      button: async (button, count) => {
+        botTypedAt = Date.now();
+        await driver.button(button, count);
+      },
+      drag: async (path, delayMs) => {
+        for (const point of path) {
+          commanded = { x: point.dipX, y: point.dipY };
+          commandedAt = Date.now();
+          showGhost(point.dipX, point.dipY);
+        }
+        await driver.drag(path.map((point) => ({ x: point.x, y: point.y })));
+        if (delayMs) await sleep(Math.min(delayMs, 16));
+      },
+      scroll: (dx, dy) => driver.scroll(dx, dy),
+      typeText: async (text) => {
+        botTypedAt = Date.now();
+        await driver.typeText(text);
+      },
+      key: async (tokens) => {
+        botTypedAt = Date.now();
+        await driver.key(tokens);
+      },
+      windows: () => driver.windows(),
+      frontWindow: () => driver.frontWindow(),
+      focusWindow: (id) => driver.focusWindow(id),
+      launchApp: (target) => driver.launchApp(target),
+    });
+    frame = result.frame;
+    hash = result.hash;
+    if (result.paused) {
+      pendingUser = result.takeover ?? "mouse";
+      if (phase === "controlling") setPhase("paused");
+      options.sendGateway({ type: "pause", agentId: request.agentId, runId: request.runId });
+    }
+    if (result.stopped) stopSession();
+    remember(
+      buildHostLogEntry({
+        at: Date.now(),
+        action: String(args.action ?? "host"),
+        summary: result.summary,
+        ok: result.ok,
+        ...(thumbnail ? { thumbnail } : {}),
+      }),
+    );
+    if (thumbnail) {
+      options.sendGateway({
+        type: "hostComputerProgress",
+        agentId: request.agentId,
+        runId: request.runId,
+        actionId: request.actionId,
+        label: result.summary.slice(0, 120),
+        thumbnail: thumbnail.slice(0, 48_000),
+      });
+    }
+    const { frame: _frame, hash: _hash, completed, pending, ...payload } = result;
+    options.sendGateway({
+      type: "hostComputerResult",
+      runId: request.runId,
+      actionId: request.actionId,
+      ok: result.ok,
+      result: {
+        ...payload,
+        ...(pending ? { pending } : {}),
+        ...(completed.length ? { completed } : {}),
+      },
+    });
+    halted = false;
+  }
+
+  function start(): void {
+    registerKillShortcut();
+    ipcMain.handle("host:getState", () => state());
+    ipcMain.handle("host:getLog", () => log.slice(0, 50));
+    ipcMain.handle("host:optIn", async (_event, enabled: unknown) => {
+      const on = enabled === true;
+      settings.optedIn = on;
+      if (on) await promptPermissions();
+      if (!on) {
+        driver.stop();
+        setPhase("off");
+      } else if (phase === "off") setPhase("idle");
+      persist();
+      registerKillShortcut();
+      publishState();
+      emitStatus();
+      return state();
+    });
+    ipcMain.handle("host:setSpeed", (_event, value: unknown) => {
+      if (value === "instant" || value === "fast" || value === "visible") {
+        settings.mouseSpeed = value;
+        persist();
+        publishState();
+        emitStatus();
+      }
+      return state();
+    });
+    ipcMain.handle("host:setCategories", (_event, value: unknown) => {
+      if (Array.isArray(value)) {
+        settings.confirmCategories = value.filter(isCategory);
+        persist();
+        emitStatus();
+      }
+      return state();
+    });
+    ipcMain.handle("host:setMaster", (_event, botId: unknown) => {
+      settings.masterBotId = typeof botId === "string" && botId ? botId : null;
+      persist();
+      publishState();
+      emitStatus();
+      return state();
+    });
+    ipcMain.handle("host:stop", () => {
+      const next = reduceKillSwitch(killState, { type: "stop" });
+      killState = next.state;
+      if (next.kill || phase === "controlling" || phase === "paused") stopSession();
+      return state();
+    });
+    ipcMain.handle("host:resume", () => {
+      resumeSession();
+      return state();
+    });
+    ipcMain.on("host:chip-stop", () => {
+      const next = reduceKillSwitch(killState, { type: "stop" });
+      killState = next.state;
+      stopSession();
+    });
+    ipcMain.on("host:chip-resume", () => resumeSession());
+    screen.on("display-added", () => {
+      if (phase === "controlling" || phase === "paused") showChrome();
+    });
+    screen.on("display-removed", () => {
+      if (phase === "controlling" || phase === "paused") showChrome();
+    });
+  }
+
+  return {
+    start,
+    publishState,
+    onGatewayFrame: (frameMessage) => {
+      if (frameMessage.type === "hostComputerRequest") {
+        void handle(frameMessage as HostComputerRequest).catch((error) => {
+          const request = frameMessage as HostComputerRequest;
+          const message = error instanceof Error ? error.message : String(error);
+          if (request.runId && request.actionId) {
+            options.sendGateway({
+              type: "hostComputerResult",
+              runId: request.runId,
+              actionId: request.actionId,
+              ok: false,
+              result: { ok: false, error: message, summary: message },
+            });
+          }
+        });
+        return;
+      }
+      if (
+        (frameMessage.type === "settled" || frameMessage.type === "error") &&
+        "runId" in frameMessage &&
+        frameMessage.runId === runId
+      ) {
+        if (phase !== "off") setPhase(settings.optedIn ? "idle" : "off");
+      }
+    },
+    onRunFinished: (finished) => {
+      if (finished && finished === runId && phase !== "off")
+        setPhase(settings.optedIn ? "idle" : "off");
+    },
+    destroy: () => {
+      stopPoll();
+      unregisterEscape();
+      if (globalShortcut.isRegistered(KILL_SHORTCUT)) globalShortcut.unregister(KILL_SHORTCUT);
+      driver.stop();
+      for (const win of overlays.values()) {
+        if (!win.isDestroyed()) win.close();
+      }
+      if (chip && !chip.isDestroyed()) chip.close();
+    },
+  };
+}
+
+function listDisplays(): HostDisplay[] {
+  const displays = screen.getAllDisplays();
+  const primary = screen.getPrimaryDisplay();
+  return displays.map((display, index) => {
+    const origin = screen.dipToScreenPoint({ x: display.bounds.x, y: display.bounds.y });
+    return {
+      id: String(display.id),
+      index,
+      primary: display.id === primary.id,
+      dipX: display.bounds.x,
+      dipY: display.bounds.y,
+      dipWidth: display.bounds.width,
+      dipHeight: display.bounds.height,
+      scaleFactor: display.scaleFactor || 1,
+      physicalX: origin.x,
+      physicalY: origin.y,
+    };
+  });
+}
+
+async function promptPermissions(): Promise<void> {
+  if (process.platform !== "darwin") return;
+  try {
+    systemPreferences.isTrustedAccessibilityClient(true);
+  } catch (error) {
+    console.warn("[host] accessibility prompt failed", error);
+  }
+  try {
+    await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: 16, height: 16 },
+    });
+  } catch (error) {
+    console.warn("[host] screen recording prompt failed", error);
+  }
+}
+
+function isCategory(value: unknown): value is ConfirmCategory {
+  return typeof value === "string" && (CONFIRM_CATEGORIES as readonly string[]).includes(value);
+}
+
+function readSettings(path: string): StoredSettings {
+  const fallback: StoredSettings = {
+    optedIn: false,
+    mouseSpeed: "fast",
+    confirmCategories: [...DEFAULT_CONFIRM_CATEGORIES],
+    masterBotId: null,
+    machineId: cryptoRandom(),
+  };
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<StoredSettings>;
+    return {
+      optedIn: parsed.optedIn === true,
+      mouseSpeed:
+        parsed.mouseSpeed === "instant" || parsed.mouseSpeed === "visible"
+          ? parsed.mouseSpeed
+          : "fast",
+      confirmCategories: Array.isArray(parsed.confirmCategories)
+        ? parsed.confirmCategories.filter(isCategory)
+        : [...DEFAULT_CONFIRM_CATEGORIES],
+      masterBotId: typeof parsed.masterBotId === "string" ? parsed.masterBotId : null,
+      machineId:
+        typeof parsed.machineId === "string" && parsed.machineId
+          ? parsed.machineId
+          : fallback.machineId,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function readLog(path: string): HostLogEntry[] {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as HostLogEntry[];
+    return Array.isArray(parsed) ? parsed.slice(0, 200) : [];
+  } catch {
+    return [];
+  }
+}
+
+function cryptoRandom(): string {
+  return `machine-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

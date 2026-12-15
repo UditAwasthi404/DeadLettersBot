@@ -13,5 +13,5 @@
     "sourceMap": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/main.ts", "src/preload.ts"]
+  "include": ["src/main.ts", "src/preload.ts", "src/host-preload.ts"]
 }

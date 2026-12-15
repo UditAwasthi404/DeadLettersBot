@@ -1051,6 +1051,7 @@ export interface operations {
             /** @enum {string} */
             localMachineAccess: "never" | "always_confirm" | "always_allow";
             retainData: boolean;
+            hostMaster: boolean;
             createdAt: string;
             updatedAt: string;
           }[];
@@ -1107,6 +1108,7 @@ export interface operations {
           systemPrompt?: string;
           profileText?: string;
           tools?: string[];
+          hostMaster?: boolean;
         };
       };
     };
@@ -1148,6 +1150,7 @@ export interface operations {
             /** @enum {string} */
             localMachineAccess: "never" | "always_confirm" | "always_allow";
             retainData: boolean;
+            hostMaster: boolean;
             createdAt: string;
             updatedAt: string;
           };
@@ -1236,6 +1239,7 @@ export interface operations {
             /** @enum {string} */
             localMachineAccess: "never" | "always_confirm" | "always_allow";
             retainData: boolean;
+            hostMaster: boolean;
             createdAt: string;
             updatedAt: string;
           };
@@ -1378,6 +1382,7 @@ export interface operations {
           inferenceProvider?: string;
           inferenceModel?: string;
           retainData?: boolean;
+          hostMaster?: boolean;
           /** @enum {string} */
           localMachineAccess?: "never" | "always_confirm" | "always_allow";
         };
@@ -1421,6 +1426,7 @@ export interface operations {
             /** @enum {string} */
             localMachineAccess: "never" | "always_confirm" | "always_allow";
             retainData: boolean;
+            hostMaster: boolean;
             createdAt: string;
             updatedAt: string;
           };

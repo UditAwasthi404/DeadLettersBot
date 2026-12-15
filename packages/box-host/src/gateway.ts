@@ -24,12 +24,12 @@ import {
   accounts,
   apiKeys,
   auditLog,
+  automationShadows,
   bots,
   connectorAccounts,
   conversations,
   incrementCounter,
   mcpServers,
-  automationShadows,
   memories,
   memoryEvidence,
   memoryExtractionJobs,
@@ -50,6 +50,7 @@ import {
 } from "@agentos/shared";
 import { discoverMcpTools, validateMcpEndpoint } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
+import { nextMasterFlags } from "@agentos/tools/host";
 import type { VMManager } from "@agentos/vm-manager";
 import { SpanStatusCode } from "@opentelemetry/api";
 import { apiReference } from "@scalar/hono-api-reference";
@@ -1328,7 +1329,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
       .limit(1);
     if (!bot) return c.json({ error: "bot not found" }, 404);
-    const body = await c.req.json<{ app?: string }>().catch(() => ({} as { app?: string }));
+    const body = await c.req.json<{ app?: string }>().catch(() => ({}) as { app?: string });
     const appName = body.app === "terminal" ? "terminal" : body.app === "browser" ? "browser" : "";
     if (!appName) return c.json({ error: "app must be browser or terminal" }, 400);
     try {
@@ -2244,12 +2245,18 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       await tx
         .delete(memoryExtractionJobs)
         .where(
-          and(eq(memoryExtractionJobs.accountId, auth.accountId), eq(memoryExtractionJobs.botId, botId)),
+          and(
+            eq(memoryExtractionJobs.accountId, auth.accountId),
+            eq(memoryExtractionJobs.botId, botId),
+          ),
         );
       await tx
         .delete(memorySynthesisJobs)
         .where(
-          and(eq(memorySynthesisJobs.accountId, auth.accountId), eq(memorySynthesisJobs.botId, botId)),
+          and(
+            eq(memorySynthesisJobs.accountId, auth.accountId),
+            eq(memorySynthesisJobs.botId, botId),
+          ),
         );
       if (turnIds.length) {
         await tx.delete(memoryEvidence).where(inArray(memoryEvidence.turnId, turnIds));
@@ -2289,24 +2296,37 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       profileText?: string;
       role?: "main" | "peer";
       tools?: string[];
+      hostMaster?: boolean;
     }>();
     if (!body.name?.trim()) return c.json({ error: "name is required" }, 400);
-    const [bot] = await deps.db
-      .insert(bots)
-      .values({
-        accountId: auth.accountId,
-        name: body.name.trim(),
-        systemPrompt: body.systemPrompt ?? "",
-        profileText: body.profileText ?? "",
-        role: body.role === "peer" ? "peer" : "main",
-        tools: body.tools ?? [],
-        skills: [],
-        memorySettings: { agentScope: true, userScope: true, projectScope: false },
-        approvalSettings: { autoReviewRules: [], defaultLevel: 0 },
-        inferenceSettings: {},
-      })
-      .returning();
-    return c.json(bot, 201);
+    if (body.hostMaster !== undefined && typeof body.hostMaster !== "boolean") {
+      return c.json({ error: "hostMaster must be true or false" }, 400);
+    }
+    const created = await deps.db.transaction(async (tx) => {
+      if (body.hostMaster === true) {
+        await tx
+          .update(bots)
+          .set({ hostMaster: false, updatedAt: new Date() })
+          .where(and(eq(bots.accountId, auth.accountId), eq(bots.hostMaster, true)));
+      }
+      return tx
+        .insert(bots)
+        .values({
+          accountId: auth.accountId,
+          name: body.name?.trim() ?? "",
+          systemPrompt: body.systemPrompt ?? "",
+          profileText: body.profileText ?? "",
+          role: body.role === "peer" ? "peer" : "main",
+          tools: body.tools ?? [],
+          skills: [],
+          memorySettings: { agentScope: true, userScope: true, projectScope: false },
+          approvalSettings: { autoReviewRules: [], defaultLevel: 0 },
+          inferenceSettings: {},
+          hostMaster: body.hostMaster === true,
+        })
+        .returning();
+    });
+    return c.json(created[0], 201);
   });
 
   app.patch("/v1/bots/:botId", async (c) => {
@@ -2325,6 +2345,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       inferenceProvider?: string;
       inferenceModel?: string;
       retainData?: boolean;
+      hostMaster?: boolean;
     }>();
     const update: Partial<typeof bots.$inferInsert> = { updatedAt: new Date() };
     if (body.name !== undefined) {
@@ -2373,6 +2394,38 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       if (typeof body.retainData !== "boolean")
         return c.json({ error: "retainData must be true or false" }, 400);
       update.retainData = body.retainData;
+    }
+    if (body.hostMaster !== undefined) {
+      if (typeof body.hostMaster !== "boolean")
+        return c.json({ error: "hostMaster must be true or false" }, 400);
+      const roster = await deps.db
+        .select({ id: bots.id, hostMaster: bots.hostMaster })
+        .from(bots)
+        .where(and(eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")));
+      const designated = nextMasterFlags(roster, c.req.param("botId"), body.hostMaster);
+      if (!designated.ok) return c.json({ error: designated.error }, 404);
+      const [bot] = await deps.db.transaction(async (tx) => {
+        for (const row of designated.bots) {
+          const current = roster.find((item) => item.id === row.id);
+          if (!current || current.hostMaster === row.hostMaster) continue;
+          await tx
+            .update(bots)
+            .set({ hostMaster: row.hostMaster, updatedAt: new Date() })
+            .where(eq(bots.id, row.id));
+        }
+        return tx
+          .update(bots)
+          .set(update)
+          .where(
+            and(
+              eq(bots.id, c.req.param("botId")),
+              eq(bots.accountId, auth.accountId),
+              ne(bots.role, "subagent"),
+            ),
+          )
+          .returning();
+      });
+      return bot ? c.json(bot) : c.json({ error: "not found" }, 404);
     }
     const [bot] = await deps.db
       .update(bots)
@@ -3024,9 +3077,7 @@ async function loadConversationHistory(
 
   const page = recentTurns.slice(0, opts.limit);
   const nextCursor =
-    recentTurns.length > opts.limit
-      ? page[page.length - 1]?.createdAt.toISOString()
-      : undefined;
+    recentTurns.length > opts.limit ? page[page.length - 1]?.createdAt.toISOString() : undefined;
   if (!page.length) return { items: [], conversationId: opts.conversationId, nextCursor };
 
   const turnIds = page.map((turn) => turn.id);
@@ -3158,8 +3209,7 @@ async function loadConversationHistory(
           !args.content.trim()
         )
           continue;
-        const endTurn =
-          "endTurn" in args ? Boolean(args.endTurn) : true;
+        const endTurn = "endTurn" in args ? Boolean(args.endTurn) : true;
         items.push({
           id: `${turn.runId}:send:${index}:${items.length}`,
           runId: turn.runId,
@@ -3243,6 +3293,74 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
         }),
         "EX",
         120,
+      );
+      return;
+    }
+    case "hostComputerResult": {
+      const agentId = await ctx.redis.get(`run:${frame.runId}:agentId`);
+      if (!agentId) return;
+      const [bot] = await ctx.db.select().from(bots).where(eq(bots.id, agentId)).limit(1);
+      if (!bot || bot.accountId !== ctx.accountId || bot.hostMaster !== true) return;
+      const payload =
+        frame.result && typeof frame.result === "object"
+          ? frame.result
+          : { ok: false, error: "empty host result" };
+      await ctx.redis.set(
+        `host-computer-result:${frame.runId}:${frame.actionId}`,
+        JSON.stringify(payload).slice(0, 400_000),
+        "EX",
+        120,
+      );
+      return;
+    }
+    case "hostComputerProgress": {
+      const agentId = await ctx.redis.get(`run:${frame.runId}:agentId`);
+      if (agentId !== frame.agentId) return;
+      const [bot] = await ctx.db
+        .select({ accountId: bots.accountId, hostMaster: bots.hostMaster })
+        .from(bots)
+        .where(eq(bots.id, frame.agentId))
+        .limit(1);
+      if (!bot || bot.accountId !== ctx.accountId || bot.hostMaster !== true) return;
+      const thumbnail =
+        typeof frame.thumbnail === "string" && frame.thumbnail.length <= 48_000
+          ? frame.thumbnail
+          : undefined;
+      ctx.send({
+        type: "activity",
+        agentId: frame.agentId,
+        runId: frame.runId,
+        step: 0,
+        stepBudget: 0,
+        label: String(frame.label ?? "").slice(0, 160),
+        ...(thumbnail ? { thumbnail } : {}),
+      });
+      return;
+    }
+    case "hostControlState": {
+      if (typeof frame.machineId !== "string" || !frame.machineId) return;
+      const masterBotId = typeof frame.masterBotId === "string" ? frame.masterBotId : null;
+      if (masterBotId) {
+        const [bot] = await ctx.db
+          .select({ accountId: bots.accountId, hostMaster: bots.hostMaster })
+          .from(bots)
+          .where(eq(bots.id, masterBotId))
+          .limit(1);
+        if (!bot || bot.accountId !== ctx.accountId || bot.hostMaster !== true) return;
+      }
+      await ctx.redis.set(
+        `host-control:${ctx.accountId}`,
+        JSON.stringify({
+          enabled: frame.enabled === true,
+          masterBotId,
+          machineId: frame.machineId.slice(0, 80),
+          mouseSpeed:
+            frame.mouseSpeed === "instant" || frame.mouseSpeed === "visible"
+              ? frame.mouseSpeed
+              : "fast",
+        }),
+        "EX",
+        86_400,
       );
       return;
     }
@@ -3338,6 +3456,40 @@ async function handleSendPrompt(
   } else {
     const latest = await ensureLatestConversation(ctx.db, frame.agentId);
     conversationId = latest.id;
+  }
+
+  const activeRunId = await ctx.redis.get(`agent:${frame.agentId}:activeRun`);
+  if (
+    activeRunId &&
+    attachments.length === 0 &&
+    (await ctx.redis.get(`run:${activeRunId}:state`)) === "running"
+  ) {
+    const turnId = crypto.randomUUID();
+    await ctx.redis.rpush(`run:${activeRunId}:steer`, frame.prompt.slice(0, 2000));
+    await ctx.redis.expire(`run:${activeRunId}:steer`, 3600);
+    try {
+      await ctx.db.insert(turns).values({
+        id: turnId,
+        botId: frame.agentId,
+        conversationId,
+        runId: activeRunId,
+        type: "user",
+        input: { prompt: frame.prompt, attachments: [], nonce: frame.nonce },
+        state: "settled",
+      });
+    } catch (err) {
+      logger.warn({ nonce: frame.nonce, ...loggedError(err) }, "redirect was not saved");
+    }
+    ctx.send({ type: "accepted", echoId: turnId, nonce: frame.nonce });
+    ctx.send({
+      type: "activity",
+      agentId: frame.agentId,
+      runId: activeRunId,
+      step: 0,
+      stepBudget: 0,
+      label: "Following a new instruction",
+    });
+    return;
   }
 
   const turnId = crypto.randomUUID();
