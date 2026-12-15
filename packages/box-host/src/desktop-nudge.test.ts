@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  desktopNudgeForTurn,
   looksLikeDesktopRefusal,
   shouldNudgeDesktopUse,
   userLikelyWantsDesktop,
@@ -9,9 +10,9 @@ describe("desktop nudge heuristics", () => {
   test("detects YouTube / Canva style tasks", () => {
     expect(userLikelyWantsDesktop("open canva and make a thumbnail")).toBe(true);
     expect(userLikelyWantsDesktop("create a youtube playlist with these videos")).toBe(true);
-    expect(
-      userLikelyWantsDesktop("Use your computer and open each story in its own tab"),
-    ).toBe(true);
+    expect(userLikelyWantsDesktop("Use your computer and open each story in its own tab")).toBe(
+      true,
+    );
     expect(userLikelyWantsDesktop("what is 2+2?")).toBe(false);
   });
 
@@ -46,5 +47,32 @@ describe("desktop nudge heuristics", () => {
         endTurn: true,
       }),
     ).toBe(false);
+  });
+
+  test("a real-PC task with host control off is not pushed onto the VM", () => {
+    const nudge = desktopNudgeForTurn({
+      desktopUsedThisTurn: false,
+      nudgeAlreadySent: false,
+      userPrompt: "Open Notepad on my PC and type hello",
+      sendToUserContents: ["I can't control your Windows PC."],
+      endTurn: true,
+      hostTask: true,
+      hostReady: false,
+    });
+    expect(nudge).toBeNull();
+  });
+
+  test("a real-PC task with host control on nudges HostComputer", () => {
+    const nudge = desktopNudgeForTurn({
+      desktopUsedThisTurn: false,
+      nudgeAlreadySent: false,
+      userPrompt: "Open Notepad on my PC and type hello",
+      sendToUserContents: ["You can open Notepad yourself."],
+      endTurn: true,
+      hostTask: true,
+      hostReady: true,
+    });
+    expect(nudge).toMatch(/Call HostComputer/);
+    expect(nudge).toMatch(/Do not call Computer/);
   });
 });

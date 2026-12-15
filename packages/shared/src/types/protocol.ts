@@ -17,6 +17,8 @@ export interface SendPromptFrame {
   routingOptions?: {
     machineId?: string;
     priority?: boolean;
+    /** "host" is this PC. "vm" is the cloud browser. Omit to route from the prompt. */
+    surface?: "host" | "vm";
   };
 }
 
@@ -75,6 +77,15 @@ export interface HostControlStateFrame {
   masterBotId: string | null;
   machineId: string;
   mouseSpeed?: "instant" | "fast" | "visible";
+  helper?: "off" | "starting" | "running" | "failed" | "unknown";
+  helperError?: string;
+  updatedAt?: number;
+}
+
+export interface HostControlAckFrame {
+  type: "hostControlAck";
+  ok: boolean;
+  detail?: string;
 }
 
 export interface HostComputerProgressFrame {
@@ -244,6 +255,7 @@ export type ServerFrame =
   | ErrorFrame
   | SecureHandoffFrame
   | LocalExecRequestFrame
-  | HostComputerRequestFrame;
+  | HostComputerRequestFrame
+  | HostControlAckFrame;
 
 export type WsFrame = ClientFrame | ServerFrame;

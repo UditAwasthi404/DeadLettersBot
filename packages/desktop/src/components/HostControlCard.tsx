@@ -4,6 +4,7 @@ import { AppButton } from "./AppButton";
 export function HostControlCard({
   bots,
   state,
+  statusLine,
   log,
   busy,
   onOptIn,
@@ -15,6 +16,7 @@ export function HostControlCard({
 }: {
   bots: Array<{ id: string; name: string; hostMaster?: boolean }>;
   state: HostUiState | null;
+  statusLine?: string;
   log: HostLogUi[];
   busy: boolean;
   onOptIn: (enabled: boolean) => void;
@@ -30,6 +32,9 @@ export function HostControlCard({
   return (
     <article id="settings-host" className="memory-entry settings-card">
       <h3>This computer</h3>
+      {statusLine ? (
+        <output className="host-status-line">{statusLine}</output>
+      ) : null}
       <p className="settings-copy">
         One master bot can see this screen and use the real mouse and keyboard in any app. It stays
         off until you turn it on. Stop it with {state?.shortcut ?? "Ctrl+Alt+Shift+K"}, by pressing

@@ -1138,6 +1138,42 @@ html[data-platform="win"] .chat-header {
   font-weight: 650;
 }
 
+.host-status-line {
+  display: block;
+  margin: 0 0 10px;
+  font-weight: 650;
+}
+
+.host-setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-glass, var(--bg-elevated));
+}
+
+.host-setup-banner p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.host-setup-banner button {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
 .host-log {
   list-style: none;
   margin: 8px 0 0;

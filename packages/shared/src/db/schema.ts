@@ -116,6 +116,7 @@ export const turns = pgTable(
         retryAttempt?: number;
         subagentId?: string;
         stepBudget?: number;
+        surface?: "host" | "vm";
         resumeCheckpointBlobId?: string;
         resumeStepIndex?: number;
       }>()

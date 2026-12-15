@@ -50,7 +50,7 @@ import {
 } from "@agentos/shared";
 import { discoverMcpTools, validateMcpEndpoint } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
-import { nextMasterFlags } from "@agentos/tools/host";
+import { hostControlRedisValue, nextMasterFlags } from "@agentos/tools/host";
 import type { VMManager } from "@agentos/vm-manager";
 import { SpanStatusCode } from "@opentelemetry/api";
 import { apiReference } from "@scalar/hono-api-reference";
@@ -81,6 +81,12 @@ import {
   microsoftOAuthClient,
   oauthConfigFromEnv,
 } from "./connector-oauth.ts";
+import {
+  conversationTranscriptScope,
+  forkedTurnState,
+  transcriptFromSteps,
+  turnsBeforeRun,
+} from "./conversation-fork.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
 import {
   openApiDocument,
@@ -97,12 +103,6 @@ import { deleteWebhookSubscription } from "./webhooks.ts";
 import { acquireRedisLease } from "./worker-lease.ts";
 import { drainAgent } from "./worker.ts";
 import { botWorkspacePath } from "./workspace-path.ts";
-import {
-  conversationTranscriptScope,
-  forkedTurnState,
-  transcriptFromSteps,
-  turnsBeforeRun,
-} from "./conversation-fork.ts";
 
 function htmlEscape(value: string): string {
   return value
@@ -2231,10 +2231,19 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       logger.warn(loggedError(err), "conversation fork failed");
       const newIds = [...idMap.values()];
       if (newIds.length) {
-        await deps.db.delete(steps).where(inArray(steps.turnId, newIds)).catch(() => {});
-        await deps.db.delete(turns).where(inArray(turns.id, newIds)).catch(() => {});
+        await deps.db
+          .delete(steps)
+          .where(inArray(steps.turnId, newIds))
+          .catch(() => {});
+        await deps.db
+          .delete(turns)
+          .where(inArray(turns.id, newIds))
+          .catch(() => {});
       }
-      await deps.db.delete(conversations).where(eq(conversations.id, created.id)).catch(() => {});
+      await deps.db
+        .delete(conversations)
+        .where(eq(conversations.id, created.id))
+        .catch(() => {});
       return c.json({ error: "failed" }, 500);
     }
     return c.json(
@@ -3515,22 +3524,33 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
       return;
     }
     case "hostControlState": {
-      if (typeof frame.machineId !== "string" || !frame.machineId) return;
-      const masterBotId = typeof frame.masterBotId === "string" ? frame.masterBotId : null;
-      if (masterBotId) {
+      if (typeof frame.machineId !== "string" || !frame.machineId) {
+        ctx.send({ type: "hostControlAck", ok: false, detail: "missing machine id" });
+        return;
+      }
+      const reportedMaster = typeof frame.masterBotId === "string" ? frame.masterBotId : null;
+      let masterIsValid = !reportedMaster;
+      if (reportedMaster) {
         const [bot] = await ctx.db
           .select({ accountId: bots.accountId, hostMaster: bots.hostMaster })
           .from(bots)
-          .where(eq(bots.id, masterBotId))
+          .where(eq(bots.id, reportedMaster))
           .limit(1);
-        if (!bot || bot.accountId !== ctx.accountId || bot.hostMaster !== true) return;
+        masterIsValid = Boolean(bot && bot.accountId === ctx.accountId && bot.hostMaster === true);
       }
+      const saved = hostControlRedisValue({
+        enabled: frame.enabled === true,
+        masterBotId: reportedMaster,
+        masterIsValid,
+        machineId: frame.machineId,
+        helper: frame.helper,
+        helperError: frame.helperError,
+        now: Date.now(),
+      });
       await ctx.redis.set(
         `host-control:${ctx.accountId}`,
         JSON.stringify({
-          enabled: frame.enabled === true,
-          masterBotId,
-          machineId: frame.machineId.slice(0, 80),
+          ...saved.report,
           mouseSpeed:
             frame.mouseSpeed === "instant" || frame.mouseSpeed === "visible"
               ? frame.mouseSpeed
@@ -3539,6 +3559,11 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
         "EX",
         86_400,
       );
+      ctx.send({
+        type: "hostControlAck",
+        ok: true,
+        ...(saved.detail ? { detail: saved.detail } : {}),
+      });
       return;
     }
     default:
@@ -3683,6 +3708,9 @@ async function handleSendPrompt(
         prompt: frame.prompt,
         attachments,
         nonce: frame.nonce,
+        ...(frame.routingOptions?.surface === "host" || frame.routingOptions?.surface === "vm"
+          ? { surface: frame.routingOptions.surface }
+          : {}),
       },
       state: "pending",
     });

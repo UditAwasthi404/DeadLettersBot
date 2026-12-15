@@ -121,12 +121,14 @@ import {
   filterSlash,
   withComposerMode,
   type ComposerSuggestion,
+  type ComposerSurface,
 } from "./composer-suggest.ts";
 import { Welcome } from "./components/Welcome.tsx";
 import { GlassAppearance } from "./components/GlassAppearance.tsx";
 import { t } from "./i18n/index.ts";
 import type { ConversationListItem } from "./conversation-buckets.ts";
 import type { HostLogUi, HostUiState } from "./host-ui.ts";
+import { hostControlStatus, type HostFix } from "./host-status.ts";
 import type { PetSettings } from "./pet/types.ts";
 import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
 import { RawVncSession } from "./rfb.ts";
@@ -813,7 +815,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [conversationId]);
   const [draft, setDraft] = useState("");
   const [caret, setCaret] = useState(0);
-  const [composerMode, setComposerMode] = useState<"chat" | "computer">("chat");
+  const [composerSurface, setComposerSurface] = useState<ComposerSurface>("chat");
+  const surfaceTouched = useRef(false);
+  useEffect(() => {
+    if (surfaceTouched.current) return;
+    const bot = bots.find((item) => item.id === botId);
+    if (bot?.hostMaster && hostState?.optedIn) setComposerSurface("host");
+  }, [bots, botId, hostState?.optedIn]);
   const [suggestIndex, setSuggestIndex] = useState(0);
   const [listening, setListening] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState("");
@@ -3476,7 +3484,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   async function dispatchPrompt(prompt: string, attachments: PendingAttachment[]) {
     if (sendingPrompt || status !== "connected") return;
-    const outgoing = withComposerMode(composeOutgoingPrompt(prompt, attachments), composerMode);
+    const outgoing = withComposerMode(composeOutgoingPrompt(prompt, attachments), composerSurface);
     const uploaded = attachments
       .filter((file) => file.uri && file.kind !== "text" && file.kind !== "link")
       .map(({ id, name, mimeType, sizeBytes, uri }) => ({ id, name, mimeType, sizeBytes, uri }));
@@ -3520,6 +3528,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         attachments: uploaded,
         nonce,
         ...(conversationId ? { conversationId } : {}),
+        ...(composerSurface === "chat" ? {} : { routingOptions: { surface: composerSurface } }),
       });
       if (conversationId) {
         setConversations((rows) => {
@@ -3864,6 +3873,44 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }
 
   const selectedBot = bots.find((bot) => bot.id === botId);
+  const hostLink = {
+    socketConnected: status === "connected",
+    gateway: hostState?.gateway ?? "offline",
+    gatewayDetail: hostState?.gatewayDetail,
+    helper: hostState?.helper ?? "unknown",
+    helperError: hostState?.helperError,
+    phase: hostState?.phase ?? "off",
+    optedIn: hostState?.optedIn === true,
+  } as const;
+  const settingsHostStatus = hostControlStatus({
+    ...hostLink,
+    scope: "account",
+    hostMaster: bots.some((bot) => bot.hostMaster),
+  });
+  const chatHostStatus = hostControlStatus({
+    ...hostLink,
+    scope: "bot",
+    hostMaster: selectedBot?.hostMaster === true,
+  });
+  async function applyHostFix(fix: HostFix) {
+    if (fix === "master" && botId) {
+      await setBotMaster(botId, true);
+      return;
+    }
+    if (fix === "opt-in") {
+      setHostOptIn(true);
+      return;
+    }
+    if (fix === "connect") {
+      setConnectOpen(true);
+      return;
+    }
+    try {
+      setHostState(await window.agentOS.host.retry());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
   const workspace = settingsOpen
     ? "settings"
     : webhookOpen
@@ -4030,8 +4077,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     },
     {
       id: "local",
-      label: "This computer",
-      tooltip: "This computer",
+      label: "Local shell",
+      tooltip: "Shell commands on this PC",
       icon: <Computer className="glyph" aria-hidden="true" />,
       disabled: !botId,
       onClick: () => void openLocalSettings(),
@@ -4246,7 +4293,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setDraft(next.text);
     setCaret(next.caret);
     setSuggestIndex(0);
-    if (item.action === "computer") setComposerMode("computer");
+    if (item.action === "computer") {
+      surfaceTouched.current = true;
+      setComposerSurface("host");
+    }
     if (item.action === "routine") showWorkspace("automation");
     if (item.action === "model") showWorkspace("model");
     if (item.action === "clear") void clearChat();
@@ -4601,6 +4651,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         }}
         onRenameBot={(id, name) => {
           void renameBot(id, name);
+        }}
+        onSetMaster={(id, enabled) => {
+          void setBotMaster(id, enabled);
         }}
         canCreateBot={Boolean(token)}
         canDeleteBot={Boolean(token)}
@@ -4999,6 +5052,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               <HostControlCard
                 bots={bots}
                 state={hostState}
+                statusLine={settingsHostStatus.line}
                 log={hostLog}
                 busy={!token}
                 onOptIn={setHostOptIn}
@@ -5117,7 +5171,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     disabled={!botId}
                     onClick={() => void openLocalSettings()}
                   >
-                    This computer
+                    Local shell
                   </AppButton>
                 </div>
               </article>
@@ -7022,6 +7076,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 screenMode !== "handoff" &&
                 screenMode !== "control")) && (
               <div className="composer-dock" ref={composerDockRef}>
+                {chatHostStatus.fix ? (
+                  <output className="host-setup-banner">
+                    <p>{chatHostStatus.line}</p>
+                    <button type="button" onClick={() => void applyHostFix(chatHostStatus.fix)}>
+                      {chatHostStatus.fixLabel}
+                    </button>
+                  </output>
+                ) : null}
                 <form
                   className={[
                     "composer",
@@ -7231,13 +7293,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     </button>
                     <button
                       type="button"
-                      className={`composer-mode${composerMode === "computer" ? " is-on" : ""}`}
-                      aria-pressed={composerMode === "computer"}
-                      onClick={() =>
-                        setComposerMode((mode) => (mode === "computer" ? "chat" : "computer"))
-                      }
+                      className={`composer-mode${composerSurface !== "chat" ? " is-on" : ""}`}
+                      aria-pressed={composerSurface !== "chat"}
+                      title="Where this message runs. This PC is the real computer. VM is the cloud browser."
+                      onClick={() => {
+                        surfaceTouched.current = true;
+                        setComposerSurface((mode) =>
+                          mode === "chat" ? "host" : mode === "host" ? "vm" : "chat",
+                        );
+                      }}
                     >
-                      {composerMode === "computer" ? "Computer" : "Chat"}
+                      {composerSurface === "host" ? "This PC" : composerSurface === "vm" ? "VM" : "Chat"}
                     </button>
                     {listening ? (
                       <span className="composer-wave" aria-hidden="true">
@@ -7682,8 +7748,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     }
                   />
                 ) : null}
+                {selectedBot?.hostMaster && hostState?.optedIn ? (
+                  <section className="sp-agent-section">
+                    <div className="sp-agent-label">This PC</div>
+                    <div className="sp-agent-card">
+                      <div className="sp-agent-row" style={{ cursor: "default" }}>
+                        <span className="sp-agent-row-copy">
+                          <span className="sp-agent-row-title">This computer</span>
+                          <span className="sp-agent-row-sub">{chatHostStatus.line}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+                ) : null}
                 <section className="sp-agent-section">
-                  <div className="sp-agent-label">Computer</div>
+                  <div className="sp-agent-label">
+                    {selectedBot?.hostMaster && hostState?.optedIn ? "VM" : "Computer"}
+                  </div>
                   <div className="sp-agent-card">
                     <div className="sp-agent-row sp-agent-row--computer">
                       <button
@@ -7698,7 +7779,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       >
                         <span className="sp-agent-row-copy">
                           <span className="sp-agent-row-title">
-                            {(selectedBot?.name ?? "Agent") + "'s computer"}
+                            {selectedBot?.hostMaster && hostState?.optedIn
+                              ? "VM browser"
+                              : `${selectedBot?.name ?? "Agent"}'s computer`}
                           </span>
                           <span className="sp-agent-row-sub">
                             {computerInMain

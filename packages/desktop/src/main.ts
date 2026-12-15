@@ -1,23 +1,32 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile, writeFile } from "node:fs/promises";
+import { release } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { release } from "node:os";
-import { BrowserWindow, Notification, app, ipcMain, nativeTheme, screen, session, shell } from "electron";
+import {
+  BrowserWindow,
+  Notification,
+  app,
+  ipcMain,
+  nativeTheme,
+  screen,
+  session,
+  shell,
+} from "electron";
 import WebSocket from "ws";
-import { formatCrashLine, type CrashKind } from "./crash-report";
+import { type CrashKind, formatCrashLine } from "./crash-report";
 import { nativeWindowTokens } from "./design/tokens";
 import { type HostSession, createHostSession } from "./host-session";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
 import { PetWindow } from "./pet/PetWindow";
 import { createAppIcon } from "./pet/icon";
-import { parseWindowState, type WindowState } from "./window-state";
 import {
-  parseWindowMaterial,
-  resolveWindowChrome,
   type GlassChrome,
   type WindowMaterial,
+  parseWindowMaterial,
+  resolveWindowChrome,
 } from "./window-material";
+import { type WindowState, parseWindowState } from "./window-state";
 
 const SESSION_URL = "https://session.agentos.desktop";
 
@@ -58,9 +67,10 @@ let installUpdate: (() => void) | null = null;
 let petWindowRef: PetWindow | null = null;
 let hostSession: HostSession | null = null;
 
-function sendGateway(frame: unknown): void {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+function sendGateway(frame: unknown): boolean {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
   socket.send(JSON.stringify(frame));
+  return true;
 }
 
 function localResult(
@@ -122,7 +132,8 @@ function applyChrome(win: BrowserWindow): GlassChrome {
 
 function revealAcrylic(win: BrowserWindow): void {
   const chrome = currentChrome();
-  if (process.platform !== "win32" || chrome.transparent || chrome.backgroundMaterial !== "acrylic") return;
+  if (process.platform !== "win32" || chrome.transparent || chrome.backgroundMaterial !== "acrylic")
+    return;
   win.setBackgroundColor("#00000000");
   win.setBackgroundMaterial("acrylic");
 }
@@ -158,15 +169,22 @@ function createWindow(): BrowserWindow {
     transparent: chrome.transparent,
     thickFrame: chrome.transparent ? false : undefined,
     hasShadow: !chrome.transparent,
-    backgroundColor: chrome.transparent || chrome.backgroundMaterial === "acrylic" ? "#00000000" : chrome.backgroundColor,
-    ...(chrome.backgroundMaterial === "acrylic" && !chrome.transparent ? { backgroundMaterial: "acrylic" as const } : {}),
+    backgroundColor:
+      chrome.transparent || chrome.backgroundMaterial === "acrylic"
+        ? "#00000000"
+        : chrome.backgroundColor,
+    ...(chrome.backgroundMaterial === "acrylic" && !chrome.transparent
+      ? { backgroundMaterial: "acrylic" as const }
+      : {}),
     ...(chrome.transparent
       ? { frame: false as const }
       : darwin
         ? {
             titleBarStyle: "hiddenInset" as const,
             trafficLightPosition: { x: 16, y: 18 },
-            ...(chrome.vibrancy ? { vibrancy: chrome.vibrancy, visualEffectState: "followWindow" as const } : {}),
+            ...(chrome.vibrancy
+              ? { vibrancy: chrome.vibrancy, visualEffectState: "followWindow" as const }
+              : {}),
           }
         : win32
           ? {
@@ -724,7 +742,8 @@ function downloadFileName(name: string): string {
 
 ipcMain.handle("files:save", async (event, payload: unknown) => {
   if (event.sender !== windowRef?.webContents) throw new Error("downloads are unavailable here");
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("missing file");
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    throw new Error("missing file");
   const row = payload as { name?: unknown; dataBase64?: unknown };
   const data = typeof row.dataBase64 === "string" ? row.dataBase64 : "";
   if (!data || data.length > Math.ceil((MAX_DOWNLOAD_BYTES * 4) / 3) + 8) {
@@ -745,7 +764,8 @@ ipcMain.handle("files:save", async (event, payload: unknown) => {
     }
     return `${stem}-${Date.now()}${ext}`;
   })();
-  if (name.includes("/") || name.includes("\\") || name.includes(sep)) throw new Error("invalid file name");
+  if (name.includes("/") || name.includes("\\") || name.includes(sep))
+    throw new Error("invalid file name");
   const target = resolve(dir, name);
   const downloads = resolve(dir);
   if (target !== downloads && !target.startsWith(`${downloads}${sep}`)) {
@@ -759,7 +779,8 @@ ipcMain.handle("files:save", async (event, payload: unknown) => {
 ipcMain.handle("files:reveal", (event, value: unknown) => {
   if (event.sender !== windowRef?.webContents) throw new Error("downloads are unavailable here");
   const filePath = typeof value === "string" ? resolve(value) : "";
-  if (!savedDownloadPaths.has(filePath)) throw new Error("that file was not saved by DeadLetterBot");
+  if (!savedDownloadPaths.has(filePath))
+    throw new Error("that file was not saved by DeadLetterBot");
   shell.showItemInFolder(filePath);
 });
 
@@ -779,7 +800,9 @@ ipcMain.handle("app:notify", (event, title: unknown, body: unknown) => {
 
 function crashReportingEnabled(): boolean {
   try {
-    const raw = JSON.parse(readFileSync(join(app.getPath("userData"), "crash-reporting.json"), "utf8")) as {
+    const raw = JSON.parse(
+      readFileSync(join(app.getPath("userData"), "crash-reporting.json"), "utf8"),
+    ) as {
       enabled?: boolean;
     };
     return raw.enabled === true;

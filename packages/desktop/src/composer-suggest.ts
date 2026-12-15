@@ -1,4 +1,4 @@
-export type ComposerMode = "chat" | "computer";
+export type ComposerSurface = "chat" | "host" | "vm";
 
 export type ComposerToken = {
   kind: "slash" | "mention";
@@ -19,7 +19,7 @@ export const SLASH_COMMANDS: readonly ComposerSuggestion[] = [
   {
     id: "computer",
     label: "Computer",
-    hint: "Run this on the computer",
+    hint: "Run this on this PC",
     insert: "",
     action: "computer",
   },
@@ -73,10 +73,14 @@ export function applyToken(
   return { text: next, caret: token.start + insert.length };
 }
 
-/** Computer mode must say so, or the factual path will keep the browser closed. */
-export function withComposerMode(prompt: string, mode: ComposerMode): string {
+/** VM mode must say so, or the factual path will keep the browser closed. This PC must not say "browser". */
+export function withComposerMode(prompt: string, surface: ComposerSurface): string {
   const trimmed = prompt.trim();
-  if (mode !== "computer" || !trimmed) return trimmed;
+  if (!trimmed || surface === "chat") return trimmed;
+  if (surface === "host") {
+    if (/\b(this pc|my computer|my pc)\b/i.test(trimmed)) return trimmed;
+    return `On this PC, ${trimmed}`;
+  }
   if (/\b(computer|browser|desktop)\b/i.test(trimmed)) return trimmed;
   return `Use the computer browser to ${trimmed}`;
 }

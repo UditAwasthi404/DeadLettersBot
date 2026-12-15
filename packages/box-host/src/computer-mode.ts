@@ -68,7 +68,17 @@ export function filterCatalogForComputerMode<T extends { name: string }>(
   return catalog.filter((tool) => !COMPUTER_MODE_BLOCKED_TOOLS.has(tool.name));
 }
 
-/** Real browser steps that prove the agent operated the computer. */
+/** HostComputer steps on the user's real computer. They are not VM browser calls. */
+export function countHostActions(log: readonly ToolLogEntry[]): number {
+  let count = 0;
+  for (const entry of log) {
+    if (!entry.ok || entry.resultOk === false) continue;
+    if (entry.name === "HostComputer") count += 1;
+  }
+  return count;
+}
+
+/** Real browser steps that prove the agent operated the VM browser. */
 export function countBrowserActions(log: readonly ToolLogEntry[]): number {
   let count = 0;
   for (const entry of log) {
@@ -142,7 +152,8 @@ export function honestReportNotes(summary: string, log: readonly ToolLogEntry[])
       summary,
     );
   const browserActions = countBrowserActions(log);
-  if (claimsBrowser && browserActions === 0) {
+  const hostActions = countHostActions(log);
+  if (claimsBrowser && browserActions === 0 && hostActions === 0) {
     notes.push("Claimed browser/desktop work, but no successful browser tool calls were logged");
   }
   if (/\bfetchurl\b|\bfetched the (?:page|url|html)\b/i.test(lower) && browserActions === 0) {
@@ -344,7 +355,8 @@ const SUCCESS_CLAIM =
   /\b(done|complete[ds]?|finished|success(?:ful(?:ly)?)?|submitted|sent|posted|published|booked|purchased|ordered|placed|paid|saved|created|added|updated|changed|deleted|removed|uploaded|downloaded|filled|signed (?:in|up)|logged in|registered|subscribed|confirmed|scheduled|all set|went through|is live)\b/i;
 const FAILURE_ADMISSION =
   /\b(could not|cannot|unable|failed|fails|failing|not able|not verified|unverified|not confirmed|blocked|stuck|gave up|incomplete|partial(?:ly)?|remaining|still (?:need|needs|pending|to do)|left to do)\b|\b(?:couldn|can|didn|wasn|weren|isn|hasn|haven|won)['’]t\b/i;
-const STRONG_COMPLETION = /\b(done|completed|finished|all set|success(?:fully)?|task (?:is )?complete)\b/i;
+const STRONG_COMPLETION =
+  /\b(done|completed|finished|all set|success(?:fully)?|task (?:is )?complete)\b/i;
 
 /**
  * True when the summary claims the task (or a step) succeeded. An honest report
@@ -400,7 +412,13 @@ export function logHasUnreadSnapshotPage(log: readonly ToolLogEntry[]): boolean 
     const entry = log[i];
     if (!entry || entry.name !== "Computer") continue;
     const action = String(entry.args?.action ?? "");
-    if (action && action !== "snapshot" && action !== "look" && action !== "find" && action !== "read")
+    if (
+      action &&
+      action !== "snapshot" &&
+      action !== "look" &&
+      action !== "find" &&
+      action !== "read"
+    )
       continue;
     if (/PAGE\s+\d+\/\d+,\s+more content below/i.test(entry.result ?? "")) return true;
     // Keep scanning older snapshots if this observe row had no outline.
@@ -430,7 +448,10 @@ export function isSiteEscapeAnswer(summary: string): boolean {
   return (
     /\b(full list|complete list|see (?:the )?(?:full )?list|more (?:results|listings)|check (?:the )?site)\b/i.test(
       summary,
-    ) && /\b(on the site|on the page|on indeed|on linkedin|on the website|visit the (?:site|page))\b/i.test(summary)
+    ) &&
+    /\b(on the site|on the page|on indeed|on linkedin|on the website|visit the (?:site|page))\b/i.test(
+      summary,
+    )
   );
 }
 
@@ -438,14 +459,19 @@ export function isSiteEscapeAnswer(summary: string): boolean {
 export function requestedItemCount(prompt: string): number | null {
   const match =
     prompt.match(/\b(?:top|find|list|get|show|give(?:\s+me)?)\s+(\d{1,2})\b/i) ||
-    prompt.match(/\b(\d{1,2})\s+(?:items?|results?|products?|jobs?|internships?|listings?|earbuds?)\b/i);
+    prompt.match(
+      /\b(\d{1,2})\s+(?:items?|results?|products?|jobs?|internships?|listings?|earbuds?)\b/i,
+    );
   if (!match?.[1]) return null;
   const n = Number(match[1]);
   return Number.isFinite(n) && n >= 2 && n <= 50 ? n : null;
 }
 
 function countedDataRows(summary: string): number {
-  const lines = summary.split(/\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = summary
+    .split(/\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
   let rows = 0;
   for (const line of lines) {
     if (/^\|?\s*-{2,}/.test(line)) continue;
@@ -457,10 +483,7 @@ function countedDataRows(summary: string): number {
   return rows;
 }
 
-export function listAnswerIncomplete(
-  summary: string,
-  userPrompt?: string,
-): string | null {
+export function listAnswerIncomplete(summary: string, userPrompt?: string): string | null {
   if (isSiteEscapeAnswer(summary)) {
     return 'Rejected thin answer: pointed at "the site" without listing the requested rows';
   }
@@ -468,7 +491,10 @@ export function listAnswerIncomplete(
   if (!needed) return null;
   const rows = countedDataRows(summary);
   if (rows >= needed) return null;
-  if (/\b(?:only|just|found)\s+\d+\b/i.test(summary) && /\b(?:available|results?|listings?|matches)\b/i.test(summary)) {
+  if (
+    /\b(?:only|just|found)\s+\d+\b/i.test(summary) &&
+    /\b(?:available|results?|listings?|matches)\b/i.test(summary)
+  ) {
     return null;
   }
   if (rows === 0 && /\b(table|title|company|price|link)\b/i.test(summary)) {
@@ -492,6 +518,15 @@ export function enforceHonestSummary(
   if (!opts.computerMode) return { content: summary, blocked: false, notes };
 
   const browserActions = countBrowserActions(log);
+  const hostActions = countHostActions(log);
+  if (hostActions > 0 && !opts.browserConnectFailed) {
+    const kept = notes.filter((note) => !/no successful browser tool calls/i.test(note));
+    return {
+      content: kept.length ? `${summary.trim()}\n\n${kept.join("\n")}` : summary,
+      blocked: false,
+      notes: kept,
+    };
+  }
   const navigates = successfulNavigateCount(log);
   if (opts.browserConnectFailed || (browserActions === 0 && notes.length > 0)) {
     const body = [

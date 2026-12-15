@@ -50,6 +50,7 @@ declare global {
         getLog(): Promise<HostLogUi[]>;
         stop(): Promise<HostUiState>;
         resume(): Promise<HostUiState>;
+        retry(): Promise<HostUiState>;
         onStatus(handler: (state: HostUiState) => void): () => void;
         onLog(handler: (entries: HostLogUi[]) => void): () => void;
       };

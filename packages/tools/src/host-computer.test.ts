@@ -8,6 +8,7 @@ import {
   type HostExecState,
   type HostFrame,
   assertSingleMaster,
+  classifyHostControl,
   classifyHostRisk,
   detectUserKey,
   detectUserMouse,
@@ -18,11 +19,16 @@ import {
   frameSample,
   gateHostAction,
   hostControlAllowed,
+  hostControlRedisValue,
+  hostControlRefusal,
   initialKillSwitch,
+  isVmDesktopSubstitute,
   modelPointToPointer,
   mouseTrail,
   nextMasterFlags,
+  parseHostControlReport,
   reduceKillSwitch,
+  resolveHostSurface,
   routeComputerSurface,
   shouldAttachCapture,
 } from "./host-computer.ts";
@@ -155,6 +161,121 @@ describe("single master", () => {
       "ReadFile",
     ]);
     expect(filterCatalogForHostMaster(catalog, true)).toHaveLength(3);
+  });
+});
+
+describe("host control reaches the catalog", () => {
+  const now = 1_700_000_000_000;
+  const fresh = {
+    enabled: true,
+    masterBotId: null as string | null,
+    machineId: "machine-1",
+    updatedAt: now,
+    helper: "running" as const,
+    helperError: "",
+  };
+
+  test("a master with a fresh opt-in is ready even when the desktop did not echo the bot id", () => {
+    const blocker = classifyHostControl({
+      role: "main",
+      hostMaster: true,
+      report: fresh,
+      now,
+    });
+    expect(blocker).toBe("ready");
+    const catalog = [{ name: "Computer" }, { name: "HostComputer" }];
+    expect(
+      filterCatalogForHostMaster(catalog, blocker === "ready").map((tool) => tool.name),
+    ).toContain("HostComputer");
+  });
+
+  test("a stale or missing desktop report is not opted in and drops HostComputer", () => {
+    expect(
+      classifyHostControl({
+        role: "main",
+        hostMaster: true,
+        report: { ...fresh, updatedAt: now - 121_000 },
+        now,
+      }),
+    ).toBe("desktop_offline");
+    expect(classifyHostControl({ role: "main", hostMaster: true, report: null, now })).toBe(
+      "desktop_offline",
+    );
+    expect(
+      classifyHostControl({
+        role: "main",
+        hostMaster: true,
+        report: { ...fresh, enabled: false },
+        now,
+      }),
+    ).toBe("not_opted_in");
+    expect(classifyHostControl({ role: "main", hostMaster: false, report: fresh, now })).toBe(
+      "not_master",
+    );
+    expect(
+      classifyHostControl({
+        role: "main",
+        hostMaster: true,
+        report: { ...fresh, helper: "failed", helperError: "Add-Type failed" },
+        now,
+      }),
+    ).toBe("helper_failed");
+    expect(
+      filterCatalogForHostMaster([{ name: "HostComputer" }, { name: "Computer" }], false).map(
+        (tool) => tool.name,
+      ),
+    ).toEqual(["Computer"]);
+  });
+
+  test("an invalid master id does not discard the opt-in", () => {
+    const saved = hostControlRedisValue({
+      enabled: true,
+      masterBotId: "stale-bot",
+      masterIsValid: false,
+      machineId: "machine-1",
+      helper: "running",
+      now,
+    });
+    expect(saved.report.enabled).toBe(true);
+    expect(saved.report.masterBotId).toBeNull();
+    expect(saved.detail).toMatch(/not the master/);
+    const parsed = parseHostControlReport(JSON.stringify(saved.report));
+    expect(classifyHostControl({ role: "main", hostMaster: true, report: parsed, now })).toBe(
+      "ready",
+    );
+  });
+
+  test("each missing requirement names itself and forbids the VM and the shell", () => {
+    for (const blocker of [
+      "not_master",
+      "not_opted_in",
+      "desktop_offline",
+      "helper_failed",
+    ] as const) {
+      const text = hostControlRefusal({ blocker, helperError: "Add-Type failed" });
+      expect(text).toMatch(/HostComputer is not available|helper failed/i);
+      expect(text).toMatch(/RequestLocalExec/);
+      expect(text).toMatch(/Computer/);
+      expect(text).not.toMatch(/use RequestLocalExec/i);
+    }
+    expect(hostControlRefusal({ blocker: "not_master" })).toMatch(/not the master/i);
+    expect(hostControlRefusal({ blocker: "not_opted_in" })).toMatch(/Control this computer/i);
+    expect(hostControlRefusal({ blocker: "desktop_offline" })).toMatch(/not connected/i);
+    expect(
+      hostControlRefusal({ blocker: "helper_failed", helperError: "Add-Type failed" }),
+    ).toMatch(/Add-Type failed/);
+  });
+
+  test("Notepad on this PC is a host task, and an explicit VM choice is not", () => {
+    expect(resolveHostSurface("Open Notepad and save the file to my Desktop", null)).toBe("host");
+    expect(resolveHostSurface("Open Notepad", "vm")).toBe("neither");
+    expect(resolveHostSurface("what is 2+2?", null)).toBe("neither");
+    expect(
+      resolveHostSurface("check the news in the browser and save it to my desktop", null),
+    ).toBe("split");
+    expect(isVmDesktopSubstitute("RequestLocalExec")).toBe(true);
+    expect(isVmDesktopSubstitute("HostComputer")).toBe(false);
+    expect(isVmDesktopSubstitute("SendToUser")).toBe(false);
   });
 });
 

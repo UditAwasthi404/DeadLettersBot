@@ -30,3 +30,31 @@ export function shouldNudgeDesktopUse(opts: {
 
 export const DESKTOP_NUDGE_MESSAGE =
   '[AgentOS runtime]\nYou sent chat text (or listed links) without operating the desktop. That is wrong.\nThe user asked you to DO the task on their agent computer — not to paste YouTube links or say "add them yourself".\nImmediately call Computer:\n1) action "plan" with steps to finish their request on the live screen\n2) action "navigate" or "new_tab" with the real site URL (e.g. https://www.youtube.com/ or https://www.canva.com/)\n3) screenshot, then click/type until the playlist/design/task exists\nIf YouTube/Canva needs login, call SecureHandoff, then continue after they return control.\nDo not SendToUser a list of video URLs. Do not tell the user to do it in their app.';
+
+export const HOST_TASK_NUDGE =
+  "[AgentOS runtime]\nThis task is on the user's real PC. Call HostComputer, starting with screenshot. Do not call Computer or RequestLocalExec and do not describe the cloud VM as their computer.";
+
+/** VM nudge, host nudge, or nothing. A missing HostComputer must not be pushed onto the VM. */
+export function desktopNudgeForTurn(opts: {
+  desktopUsedThisTurn: boolean;
+  nudgeAlreadySent: boolean;
+  userPrompt: string;
+  sendToUserContents: string[];
+  endTurn: boolean;
+  hostTask?: boolean;
+  hostReady?: boolean;
+}): string | null {
+  if (opts.hostTask && !opts.hostReady) return null;
+  if (
+    !shouldNudgeDesktopUse({
+      desktopUsedThisTurn: opts.desktopUsedThisTurn,
+      nudgeAlreadySent: opts.nudgeAlreadySent,
+      userPrompt: opts.userPrompt,
+      sendToUserContents: opts.sendToUserContents,
+      endTurn: opts.endTurn,
+    })
+  ) {
+    return null;
+  }
+  return opts.hostTask ? HOST_TASK_NUDGE : DESKTOP_NUDGE_MESSAGE;
+}
