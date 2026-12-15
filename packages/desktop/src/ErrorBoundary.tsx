@@ -19,6 +19,16 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error("ui render failed", error, info.componentStack);
+    try {
+      if (localStorage.getItem("agentos:crash-reports") !== "1") return;
+    } catch {
+      return;
+    }
+    void window.agentOS?.crash?.write({
+      kind: "boundary",
+      message: error.message,
+      stack: `${error.stack ?? ""}\n${info.componentStack ?? ""}`,
+    });
   }
 
   render() {

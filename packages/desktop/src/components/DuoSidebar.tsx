@@ -1,15 +1,19 @@
 import { Popover } from "@radix-ui/themes";
 import {
   ChevronDown,
+  LoaderCircle,
   MessageSquarePlus,
   MoreHorizontal,
   PanelLeft,
   Pencil,
+  Pin,
   Plus,
   Search,
   Trash2,
 } from "../design/icons/index.ts";
 import { cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { moveId, orderByIds, parseAgentOrder } from "../agent-order.ts";
+import { splitHighlight, splitPinned } from "../chat-title.ts";
 import {
   type ConversationListItem,
   formatChatTimestamp,
@@ -36,6 +40,7 @@ export type DuoSidebarBot = {
 
 export type DuoSidebarConversation = ConversationListItem & {
   preview?: string;
+  searchText?: string;
 };
 
 type DuoSidebarProps = {
@@ -52,6 +57,7 @@ type DuoSidebarProps = {
   onSelectBot: (botId: string) => void;
   onNewBot: () => void;
   onDeleteBot?: (botId: string) => void;
+  onRenameBot?: (botId: string, name: string) => void;
   canCreateBot: boolean;
   canDeleteBot?: boolean;
   conversations?: readonly DuoSidebarConversation[];
@@ -60,6 +66,10 @@ type DuoSidebarProps = {
   onNewChat?: () => void;
   onRenameConversation?: (conversationId: string, title: string) => void;
   onDeleteConversation?: (conversationId: string) => void;
+  runningConversationId?: string;
+  unreadIds?: readonly string[];
+  sectionLabel?: string;
+  chatSearchNonce?: number;
   accountName: string;
   connected: boolean;
   gatewayLabel: string;
@@ -87,7 +97,7 @@ function NavButton({
       className={`duo-sb-nav-btn${active ? " is-active" : ""}`}
       aria-current={active ? "page" : undefined}
       disabled={item.disabled}
-      title={`${item.tooltip} · ${shortcutHint}`}
+      title={shortcutHint ? `${item.tooltip} · ${shortcutHint}` : item.tooltip}
       onClick={item.onClick}
     >
       <span className="duo-sb-nav-icon" aria-hidden="true">
@@ -114,6 +124,7 @@ export function DuoSidebar({
   onSelectBot,
   onNewBot,
   onDeleteBot,
+  onRenameBot,
   canCreateBot,
   canDeleteBot = false,
   conversations = [],
@@ -122,6 +133,10 @@ export function DuoSidebar({
   onNewChat,
   onRenameConversation,
   onDeleteConversation,
+  runningConversationId = "",
+  unreadIds = [],
+  sectionLabel = "Chat",
+  chatSearchNonce = 0,
   accountName,
   connected,
   gatewayLabel,
@@ -134,6 +149,23 @@ export function DuoSidebar({
   );
   const [moreOpen, setMoreOpen] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [agentMenuId, setAgentMenuId] = useState<string | null>(null);
+  const [agentOrder, setAgentOrder] = useState<string[]>(() => {
+    try {
+      return parseAgentOrder(localStorage.getItem("agentos:agent-order"));
+    } catch {
+      return [];
+    }
+  });
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("agentos:pinned-chats") ?? "[]") as unknown;
+      return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+    } catch {
+      return [];
+    }
+  });
   const theme = useOptionalThemeMode();
   const specialEdition = theme?.specialEditionActive ?? false;
   const query = botQuery.trim().toLowerCase();
@@ -151,25 +183,67 @@ export function DuoSidebar({
     if (activeNavId === "chat") setFilter("chats");
   }, [activeNavId]);
 
+  const orderedBots = orderByIds(bots, agentOrder);
   let visibleBots = query
-    ? bots.filter(
+    ? orderedBots.filter(
         (bot) => bot.name.toLowerCase().includes(query) || bot.role.toLowerCase().includes(query),
       )
-    : [...bots];
+    : [...orderedBots];
   if (filter === "running") visibleBots = visibleBots.filter((bot) => bot.running);
+
+  function saveAgentOrder(next: string[]) {
+    setAgentOrder(next);
+    try {
+      localStorage.setItem("agentos:agent-order", JSON.stringify(next));
+    } catch {
+      // Ignore private-mode storage failures.
+    }
+  }
+
+  function moveAgent(id: string, delta: number) {
+    const ids = orderedBots.map((bot) => bot.id);
+    const index = ids.indexOf(id);
+    const target = index + delta;
+    const destination = ids[target];
+    if (!destination) return;
+    saveAgentOrder(moveId(ids, id, destination));
+  }
 
   const visibleConversations = useMemo(() => {
     if (!query) return [...conversations];
     return conversations.filter((row) => {
-      const hay = `${row.title}\n${row.preview ?? ""}`.toLowerCase();
+      const hay = `${row.title}\n${row.searchText ?? ""}\n${row.preview ?? ""}`.toLowerCase();
       return hay.includes(query);
     });
   }, [conversations, query]);
 
-  const conversationGroups = useMemo(
-    () => groupConversationsByBucket(visibleConversations),
-    [visibleConversations],
-  );
+  const conversationGroups = useMemo(() => {
+    const { pinned, rest } = splitPinned(visibleConversations, pinnedIds);
+    const dated = groupConversationsByBucket(rest);
+    if (!pinned.length) return dated;
+    return [{ id: "pinned" as const, label: "Pinned", items: pinned }, ...dated];
+  }, [pinnedIds, visibleConversations]);
+
+  useEffect(() => {
+    if (!chatSearchNonce) return;
+    setFilter("chats");
+    const timer = window.setTimeout(() => {
+      document.querySelector<HTMLInputElement>(".duo-sb-chat-search input")?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [chatSearchNonce]);
+
+  function togglePin(id: string) {
+    setPinnedIds((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [id, ...current];
+      try {
+        localStorage.setItem("agentos:pinned-chats", JSON.stringify(next.slice(0, 20)));
+      } catch {
+        // Ignore private-mode storage failures.
+      }
+      return next.slice(0, 20);
+    });
+  }
 
   const filterTrackRef = useRef<HTMLDivElement>(null);
   const [filterPill, setFilterPill] = useState({ x: 0, w: 0, moving: false });
@@ -213,7 +287,7 @@ export function DuoSidebar({
                   <span className="duo-sb-special-badge">Special Edition</span>
                 ) : null}
               </strong>
-              <span>Library</span>
+              <span>{sectionLabel}</span>
             </div>
           )}
         </div>
@@ -235,7 +309,9 @@ export function DuoSidebar({
             item={item}
             active={activeNavId === item.id}
             collapsed={collapsed}
-            shortcutHint={`${shortcutMod}${index + 1}`}
+            shortcutHint={
+              index < 9 ? (shortcutMod === "⌘" ? `⌘⌥${index + 1}` : `Ctrl+Alt+${index + 1}`) : ""
+            }
           />
         ))}
 
@@ -268,7 +344,13 @@ export function DuoSidebar({
                     item={item}
                     active={activeNavId === item.id}
                     collapsed={collapsed}
-                    shortcutHint={`${shortcutMod}${primaryNavItems.length + index + 1}`}
+                    shortcutHint={
+                      primaryNavItems.length + index < 9
+                        ? shortcutMod === "⌘"
+                          ? `⌘⌥${primaryNavItems.length + index + 1}`
+                          : `Ctrl+Alt+${primaryNavItems.length + index + 1}`
+                        : ""
+                    }
                   />
                 ))}
               </div>
@@ -317,9 +399,10 @@ export function DuoSidebar({
           </div>
 
           {!collapsed && (
-            <label className="duo-sb-search">
+            <label className="duo-sb-search duo-sb-chat-search">
               <Search size={16} aria-hidden="true" />
               <input
+                className="sidebar-search"
                 value={botQuery}
                 onChange={(event) => onBotQueryChange(event.target.value)}
                 onKeyDown={(event) => {
@@ -340,29 +423,44 @@ export function DuoSidebar({
                 {!collapsed && <div className="duo-sb-chat-group-label">{group.label}</div>}
                 {group.items.map((chat) => {
                   const selected = chat.id === selectedConversationId;
+                  const running = chat.id === runningConversationId;
+                  const unread = unreadIds.includes(chat.id);
+                  const title = chat.title || "New chat";
                   return (
                     <div
                       key={chat.id}
                       className={`duo-sb-bot-row duo-sb-chat-row${selected ? " is-selected" : ""}`}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setMenuOpenId(chat.id);
+                      }}
                     >
                       <button
                         type="button"
-                        className={`duo-sb-bot duo-sb-chat${selected ? " is-selected" : ""}`}
+                        className={`duo-sb-bot duo-sb-chat${selected ? " is-selected" : ""}${running ? " is-running" : ""}`}
                         aria-pressed={selected}
-                        aria-label={chat.title}
-                        title={chat.title}
+                        aria-label={title}
+                        title={title}
                         onClick={() => onSelectConversation?.(chat.id)}
                       >
                         {!collapsed && (
                           <span className="duo-sb-bot-copy">
                             <span className="duo-sb-bot-title-row">
-                              <strong className="duo-sb-bot-name">{chat.title || "New chat"}</strong>
+                              {unread ? <i className="duo-sb-unread" title="Unread" /> : null}
+                              {running ? (
+                                <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                              ) : null}
+                              <strong className="duo-sb-bot-name">
+                                <Highlighted text={title} query={query} />
+                              </strong>
                               <time className="duo-sb-bot-time" dateTime={chat.updatedAt}>
                                 {formatChatTimestamp(chat.updatedAt)}
                               </time>
                             </span>
                             {chat.preview ? (
-                              <small className="duo-sb-bot-meta">{chat.preview}</small>
+                              <small className="duo-sb-bot-meta">
+                                <Highlighted text={chat.preview} query={query} />
+                              </small>
                             ) : null}
                           </span>
                         )}
@@ -392,6 +490,16 @@ export function DuoSidebar({
                             align="start"
                             sideOffset={6}
                           >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuOpenId(null);
+                                togglePin(chat.id);
+                              }}
+                            >
+                              <Pin size={14} aria-hidden="true" />
+                              {pinnedIds.includes(chat.id) ? "Unpin" : "Pin"}
+                            </button>
                             {onRenameConversation && (
                               <button
                                 type="button"
@@ -444,7 +552,7 @@ export function DuoSidebar({
             <button
               type="button"
               className="duo-sb-icon-btn"
-              title="New bot (Ctrl+N)"
+              title="New bot (Ctrl+Shift+N)"
               aria-label="Create a new bot"
               disabled={!canCreateBot}
               onClick={onNewBot}
@@ -475,14 +583,51 @@ export function DuoSidebar({
             {visibleBots.map((bot) => {
               const selected = bot.id === selectedBotId;
               return (
-                <div key={bot.id} className={`duo-sb-bot-row${selected ? " is-selected" : ""}`}>
+                <div
+                  key={bot.id}
+                  className={`duo-sb-bot-row${selected ? " is-selected" : ""}${dropTargetId === bot.id ? " is-drop-target" : ""}`}
+                  draggable={!collapsed && !query}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", bot.id);
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(event) => {
+                    if (query || collapsed) return;
+                    event.preventDefault();
+                    setDropTargetId(bot.id);
+                  }}
+                  onDragLeave={() => setDropTargetId((current) => (current === bot.id ? null : current))}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDropTargetId(null);
+                    const fromId = event.dataTransfer.getData("text/plain");
+                    if (!fromId || fromId === bot.id) return;
+                    saveAgentOrder(moveId(orderedBots.map((item) => item.id), fromId, bot.id));
+                  }}
+                  onContextMenu={(event) => {
+                    if (collapsed) return;
+                    event.preventDefault();
+                    setAgentMenuId(bot.id);
+                  }}
+                >
                   <button
                     type="button"
                     className={`duo-sb-bot${selected ? " is-selected" : ""}${bot.running ? " is-running" : ""}`}
                     aria-pressed={selected}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                     aria-label={`${bot.name}, ${bot.role}`}
-                    title={`${bot.name} · ${bot.role}`}
+                    title={`${bot.name} · ${bot.role}. Alt+Up or Alt+Down reorders.${
+                      orderedBots.findIndex((item) => item.id === bot.id) < 9
+                        ? ` ${shortcutMod === "⌘" ? "⌘" : "Ctrl+"}${orderedBots.findIndex((item) => item.id === bot.id) + 1} selects.`
+                        : ""
+                    }`}
                     onClick={() => onSelectBot(bot.id)}
+                    onKeyDown={(event) => {
+                      if (query || !event.altKey) return;
+                      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                      event.preventDefault();
+                      moveAgent(bot.id, event.key === "ArrowUp" ? -1 : 1);
+                    }}
                   >
                     <AgentAvatar name={bot.name} />
                     {!collapsed && (
@@ -494,20 +639,51 @@ export function DuoSidebar({
                       </span>
                     )}
                   </button>
-                  {canDeleteBot && onDeleteBot && !collapsed && (
-                    <button
-                      type="button"
-                      className="duo-sb-bot-delete sp-icon-btn"
-                      aria-label={`Delete ${bot.name}`}
-                      title={`Delete ${bot.name}`}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onDeleteBot(bot.id);
-                      }}
+                  {!collapsed && (onRenameBot || (canDeleteBot && onDeleteBot)) && (
+                    <Popover.Root
+                      open={agentMenuId === bot.id}
+                      onOpenChange={(open) => setAgentMenuId(open ? bot.id : null)}
                     >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
+                      <Popover.Trigger>
+                        <button
+                          type="button"
+                          className="duo-sb-bot-delete sp-icon-btn"
+                          aria-label={`Options for ${bot.name}`}
+                          title="Agent options"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <MoreHorizontal size={15} aria-hidden="true" />
+                        </button>
+                      </Popover.Trigger>
+                      <Popover.Content className="duo-sb-chat-menu" side="right" align="start" sideOffset={6}>
+                        {onRenameBot ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAgentMenuId(null);
+                              const next = window.prompt("Rename agent", bot.name);
+                              if (next?.trim()) onRenameBot(bot.id, next.trim());
+                            }}
+                          >
+                            <Pencil size={14} aria-hidden="true" />
+                            Rename
+                          </button>
+                        ) : null}
+                        {canDeleteBot && onDeleteBot ? (
+                          <button
+                            type="button"
+                            className="is-danger"
+                            onClick={() => {
+                              setAgentMenuId(null);
+                              onDeleteBot(bot.id);
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                            Delete
+                          </button>
+                        ) : null}
+                      </Popover.Content>
+                    </Popover.Root>
                   )}
                 </div>
               );
@@ -536,8 +712,8 @@ export function DuoSidebar({
               </span>
               {!collapsed && (
                 <span className="duo-sb-account-copy">
-                  <strong>{connected ? "Connected" : "Not connected"}</strong>
-                  <small>{gatewayLabel}</small>
+                  <strong>{accountName || "You"}</strong>
+                  <small>{connected ? "Connected" : "Offline"}</small>
                 </span>
               )}
               <i className="duo-sb-account-dot" aria-hidden="true" />
@@ -549,5 +725,19 @@ export function DuoSidebar({
         </Popover.Root>
       </div>
     </aside>
+  );
+}
+
+function Highlighted({ text, query }: { text: string; query: string }) {
+  const parts = splitHighlight(text, query);
+  if (parts.length === 1 && !parts[0]?.match) return text;
+  return parts.map((part, index) =>
+    part.match ? (
+      <mark key={`${index}-${part.text}`} className="duo-sb-hit">
+        {part.text}
+      </mark>
+    ) : (
+      <span key={`${index}-${part.text}`}>{part.text}</span>
+    ),
   );
 }

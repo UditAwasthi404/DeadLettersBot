@@ -5,6 +5,7 @@ import {
   activitySummaryLabel,
   friendlyHost,
   groupTranscript,
+  liveSteps,
   nextDebouncedLabel,
   summarizeToolContent,
   windowRange,
@@ -254,6 +255,26 @@ describe("labels and debounce", () => {
     expect(range.end).toBe(100);
     expect(range.start).toBe(100 - Math.ceil(400 / 80) - 4);
     expect(range.paddingBottom).toBe(0);
+  });
+
+  it("turns tool starts and results into a live timeline", () => {
+    const rows = liveSteps(
+      [
+        tool("a", "SearchWeb", JSON.stringify({ query: "IND vs SL score" })),
+        tool("b", "SearchWeb result", JSON.stringify({ error: "Page blocked, trying another source" }), "run1"),
+        tool("c", "Computer", JSON.stringify({ action: "navigate", url: "https://www.espncricinfo.com" })),
+      ],
+      "Opening espncricinfo.com…",
+    );
+    expect(rows.map((row) => row.state)).toEqual(["failed", "running"]);
+    expect(rows[0]?.label).toMatch(/Page blocked/);
+    expect(rows[1]?.label).toMatch(/espncricinfo/);
+  });
+
+  it("shows Thinking while a run has no tool rows yet", () => {
+    expect(liveSteps([], "Thinking…")).toEqual([
+      { id: "thinking", label: "Thinking…", state: "running" },
+    ]);
   });
 
   it("windows from the scroll offset when the reader looks upward", () => {

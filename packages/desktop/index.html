@@ -9,6 +9,9 @@
     />
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
     <title>Kitty</title>
+    <style>
+      html, body, #root { background: transparent !important; background-color: transparent !important; }
+    </style>
     <script>
       (function () {
         try {
@@ -19,10 +22,17 @@
           var os = window.agentOS && window.agentOS.platform;
           var platform = os === "win32" ? "win" : os === "darwin" ? "mac" : os ? "linux" : "";
           if (platform) document.documentElement.dataset.platform = platform;
-          if (platform === "win") document.documentElement.dataset.titlebar = "overlay";
-          if (platform === "mac") document.documentElement.dataset.titlebar = "inset";
+          var windowMaterial = localStorage.getItem("agentos:window-material");
+          if (windowMaterial !== "acrylic" && windowMaterial !== "transparent" && windowMaterial !== "opaque")
+            windowMaterial = "transparent";
+          document.documentElement.dataset.windowMaterial = windowMaterial;
+          if (windowMaterial === "transparent") document.documentElement.dataset.titlebar = "custom";
+          else if (platform === "win") document.documentElement.dataset.titlebar = "overlay";
+          if (platform === "mac" && windowMaterial !== "transparent") document.documentElement.dataset.titlebar = "inset";
           var glass = localStorage.getItem("agentos:glass");
-          if (glass !== "on" && glass !== "off") glass = platform === "linux" ? "off" : "on";
+          if (windowMaterial === "opaque") glass = "off";
+          else if (glass !== "on" && glass !== "off") glass = "on";
+          if (windowMaterial === "transparent" || windowMaterial === "acrylic") glass = "on";
           document.documentElement.dataset.glass = glass;
           var intensity = localStorage.getItem("agentos:glass-intensity");
           if (intensity !== "subtle" && intensity !== "standard" && intensity !== "strong")

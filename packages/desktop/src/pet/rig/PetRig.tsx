@@ -9,6 +9,7 @@ const SKINS = {
   kitty: KittySkin,
   deadletter: DeadletterSkin,
   ultron: UltronSkin,
+  glass: DeadletterSkin,
 } as const;
 
 export function PetRig({

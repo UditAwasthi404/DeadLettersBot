@@ -1,0 +1,84 @@
+.run-perf {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  z-index: 30;
+  width: min(280px, calc(100vw - 24px));
+  border: var(--hairline-width) solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.run-perf-toggle,
+.run-perf-hide {
+  border: 0;
+  background: rgba(0, 0, 0, 0);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.run-perf-toggle {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  font-weight: 500;
+}
+
+.run-perf-body {
+  padding: 0 12px 12px;
+}
+
+.run-perf-prompt {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-perf dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.run-perf dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.run-perf dt {
+  color: var(--text-muted);
+}
+
+.run-perf dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-perf ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-perf li,
+.run-perf-empty,
+.run-perf-source {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.run-perf-hide {
+  margin-top: 8px;
+  padding: 0;
+  color: var(--text-muted);
+}

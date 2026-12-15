@@ -15,7 +15,7 @@ export interface PetSettings {
   enabled: boolean;
   size: PetSize;
   /** Active product theme. The pet window reads this on load and on every update. */
-  brandTheme: "deadletter" | "kitty" | "ultron";
+  brandTheme: "deadletter" | "kitty" | "ultron" | "glass";
   shortcut: string;
   sound: boolean;
   doNotDisturb: boolean;

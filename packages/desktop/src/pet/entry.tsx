@@ -8,6 +8,7 @@ import type { PetSettings } from "./types";
 import { DEFAULT_PET_SETTINGS } from "./types";
 import { usePetState } from "./usePetState";
 import "../design/themes.css";
+import "../design/liquid-glass.css";
 import "./pet.css";
 
 const DRAG_THRESHOLD_PX = 5;
@@ -43,7 +44,7 @@ function prefersReducedMotion(): boolean {
 function readBrandTheme(): BrandThemeId {
   try {
     const raw = localStorage.getItem("agentos:brand-theme");
-    if (raw === "kitty" || raw === "ultron" || raw === "deadletter") return raw;
+    if (raw === "kitty" || raw === "ultron" || raw === "deadletter" || raw === "glass") return raw;
     if (raw === "ultron-kitty" || localStorage.getItem("agentos:palette") === "ultron") return "ultron";
   } catch {
     // ignore

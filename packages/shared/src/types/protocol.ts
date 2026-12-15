@@ -140,11 +140,31 @@ export interface MessageFrame {
   endTurn: boolean;
 }
 
+/** One tool invocation inside a turn, with browser boot called out separately. */
+export interface RunStepTiming {
+  tool: string;
+  /** Tool body only. Browser connect time is `browserEnsureMs`, not included here. */
+  durationMs: number;
+  /** ensureBrowser time charged to this step. Null when the browser was already up. */
+  browserEnsureMs: number | null;
+}
+
+/** Server-side turn clock. Attached to settled and error frames. */
+export interface RunTimings {
+  totalMs: number;
+  timeToFirstTokenMs: number | null;
+  modelCallCount: number;
+  /** First cold ensureBrowser of the turn, including VM wake. Null if no browser started. */
+  browserColdStartMs: number | null;
+  steps: RunStepTiming[];
+}
+
 export interface SettledFrame {
   type: "settled";
   agentId: string;
   runId: string;
   usage: TokenUsage;
+  timings?: RunTimings;
 }
 
 export interface ErrorFrame {
@@ -153,6 +173,7 @@ export interface ErrorFrame {
   runId: string;
   code: string;
   message: string;
+  timings?: RunTimings;
 }
 
 export interface SecureHandoffFrame {

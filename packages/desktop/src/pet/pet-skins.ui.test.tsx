@@ -27,8 +27,9 @@ const CLASS_FOR: Partial<Record<PetMood, string>> = {
 
 describe("pet skins", () => {
   it("renders animation classes for each skin and mood and never uses img", () => {
-    for (const skin of ["kitty", "deadletter", "ultron"] as const) {
-      const source = readFileSync(`src/pet/skins/${skin}.tsx`, "utf8");
+    for (const skin of ["kitty", "deadletter", "ultron", "glass"] as const) {
+      const sourceFile = skin === "glass" ? "deadletter" : skin;
+      const source = readFileSync(`src/pet/skins/${sourceFile}.tsx`, "utf8");
       expect(source).not.toMatch(/<img/);
       for (const mood of MOODS) {
         const view = render(

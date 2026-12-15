@@ -8,7 +8,7 @@ function layoutMetrics(width: number, height: number, leftW: number, rightW: num
   const mainX = leftX + leftW + gap;
   const rightX = rightW > 0 ? width - pad - rightW : width - pad;
   const mainWidth = rightX - (rightW > 0 ? gap : 0) - mainX;
-  const contentMax = 760;
+  const contentMax = 768;
   const composerWidth = Math.min(contentMax, mainWidth - 48);
   const messageColumnWidth = Math.min(contentMax, mainWidth - 48);
   const messageCenterX = mainX + mainWidth / 2;
@@ -59,7 +59,7 @@ describe("Kitty shell layout regression", () => {
       const metrics = layoutMetrics(vp.width, vp.height, vp.leftW, vp.rightW);
       expect(Math.abs(metrics.composerCenterX - metrics.messageCenterX)).toBeLessThanOrEqual(1);
       expect(metrics.composerWidth).toBe(metrics.messageColumnWidth);
-      expect(metrics.composerWidth).toBeLessThanOrEqual(760);
+      expect(metrics.composerWidth).toBeLessThanOrEqual(768);
     });
   }
 
@@ -70,11 +70,11 @@ describe("Kitty shell layout regression", () => {
     expect(Math.min(440, Math.max(320, 500))).toBe(440);
   });
 
-  it("composer sizing uses min(760, 100% - 48px) and 20px bottom gap", () => {
+  it("composer sizing uses min(768, 100% - 48px) and 20px bottom gap", () => {
     const mainWidth = 900;
-    const composerWidth = Math.min(760, mainWidth - 48);
-    expect(composerWidth).toBe(760);
-    expect(Math.min(760, 500 - 48)).toBe(452);
+    const composerWidth = Math.min(768, mainWidth - 48);
+    expect(composerWidth).toBe(768);
+    expect(Math.min(768, 500 - 48)).toBe(452);
     expect(20).toBe(20);
   });
 

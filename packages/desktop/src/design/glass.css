@@ -101,26 +101,46 @@ html[data-glass="on"]:not([data-platform]) {
     var(--bg-base);
 }
 
-html[data-glass="on"][data-platform],
-html[data-glass="on"][data-platform] body,
-html[data-glass="on"][data-platform] #root,
-html[data-glass="on"][data-platform] .radix-themes,
-html[data-glass="on"][data-platform] .app-shell {
+html[data-glass="on"],
+html[data-glass="on"] body,
+html[data-glass="on"] #root,
+html[data-glass="on"] .radix-themes,
+html[data-glass="on"] .app-shell,
+html[data-glass="on"] .window-titlebar,
+html[data-glass="on"] .app-shell > .window-titlebar {
   background: rgba(0, 0, 0, 0) !important;
   background-color: rgba(0, 0, 0, 0) !important;
 }
 
 html[data-glass="on"] .sp-left,
+html[data-glass="on"] .sp-main,
+html[data-glass="on"] .sp-right,
+html[data-glass="on"] .chat-panel,
+html[data-glass="on"] .messages,
+html[data-glass="on"] .duo-sb {
+  background-color: rgba(20, 20, 24, 0.22) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-theme="light"][data-glass="on"] .sp-left,
+html[data-theme="light"][data-glass="on"] .sp-main,
+html[data-theme="light"][data-glass="on"] .sp-right,
+html[data-theme="light"][data-glass="on"] .chat-panel,
+html[data-theme="light"][data-glass="on"] .messages,
+html[data-theme="light"][data-glass="on"] .duo-sb {
+  background-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+html[data-glass="on"] .sp-left,
 html[data-glass="on"] .sp-right {
-  background: var(--glass-thin) !important;
   background-image:
     radial-gradient(420px circle at var(--glass-mx, 50%) var(--glass-my, 0%), rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0) 42%),
     linear-gradient(var(--glass-tint), var(--glass-tint)) !important;
   border: 1px solid var(--glass-stroke) !important;
   border-radius: var(--r-panel) !important;
   box-shadow: var(--glass-specular) !important;
-  backdrop-filter: blur(var(--glass-thin-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-thin-blur)) saturate(var(--glass-saturate));
 }
 
 html[data-glass="on"] .sp-right {
@@ -131,10 +151,6 @@ html[data-glass="on"] .sp-right {
 }
 
 html[data-glass="on"] .sp-main {
-  background: var(--glass-regular) !important;
-  background-image:
-    radial-gradient(420px circle at var(--glass-mx, 50%) var(--glass-my, 0%), rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0) 42%),
-    linear-gradient(var(--glass-tint), var(--glass-tint)) !important;
   border: 1px solid var(--glass-stroke) !important;
   border-radius: var(--r-panel) !important;
   box-shadow: var(--glass-specular) !important;
@@ -416,4 +432,70 @@ html[data-glass="on"] .rt-AlertDialogContent {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+}
+
+html[data-glass="on"] .sp-main.chat-panel,
+html[data-glass="on"] .chat-panel,
+html[data-glass="on"] .sp-left,
+html[data-glass="on"] .sp-right,
+html[data-glass="on"] .messages,
+html[data-glass="on"] .duo-sb {
+  background-color: rgba(20, 20, 24, 0.22) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-theme="light"][data-glass="on"] .sp-main.chat-panel,
+html[data-theme="light"][data-glass="on"] .chat-panel,
+html[data-theme="light"][data-glass="on"] .sp-left,
+html[data-theme="light"][data-glass="on"] .sp-right,
+html[data-theme="light"][data-glass="on"] .messages,
+html[data-theme="light"][data-glass="on"] .duo-sb {
+  background-color: rgba(255, 255, 255, 0.2) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Transparent window: no backdrop-filter. It paints an opaque frost and hides the desktop. */
+html[data-window-material="transparent"] .sp-left,
+html[data-window-material="transparent"] .sp-main,
+html[data-window-material="transparent"] .sp-right,
+html[data-window-material="transparent"] .chat-panel,
+html[data-window-material="transparent"] .messages,
+html[data-window-material="transparent"] .duo-sb,
+html[data-window-material="transparent"] .window-titlebar,
+html[data-window-material="transparent"] .settings-card,
+html[data-window-material="transparent"] .memory-entry,
+html[data-window-material="transparent"] .composer,
+html[data-window-material="transparent"] .message-bubble,
+html[data-window-material="transparent"] .duo-sb-bot-row,
+html[data-window-material="transparent"] .duo-sb-search,
+html[data-window-material="transparent"] .duo-sb-filters,
+html[data-window-material="transparent"] .duo-sb-nav-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+}
+
+html[data-theme="dark"][data-window-material="transparent"] .sp-left,
+html[data-theme="dark"][data-window-material="transparent"] .sp-main,
+html[data-theme="dark"][data-window-material="transparent"] .sp-right,
+html[data-theme="dark"][data-window-material="transparent"] .chat-panel,
+html[data-theme="dark"][data-window-material="transparent"] .messages,
+html[data-theme="dark"][data-window-material="transparent"] .duo-sb,
+html[data-theme="dark"][data-window-material="transparent"] .window-titlebar,
+html[data-theme="dark"][data-window-material="transparent"] .settings-card,
+html[data-theme="dark"][data-window-material="transparent"] .memory-entry,
+html[data-theme="dark"][data-window-material="transparent"] .composer,
+html[data-theme="dark"][data-window-material="transparent"] .message-bubble,
+html[data-theme="dark"][data-window-material="transparent"] .duo-sb-bot-row,
+html[data-theme="dark"][data-window-material="transparent"] .duo-sb-search,
+html[data-theme="dark"][data-window-material="transparent"] .duo-sb-filters,
+html[data-theme="dark"][data-window-material="transparent"] .duo-sb-nav-btn.is-active {
+  background-color: rgba(255, 255, 255, 0.08) !important;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   conversationBucket,
+  dayDividerLabel,
   formatChatTimestamp,
   groupConversationsByBucket,
   type ConversationListItem,
@@ -12,6 +13,13 @@ describe("conversation buckets", () => {
   function atLocal(daysAgo: number, hour = 12): Date {
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, 0, 0);
   }
+
+  it("labels thread dates as Today, Yesterday, or a short date", () => {
+    expect(dayDividerLabel(atLocal(0, 9).toISOString(), now)).toBe("Today");
+    expect(dayDividerLabel(atLocal(1, 9).toISOString(), now)).toBe("Yesterday");
+    expect(dayDividerLabel(atLocal(40, 9).toISOString(), now)).toMatch(/Mar|Apr/);
+    expect(dayDividerLabel(undefined, now)).toBeNull();
+  });
 
   it("classifies today / yesterday / week / older", () => {
     expect(conversationBucket(atLocal(0, 8), now)).toBe("today");

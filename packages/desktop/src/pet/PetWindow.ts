@@ -57,7 +57,8 @@ function readSettings(path: string): PetSettings {
       size: raw.size === "S" || raw.size === "L" ? raw.size : "M",
       brandTheme: ((): PetSettings["brandTheme"] => {
         const theme = String(raw.brandTheme ?? "");
-        if (theme === "kitty" || theme === "ultron" || theme === "deadletter") return theme;
+        if (theme === "kitty" || theme === "ultron" || theme === "deadletter" || theme === "glass")
+          return theme;
         if (theme === "ultron-kitty") return "ultron";
         return "deadletter";
       })(),

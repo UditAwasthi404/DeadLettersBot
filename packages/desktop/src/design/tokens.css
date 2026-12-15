@@ -59,7 +59,7 @@
   --user-bubble-border: rgba(168, 199, 250, 0.18);
   --progress-track: #343b4a;
   --composer-bg: #202531;
-  --composer-max: 760px;
+  --composer-max: 768px;
   --scrollbar-thumb: rgba(232, 234, 237, 0.24);
   --scrollbar-thumb-hover: rgba(232, 234, 237, 0.38);
 
@@ -227,7 +227,7 @@
   --size-header: 64px;
   --size-dock-min: 320px;
   --size-dock-max: 440px;
-  --size-chat-max: 760px;
+  --size-chat-max: 768px;
   --size-dialog: 480px;
   --size-menu: 200px;
   --size-popover: 320px;

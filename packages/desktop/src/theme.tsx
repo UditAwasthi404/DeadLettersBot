@@ -346,7 +346,7 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeModeContext.Provider value={value}>
-      <Theme appearance={mode} accentColor={accentColor} grayColor="slate" radius="large">
+      <Theme appearance={mode} accentColor={accentColor} grayColor="slate" radius="large" hasBackground={false}>
         <LiquidLensDefs />
         {children}
         {playSpecialTransition ? <div className="ultron-scan-wipe" aria-hidden="true" /> : null}

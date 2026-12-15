@@ -33,6 +33,7 @@ import {
   MoreHorizontal,
   PanelRight,
   Plug,
+  Pin,
   Plus,
   Search,
   Settings2,
@@ -43,7 +44,7 @@ import {
   X,
 } from "./design/icons/index.ts";
 import * as React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ClerkBridge } from "./ClerkBoundary.tsx";
 import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
@@ -68,8 +69,56 @@ import { EmptyState } from "./components/EmptyState.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
+import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
 import { ToastStack } from "./components/Toast.tsx";
+import { ComposerSuggest } from "./components/ComposerSuggest.tsx";
+import { ComposerTray, type ComposerChip } from "./components/ComposerTray.tsx";
+import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
+import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
+import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
+import { Onboarding } from "./components/Onboarding.tsx";
+import { LibraryFiles } from "./components/LibraryFiles.tsx";
 import { TranscriptView } from "./components/TranscriptView.tsx";
+import { orderByIds, parseAgentOrder } from "./agent-order.ts";
+import { chatTitleFromPrompt, messageSearchText, searchSnippet } from "./chat-title.ts";
+import { historyPath, mergeSearchText } from "./history-query.ts";
+import type { ChatFileArtifact } from "./file-artifact.ts";
+import {
+  formatRunClock,
+  hideInspector,
+  inspectorIsOpen,
+  lastUserText,
+  parseInspectorPreference,
+  routineNameFromPrompt,
+  showInspector,
+  stepsSinceLastUser,
+  type InspectorPreference,
+} from "./inspector-mode.ts";
+import {
+  RUN_HISTORY_KEY,
+  createRunRecorder,
+  readStoredRuns,
+  type ClientRunRecord,
+} from "./run-timing.ts";
+import {
+  attachmentRejectReason,
+  classifyPaste,
+  composeOutgoingPrompt,
+  composerBoxHeight,
+  draftStorageKey,
+  hostFromUrl,
+  lineCount,
+  pastedTextLabel,
+  visibleOutgoingText,
+} from "./composer-paste.ts";
+import {
+  activeToken,
+  applyToken,
+  filterMentions,
+  filterSlash,
+  withComposerMode,
+  type ComposerSuggestion,
+} from "./composer-suggest.ts";
 import { Welcome } from "./components/Welcome.tsx";
 import { isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
 import { t } from "./i18n/index.ts";
@@ -97,6 +146,16 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
+import "./design/window-clear.css";
+import "./design/run-perf.css";
+import "./design/live-steps.css";
+import "./design/composer-paste.css";
+import "./design/message-thread.css";
+import "./design/artifact-panel.css";
+import "./design/inspector-run.css";
+import "./design/sidebar-rows.css";
+import "./design/composer-send.css";
+import "./design/onboarding.css";
 import "./pet/pet-settings.css";
 
 function agentAccent(name: string): string {
@@ -122,9 +181,6 @@ function clerkPublishableKey(): string {
     ""
   ).trim();
 }
-
-const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-const MAX_PROMPT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 type AppSelectProps = {
   value?: string | number;
@@ -557,13 +613,7 @@ interface ConfirmationDialogState {
   confirmLabel: string;
   destructive: boolean;
 }
-interface PendingAttachment {
-  id: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  uri: string;
-}
+type PendingAttachment = ComposerChip;
 
 interface Frame {
   type: string;
@@ -588,10 +638,11 @@ interface Frame {
   checklist?: Array<{ title: string; state: string }>;
   thumbnail?: string;
   modality?: string;
+  timings?: unknown;
 }
 
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
-  useThemeMode();
+  const theme = useThemeMode();
   const [commandOpen, setCommandOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -616,11 +667,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return 360;
     }
   });
-  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [inspectorPreference, setInspectorPreference] = useState<InspectorPreference>(() => {
+    try {
+      return parseInspectorPreference(localStorage.getItem("agentos:inspector"));
+    } catch {
+      return "auto";
+    }
+  });
+  const [inspectorDismissed, setInspectorDismissed] = useState(false);
   const [panelResizing, setPanelResizing] = useState(false);
   const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
+  const [libraryQuery, setLibraryQuery] = useState("");
   const [libraryExpanded, setLibraryExpanded] = useState(false);
+  const [openArtifact, setOpenArtifact] = useState<ChatFileArtifact | null>(null);
   const [suggestionsHidden, setSuggestionsHidden] = useState(false);
   const [composerMultiline, setComposerMultiline] = useState(false);
   const [mainScrolled, setMainScrolled] = useState(false);
@@ -632,6 +692,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       localStorage.setItem("agentos:right-w", String(rightWidth));
     } catch {}
   }, [sidebarCollapsed, leftWidth, rightWidth]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("agentos:inspector", inspectorPreference);
+    } catch {
+      // Ignore private-mode storage failures.
+    }
+  }, [inspectorPreference]);
   const [petOpen, setPetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [petSettings, setPetSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
@@ -657,7 +724,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, []);
   useEffect(() => {
     const onResize = () => {
-      if (window.innerWidth < 1100) setRightCollapsed(true);
       if (window.innerWidth < 800) setSidebarCollapsed(true);
     };
     onResize();
@@ -675,6 +741,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return "";
     }
   });
+  const botIdRef = useRef(botId);
+  botIdRef.current = botId;
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
+  const selectBotRef = useRef<(id: string) => void>(() => {});
   const [conversationId, setConversationId] = useState(() => {
     try {
       return localStorage.getItem("agentos:last-conversation-id") ?? "";
@@ -696,10 +767,30 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }, [botId, conversationId]);
   const [items, setItems] = useState<ChatItem[]>([]);
+  const chatFiles = useMemo(() => {
+    const seen = new Set<string>();
+    const files: ChatFileArtifact[] = [];
+    for (const item of items) {
+      if (!item.file || seen.has(item.file.attachmentId)) continue;
+      seen.add(item.file.attachmentId);
+      files.push(item.file);
+    }
+    return files;
+  }, [items]);
+  useEffect(() => {
+    setOpenArtifact(null);
+  }, [conversationId]);
   const [draft, setDraft] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [composerMode, setComposerMode] = useState<"chat" | "computer">("chat");
+  const [suggestIndex, setSuggestIndex] = useState(0);
+  const [listening, setListening] = useState(false);
+  const [voiceInterim, setVoiceInterim] = useState("");
+  const [voiceLevels, setVoiceLevels] = useState([0, 0, 0, 0, 0]);
   const [activeRun, setActiveRun] = useState("");
   const [turnDurationMs, setTurnDurationMs] = useState<number | undefined>(undefined);
   const [turnStopped, setTurnStopped] = useState(false);
+  const [turnError, setTurnError] = useState("");
   const runStartedAt = useRef(0);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<ConfirmationDialogState | null>(null);
@@ -807,6 +898,38 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [connectOpen, setConnectOpen] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3>(1);
+  const [onboardingName, setOnboardingName] = useState("Kitty");
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [crashReports, setCrashReports] = useState(() => {
+    try {
+      return localStorage.getItem("agentos:crash-reports") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [onboardingHidden, setOnboardingHidden] = useState(() => {
+    try {
+      return localStorage.getItem("agentos:onboarded") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!signedIn || onboardingHidden || bots.length > 0) return;
+    setOnboardingOpen(true);
+  }, [bots.length, onboardingHidden, signedIn]);
+  useEffect(() => {
+    void window.agentOS.crash?.setEnabled(crashReports);
+    if (!crashReports) return;
+    const onError = (event: ErrorEvent) => {
+      const stack = event.error instanceof Error ? event.error.stack : undefined;
+      void window.agentOS.crash?.write({ kind: "render", message: event.message, stack });
+    };
+    window.addEventListener("error", onError);
+    return () => window.removeEventListener("error", onError);
+  }, [crashReports]);
   const [authMode, setAuthMode] = useState<"create" | "token">("create");
   const [clerkScreen, setClerkScreen] = useState<"in" | "up">("in");
   const [accountName, setAccountName] = useState("");
@@ -815,6 +938,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [authBusy, setAuthBusy] = useState(false);
   const accountNameRef = useRef<HTMLInputElement>(null);
   const [botQuery, setBotQuery] = useState("");
+  const [searchIndex, setSearchIndex] = useState<Record<string, string>>({});
+  const jumpQueryRef = useRef("");
+  const [chatSearchNonce, setChatSearchNonce] = useState(0);
+  const [unreadChats, setUnreadChats] = useState<string[]>([]);
+  const titledChatsRef = useRef<Set<string>>(new Set());
+  const onRunSettledRef = useRef<() => void>(() => {});
   const [botDraftOpen, setBotDraftOpen] = useState(false);
   const [botDraftName, setBotDraftName] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -858,6 +987,25 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [actionTimeline, setActionTimeline] = useState<TimelineEvent[]>([]);
   const [agentPointer, setAgentPointer] = useState<AgentPointer | null>(null);
   const [agentActivity, setAgentActivity] = useState("");
+  const runRecorder = useRef(createRunRecorder());
+  const [perfLive, setPerfLive] = useState<ClientRunRecord | null>(null);
+  const [perfHistory, setPerfHistory] = useState<ClientRunRecord[]>(readStoredRuns);
+  const toolStarts = useRef<Array<{ name: string; at: number }>>([]);
+  const retryFiles = useRef(new Map<string, File>());
+  const dropDepth = useRef(0);
+  const shiftHeld = useRef(false);
+  const speechRef = useRef<{ stop: () => void } | null>(null);
+  const voiceFrame = useRef(0);
+  const draftOwner = useRef("");
+  const queuedRef = useRef<{ prompt: string; attachments: PendingAttachment[] } | null>(null);
+  const [queuedFollowUp, setQueuedFollowUp] = useState<{
+    prompt: string;
+    attachments: PendingAttachment[];
+  } | null>(null);
+  const dispatchPromptRef = useRef<
+    (prompt: string, attachments: PendingAttachment[]) => Promise<void>
+  >(async () => {});
+  const [elapsedLabel, setElapsedLabel] = useState("");
   const [stepProgress, setStepProgress] = useState<{ step: number; stepBudget: number } | null>(
     null,
   );
@@ -891,6 +1039,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     };
     const stopFrame = window.agentOS.onFrame((unknownFrame) => {
       const frame = unknownFrame as Frame;
+      const perfUpdate = runRecorder.current.observe(frame);
+      if (perfUpdate?.paint) setPerfLive(perfUpdate.record);
+      if (perfUpdate?.finished) {
+        setPerfHistory((rows) => {
+          const next = [...rows, perfUpdate.record].slice(-40);
+          try {
+            localStorage.setItem(RUN_HISTORY_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore quota failures; the dev panel still shows the live record.
+          }
+          return next;
+        });
+        void window.agentOS.perf?.appendRun(perfUpdate.record);
+      }
       if (frame.runId) {
         setActiveRun((prev) => {
           if (!prev || prev === "pending") {
@@ -997,6 +1159,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           );
         }
       } else if (frame.type === "toolStart") {
+        toolStarts.current.push({ name: frame.toolName ?? "Tool", at: Date.now() });
         setAgentActivity(activityLabel(frame.toolName, frame.params));
         const pointer = pointerFromToolParams(frame.params);
         if (pointer) setAgentPointer(pointer);
@@ -1035,15 +1198,25 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         {
           const file =
             isFileWriteTool(frame.toolName) ? parseChatFileArtifact(frame.result) : null;
+          const toolName = frame.toolName ?? "Tool";
+          let startedAt = 0;
+          for (let index = toolStarts.current.length - 1; index >= 0; index -= 1) {
+            if (toolStarts.current[index]?.name === toolName) {
+              startedAt = toolStarts.current.splice(index, 1)[0]?.at ?? 0;
+              break;
+            }
+          }
+          const durationMs = startedAt ? Date.now() - startedAt : undefined;
           setItems((old) => [
             ...old,
             {
               id: crypto.randomUUID(),
               role: "tool",
-              toolName: `${frame.toolName ?? "Tool"} result`,
+              toolName: `${toolName} result`,
               content: previewPayload(frame.result),
               runId: frame.runId,
               agentId: frame.agentId,
+              ...(typeof durationMs === "number" ? { durationMs } : {}),
               ...(file ? { file } : {}),
             },
           ]);
@@ -1072,19 +1245,28 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         });
         setScreenMode("handoff");
       } else if (frame.type === "settled") {
+        const elapsed = runStartedAt.current ? Date.now() - runStartedAt.current : 0;
         if (runStartedAt.current) {
-          setTurnDurationMs(Date.now() - runStartedAt.current);
+          setTurnDurationMs(elapsed);
+        }
+        if (elapsed >= 20_000 && document.hidden) {
+          void window.agentOS.notify?.("DeadLetterBot", "A run finished");
         }
         setTurnStopped(false);
         setActiveRun("");
         setAgentActivity("");
+        onRunSettledRef.current();
         setPausedRun(false);
         setLivePlan([]);
         setActionTimeline([]);
         setAgentPointer(null);
         runStartedAt.current = 0;
       } else if (frame.type === "error") {
-        setError(`${frame.code ?? "error"}: ${frame.message ?? "request failed"}`);
+        setTurnError(
+          typeof frame.message === "string" && frame.message.trim()
+            ? frame.message
+            : "The run didn't finish.",
+        );
         if (runStartedAt.current) {
           setTurnDurationMs(Date.now() - runStartedAt.current);
         }
@@ -1241,13 +1423,33 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         const result = await window.agentOS.apiRequest({
           baseUrl,
           token,
-          path: `/v1/conversations/${encodeURIComponent(id)}/history?limit=80`,
+          path: historyPath(id, undefined, 80),
         });
         if (!active || !result || typeof result !== "object" || !("items" in result)) return;
         if ("conversationId" in result && typeof result.conversationId === "string") {
           setConversationId(result.conversationId);
         }
-        const history = normalizeHistoryItems(result.items as ChatItem[]);
+        let history = normalizeHistoryItems(result.items as ChatItem[]);
+        let cursor =
+          "nextCursor" in result && typeof result.nextCursor === "string" ? result.nextCursor : "";
+        const jump = jumpQueryRef.current.trim().toLowerCase();
+        for (let page = 0; jump && cursor && page < 8; page += 1) {
+          if (history.some((item) => item.content.toLowerCase().includes(jump))) break;
+          const older = await window.agentOS.apiRequest({
+            baseUrl,
+            token,
+            path: historyPath(id, cursor),
+          });
+          if (!active || !older || typeof older !== "object" || !("items" in older)) break;
+          history = [
+            ...normalizeHistoryItems((older as { items: ChatItem[] }).items),
+            ...history,
+          ];
+          cursor =
+            "nextCursor" in older && typeof (older as { nextCursor?: unknown }).nextCursor === "string"
+              ? (older as { nextCursor: string }).nextCursor
+              : "";
+        }
         setItems((current) => mergeHistoryWithLive(history, current));
         conversationCacheRef.current.set(id, {
           items: history,
@@ -1264,6 +1466,79 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       active = false;
     };
   }, [baseUrl, botId, conversationId, signedIn, token]);
+
+  useEffect(() => {
+    const query = botQuery.trim();
+    if (query.length < 2 || !signedIn || !token || !baseUrl || !botId) return;
+    const missing = conversations.filter((row) => searchIndex[row.id] === undefined);
+    if (!missing.length) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const found: Record<string, string> = {};
+        const queue = [...missing];
+        const loadChat = async (chat: (typeof missing)[number]) => {
+          const itemsForChat: ChatItem[] = [];
+          let cursor = "";
+          for (let page = 0; page < 8; page += 1) {
+            if (cancelled) return;
+            try {
+              const result = await window.agentOS.apiRequest({
+                baseUrl,
+                token,
+                path: historyPath(chat.id, cursor || undefined),
+              });
+              if (!result || typeof result !== "object" || !("items" in result)) {
+                found[chat.id] = messageSearchText(itemsForChat);
+                return;
+              }
+              const history = normalizeHistoryItems((result as { items: ChatItem[] }).items);
+              itemsForChat.unshift(...history);
+              const next =
+                "nextCursor" in result && typeof (result as { nextCursor?: unknown }).nextCursor === "string"
+                  ? (result as { nextCursor: string }).nextCursor
+                  : "";
+              if (!next) break;
+              cursor = next;
+            } catch {
+              found[chat.id] = messageSearchText(itemsForChat);
+              return;
+            }
+          }
+          found[chat.id] = messageSearchText(itemsForChat);
+        };
+        const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+          while (queue.length && !cancelled) {
+            const chat = queue.shift();
+            if (chat) await loadChat(chat);
+          }
+        });
+        await Promise.all(workers);
+        if (!cancelled) setSearchIndex((current) => ({ ...current, ...found }));
+      })();
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [baseUrl, botId, botQuery, conversations, searchIndex, signedIn, token]);
+
+  useEffect(() => {
+    const query = jumpQueryRef.current.trim();
+    if (!query) return;
+    const match = items.find(
+      (item) =>
+        (item.role === "user" || item.role === "assistant") &&
+        item.content.toLowerCase().includes(query.toLowerCase()),
+    );
+    if (!match) return;
+    const node = document.querySelector(`[data-message-id="${CSS.escape(match.id)}"]`);
+    if (!node) return;
+    node.scrollIntoView({ block: "center" });
+    node.classList.add("is-search-hit");
+    window.setTimeout(() => node.classList.remove("is-search-hit"), 1600);
+    jumpQueryRef.current = "";
+  }, [conversationId, items]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow items + live labels; scrollRef is stable.
   useEffect(() => {
@@ -1291,6 +1566,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       document.documentElement.dataset.windowMaterial = chrome.material;
       try {
         localStorage.setItem("agentos:glass", chrome.glass);
+        localStorage.setItem("agentos:window-material", chrome.material);
       } catch {
         // ignore
       }
@@ -1312,6 +1588,38 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (node && !draft) node.style.height = "";
   }, [draft]);
 
+  const skipDraftSave = useRef(false);
+  useEffect(() => {
+    const previous = draftOwner.current;
+    if (previous === conversationId) return;
+    try {
+      if (previous) {
+        if (draft) localStorage.setItem(draftStorageKey(previous), draft);
+        else localStorage.removeItem(draftStorageKey(previous));
+      }
+      const saved = conversationId ? (localStorage.getItem(draftStorageKey(conversationId)) ?? "") : "";
+      skipDraftSave.current = true;
+      setDraft(saved);
+    } catch {
+      setDraft("");
+    }
+    draftOwner.current = conversationId;
+  }, [conversationId, draft]);
+
+  useEffect(() => {
+    if (skipDraftSave.current) {
+      skipDraftSave.current = false;
+      return;
+    }
+    if (!conversationId || draftOwner.current !== conversationId) return;
+    try {
+      if (draft) localStorage.setItem(draftStorageKey(conversationId), draft);
+      else localStorage.removeItem(draftStorageKey(conversationId));
+    } catch {
+      // ignore quota
+    }
+  }, [draft, conversationId]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
@@ -1332,23 +1640,33 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       const key = event.key.toLowerCase();
       if (key === "n" && !typing) {
         event.preventDefault();
-        setBotDraftName("");
-        setBotDraftOpen(true);
+        if (event.shiftKey) shortcutActionsRef.current.newBot?.();
+        else shortcutActionsRef.current.newChat?.();
       } else if (key === "k") {
         event.preventDefault();
         setCommandOpen((open) => !open);
       } else if (event.shiftKey && key === "s") {
         event.preventDefault();
         shortcutActionsRef.current.screen?.();
-      } else if (/^[1-9]$/.test(key)) {
+      } else if (/^[1-9]$/.test(key) && event.altKey) {
         event.preventDefault();
         shortcutActionsRef.current[key]?.();
+      } else if (/^[1-9]$/.test(key)) {
+        event.preventDefault();
+        let saved: string[] = [];
+        try {
+          saved = parseAgentOrder(localStorage.getItem("agentos:agent-order"));
+        } catch {
+          saved = [];
+        }
+        const id = orderByIds(botsRef.current, saved)[Number(key) - 1]?.id;
+        if (id) selectBotRef.current(id);
       } else if (key === ",") {
         event.preventDefault();
         setConnectOpen(true);
       } else if (key === "f" && !typing) {
         event.preventDefault();
-        document.querySelector<HTMLInputElement>(".sidebar-search")?.focus();
+        setChatSearchNonce((value) => value + 1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1647,9 +1965,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function createBot(name: string) {
+  async function createBot(name: string): Promise<string> {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed) return "";
     try {
       await window.agentOS.apiRequest({
         baseUrl,
@@ -1663,11 +1981,71 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         token,
         path: "/v1/bots",
       })) as Bot[];
+      const id = roster[roster.length - 1]?.id ?? "";
       setBots(roster);
-      setBotId(roster[roster.length - 1]?.id ?? "");
+      botIdRef.current = id;
+      setBotId(id);
       setBotDraftOpen(false);
       setBotDraftName("");
       showWorkspace("chat");
+      return id;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return "";
+    }
+  }
+
+  function finishOnboarding() {
+    setOnboardingOpen(false);
+    setOnboardingHidden(true);
+    try {
+      localStorage.setItem("agentos:onboarded", "1");
+    } catch {
+      // Ignore private-mode storage failures.
+    }
+  }
+
+  async function continueOnboarding() {
+    if (status !== "connected") {
+      const ok = await connect();
+      if (!ok) return;
+    }
+    setOnboardingStep(2);
+  }
+
+  async function createOnboardingAgent() {
+    setOnboardingBusy(true);
+    const id = await createBot(onboardingName);
+    setOnboardingBusy(false);
+    if (id) setOnboardingStep(3);
+  }
+
+  async function pickOnboardingTask(prompt: string) {
+    setOnboardingBusy(true);
+    let id = botIdRef.current;
+    if (!id) id = await createBot(onboardingName.trim() || "Kitty");
+    if (!id) {
+      setOnboardingBusy(false);
+      return;
+    }
+    finishOnboarding();
+    showWorkspace("chat");
+    await dispatchPrompt(prompt, []);
+    setOnboardingBusy(false);
+  }
+
+  async function renameBot(id: string, name: string) {
+    const trimmed = name.trim();
+    if (!trimmed || !token) return;
+    try {
+      await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/bots/${encodeURIComponent(id)}`,
+        method: "PATCH",
+        body: { name: trimmed },
+      });
+      setBots((current) => current.map((bot) => (bot.id === id ? { ...bot, name: trimmed } : bot)));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -2098,6 +2476,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   function openRoutineCreate(
     triggerType: "cron" | "webhook" | "inter_bot_message" | "file_change" = "cron",
+    draft?: { name?: string; schedule?: string },
   ) {
     const skill = skillItems.find((item) => !item.ownerBotId || item.ownerBotId === botId);
     if (!skill) {
@@ -2105,9 +2484,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return;
     }
     setRoutineCreateType(triggerType);
-    setRoutineCreateName(skill.name);
+    setRoutineCreateName(draft?.name?.trim() || skill.name);
     setRoutineCreateSkillId(skill.id);
-    setRoutineCreateSchedule("0 9 * * *");
+    setRoutineCreateSchedule(draft?.schedule?.trim() || "0 9 * * *");
     setRoutineCreateFilePath("/home/agent");
     setRoutineCreateSenderBotId("");
     setRoutineCreateOpen(true);
@@ -2854,43 +3233,184 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function addDroppedFiles(files: FileList | File[]) {
+  async function uploadChip(id: string, file: File) {
     if (!botId || !token) return;
-    const next = [...pendingFiles];
-    let total = next.reduce((sum, file) => sum + file.sizeBytes, 0);
-    for (const file of Array.from(files)) {
-      if (file.size < 1 || file.size > MAX_ATTACHMENT_BYTES) {
-        setError(`${file.name} exceeds 10 MB`);
-        continue;
-      }
-      if (total + file.size > MAX_PROMPT_ATTACHMENT_BYTES) {
-        setError("attachments exceed 25 MB");
-        break;
-      }
+    try {
       const stored = (await window.agentOS.apiRequest({
         baseUrl,
         token,
         path: `/v1/bots/${botId}/attachments`,
         method: "POST",
         body: {
-          name: file.name,
+          name: file.name || "Pasted image",
           mimeType: file.type || "application/octet-stream",
           dataBase64: await fileToBase64(file),
         },
       })) as PendingAttachment;
-      next.push(stored);
-      total += stored.sizeBytes;
+      retryFiles.current.delete(id);
+      setPendingFiles((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...stored,
+                kind: item.kind,
+                previewUrl: item.previewUrl,
+                status: "ready",
+                error: undefined,
+              }
+            : item,
+        ),
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setPendingFiles((current) =>
+        current.map((item) =>
+          item.id === id ? { ...item, status: "error", error: message } : item,
+        ),
+      );
     }
-    setPendingFiles(next);
   }
 
-  async function sendPrompt(event: React.FormEvent) {
-    event.preventDefault();
-    if (sendingPrompt) return;
-    const prompt = draft.trim();
-    const attachments = pendingFiles;
-    if ((!prompt && attachments.length === 0) || !botId) return;
-    const names = attachments.map((file) => file.name).join("\n");
+  async function addDroppedFiles(files: FileList | File[]) {
+    if (!botId || !token) {
+      setError("Connect and choose a bot before attaching files.");
+      return;
+    }
+    let used = pendingFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
+    for (const file of Array.from(files)) {
+      const name = file.name || "Pasted image";
+      const reason = attachmentRejectReason(name, file.size, used);
+      if (reason) {
+        setError(reason);
+        if (reason.includes("25 MB")) break;
+        continue;
+      }
+      used += file.size;
+      const id = crypto.randomUUID();
+      const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+      retryFiles.current.set(id, file);
+      setPendingFiles((current) => [
+        ...current,
+        {
+          id,
+          name,
+          mimeType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+          uri: "",
+          kind: previewUrl ? "image" : "file",
+          previewUrl,
+          status: "uploading",
+        },
+      ]);
+      void uploadChip(id, file);
+    }
+  }
+
+  function addTextChip(text: string) {
+    const id = crypto.randomUUID();
+    setPendingFiles((current) => [
+      ...current,
+      {
+        id,
+        name: pastedTextLabel(text),
+        mimeType: "text/plain",
+        sizeBytes: new Blob([text]).size,
+        uri: "",
+        kind: "text",
+        text,
+        lineCount: lineCount(text),
+        status: "ready",
+      },
+    ]);
+  }
+
+  function addLinkChip(url: string) {
+    const id = crypto.randomUUID();
+    setPendingFiles((current) => [
+      ...current,
+      {
+        id,
+        name: hostFromUrl(url),
+        mimeType: "text/uri-list",
+        sizeBytes: url.length,
+        uri: "",
+        kind: "link",
+        text: url,
+        status: "ready",
+      },
+    ]);
+  }
+
+  function removeChip(id: string) {
+    setPendingFiles((current) => {
+      const chip = current.find((item) => item.id === id);
+      if (chip?.previewUrl) URL.revokeObjectURL(chip.previewUrl);
+      return current.filter((item) => item.id !== id);
+    });
+    retryFiles.current.delete(id);
+  }
+
+  const inspectorRunRef = useRef("");
+  useEffect(() => {
+    if (!activeRun) setInspectorDismissed(false);
+    else if (!inspectorRunRef.current) setRightTab("activity");
+    inspectorRunRef.current = activeRun;
+  }, [activeRun]);
+
+  useEffect(() => {
+    setTurnDurationMs(undefined);
+  }, [conversationId]);
+
+  useEffect(() => {
+    if (!activeRun) {
+      setElapsedLabel("");
+      return;
+    }
+    const tick = () => {
+      const start = runStartedAt.current || Date.now();
+      const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
+      const minutes = Math.floor(seconds / 60);
+      setElapsedLabel(`${minutes}:${String(seconds % 60).padStart(2, "0")}`);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeRun]);
+
+  useEffect(() => {
+    if (activeRun) return;
+    const next = queuedRef.current;
+    if (!next) return;
+    queuedRef.current = null;
+    setQueuedFollowUp(null);
+    void dispatchPromptRef.current(next.prompt, next.attachments);
+  }, [activeRun]);
+
+  function stopActiveRun(agentId = botId) {
+    queuedRef.current = null;
+    setQueuedFollowUp(null);
+    if (!activeRun || !agentId) return;
+    void window.agentOS.send({
+      type: "interrupt",
+      agentId,
+      runId: activeRun,
+    });
+  }
+
+  async function dispatchPrompt(prompt: string, attachments: PendingAttachment[]) {
+    if (sendingPrompt || status !== "connected") return;
+    const outgoing = withComposerMode(composeOutgoingPrompt(prompt, attachments), composerMode);
+    const uploaded = attachments
+      .filter((file) => file.uri && file.kind !== "text" && file.kind !== "link")
+      .map(({ id, name, mimeType, sizeBytes, uri }) => ({ id, name, mimeType, sizeBytes, uri }));
+    if (attachments.some((file) => file.status === "uploading")) {
+      setError("Wait for the attachment to finish uploading.");
+      return;
+    }
+    const agentId = botIdRef.current;
+    if ((!outgoing && uploaded.length === 0) || !agentId) return;
+    const visible = visibleOutgoingText(prompt, attachments) || outgoing;
     const optimisticMessageId = crypto.randomUUID();
     const nonce = crypto.randomUUID();
     const createdAt = new Date().toISOString();
@@ -2899,8 +3419,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       {
         id: optimisticMessageId,
         role: "user",
-        content: [prompt, names].filter(Boolean).join("\n"),
-        agentId: botId,
+        content: visible,
+        agentId,
         nonce,
         createdAt,
       },
@@ -2908,18 +3428,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setDraft("");
     setPendingFiles([]);
     setError("");
+    setTurnError("");
     setTurnStopped(false);
     setTurnDurationMs(undefined);
     setAgentActivity("Thinking…");
+    setPerfLive(runRecorder.current.start(outgoing));
     setActiveRun((current) => current || "pending");
     if (!runStartedAt.current) runStartedAt.current = Date.now();
     setSendingPrompt(true);
     try {
       await window.agentOS.send({
         type: "sendPrompt",
-        agentId: botId,
-        prompt,
-        attachments,
+        agentId,
+        prompt: outgoing,
+        attachments: uploaded,
         nonce,
         ...(conversationId ? { conversationId } : {}),
       });
@@ -2929,10 +3451,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             row.id === conversationId
               ? {
                   ...row,
-                  title:
-                    row.titleSource === "user" || (row.title && row.title !== "New chat")
-                      ? row.title
-                      : prompt.trim().slice(0, 40) || row.title,
                   updatedAt: createdAt,
                 }
               : row,
@@ -2953,6 +3471,25 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     } finally {
       setSendingPrompt(false);
     }
+  }
+
+  dispatchPromptRef.current = dispatchPrompt;
+
+  async function sendPrompt(event: React.FormEvent) {
+    event.preventDefault();
+    if (sendingPrompt) return;
+    if (status !== "connected") return;
+    const prompt = draft.trim();
+    const attachments = pendingFiles;
+    if ((!prompt && attachments.length === 0) || !botId) return;
+    if (activeRun) {
+      queuedRef.current = { prompt, attachments };
+      setQueuedFollowUp({ prompt, attachments });
+      setDraft("");
+      setPendingFiles([]);
+      return;
+    }
+    await dispatchPrompt(prompt, attachments);
   }
 
   async function refreshConversations(forBotId = botId): Promise<ConversationListItem[]> {
@@ -2983,10 +3520,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       showWorkspace("chat");
       return;
     }
+    jumpQueryRef.current = botQuery.trim();
+    setTurnError("");
     cacheCurrentConversation();
     const cached = conversationCacheRef.current.get(nextId);
     if (cached) setItems(cached.items);
     setConversationId(nextId);
+    setUnreadChats((ids) => ids.filter((item) => item !== nextId));
     showWorkspace("chat");
   }
 
@@ -3017,8 +3557,44 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function renameConversation(id: string, title: string) {
-    if (!token) return;
+  async function branchFromMessage(item: ChatItem) {
+    const text = item.content;
+    if (!conversationId || !item.runId || !token || !botId) {
+      setDraft(text);
+      composerRef.current?.focus();
+      return;
+    }
+    try {
+      const created = await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/conversations/${encodeURIComponent(conversationId)}/fork`,
+        method: "POST",
+        body: { runId: item.runId },
+      });
+      const row = parseConversation(created);
+      if (!row) throw new Error("Could not branch this chat");
+      cacheCurrentConversation();
+      setConversations((rows) => [row, ...rows.filter((existing) => existing.id !== row.id)]);
+      conversationCacheRef.current.set(row.id, { items: [], scrollTop: 0 });
+      setItems([]);
+      setDraft(text);
+      setPendingFiles([]);
+      setTurnError("");
+      setAgentActivity("");
+      setActiveRun("");
+      setConversationId(row.id);
+      showWorkspace("chat");
+      window.setTimeout(() => composerRef.current?.focus(), 0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setDraft(text);
+      composerRef.current?.focus();
+    }
+  }
+
+  async function renameConversation(id: string, title: string): Promise<boolean> {
+    if (!token) return false;
     try {
       const updated = await window.agentOS.apiRequest({
         baseUrl,
@@ -3028,10 +3604,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         body: { title },
       });
       const row = parseConversation(updated);
-      if (!row) return;
+      if (!row) return false;
       setConversations((rows) => rows.map((item) => (item.id === id ? row : item)));
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return false;
     }
   }
 
@@ -3254,6 +3832,49 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                         ? "Nimbus Kitty"
                         : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
+  const runPrompt = lastUserText(items);
+  const runSteps = stepsSinceLastUser(items);
+  const planDone = livePlan.filter((step) => step.state === "completed").length;
+  const stepLabel = livePlan.length
+    ? `${planDone} of ${livePlan.length} steps`
+    : `${runSteps} ${runSteps === 1 ? "step" : "steps"}`;
+  const runModel = inferenceModel.trim() || modelLabelFor(selectedBot);
+  const showRunCard =
+    Boolean(activeRun) || (typeof turnDurationMs === "number" && runPrompt.length > 0);
+  const rightCollapsed = !inspectorIsOpen({
+    preference: inspectorPreference,
+    running: Boolean(activeRun),
+    dismissed: inspectorDismissed,
+  });
+
+  function hideInspectorPanel() {
+    const next = hideInspector({
+      preference: inspectorPreference,
+      running: Boolean(activeRun),
+    });
+    setInspectorPreference(next.preference);
+    setInspectorDismissed(next.dismissed);
+  }
+
+  function showInspectorPanel() {
+    const next = showInspector({
+      preference: inspectorPreference,
+      running: Boolean(activeRun),
+    });
+    setInspectorPreference(next.preference);
+    setInspectorDismissed(next.dismissed);
+  }
+
+  function toggleRunPause() {
+    if (!activeRun || !botId) return;
+    const next = !pausedRun;
+    setPausedRun(next);
+    void window.agentOS.send({
+      type: next ? "pause" : "resume",
+      agentId: botId,
+      runId: activeRun,
+    });
+  }
 
   const primaryNavItems = [
     {
@@ -3372,37 +3993,72 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     ]),
   );
   shortcutActionsRef.current.screen = toggleScreen;
+  shortcutActionsRef.current.newChat = () => {
+    void createNewChat();
+  };
+  shortcutActionsRef.current.newBot = () => {
+    setBotDraftName("");
+    setBotDraftOpen(true);
+  };
+  selectBotRef.current = (id: string) => {
+    cacheCurrentConversation();
+    setBotId(id);
+    setConversationId("");
+    showWorkspace("chat");
+  };
+  onRunSettledRef.current = () => {
+    const id = conversationId;
+    if (document.hidden && id) {
+      setUnreadChats((ids) => (ids.includes(id) ? ids : [...ids, id]));
+    }
+    if (!id || !token || titledChatsRef.current.has(id)) return;
+    const row = conversations.find((item) => item.id === id);
+    if (!row || row.titleSource === "user") return;
+    const title = chatTitleFromPrompt(lastUserText(items));
+    if (!title || title === "New chat" || title === row.title) return;
+    titledChatsRef.current.add(id);
+    void renameConversation(id, title).then((ok) => {
+      if (!ok) titledChatsRef.current.delete(id);
+    });
+  };
   const commands = [
-    ...allNavItems
-      .filter((item) => !item.disabled)
-      .map((item, index) => ({
-        id: `page:${item.id}`,
-        label: item.label,
-        group: "Pages",
-        shortcut: `Ctrl+${index + 1}`,
-        run: item.onClick,
-      })),
-    ...bots.map((bot) => ({
+    ...allNavItems.flatMap((item, index) =>
+      item.disabled
+        ? []
+        : [
+            {
+              id: `page:${item.id}`,
+              label: item.label,
+              group: "Pages",
+              shortcut: index < 9 ? `Ctrl+Alt+${index + 1}` : undefined,
+              run: item.onClick,
+            },
+          ],
+    ),
+    ...orderByIds(bots, (() => {
+      try {
+        return parseAgentOrder(localStorage.getItem("agentos:agent-order"));
+      } catch {
+        return [];
+      }
+    })()).map((bot, index) => ({
       id: `bot:${bot.id}`,
       label: bot.name,
       group: "Bots",
-      run: () => {
-        cacheCurrentConversation();
-        setBotId(bot.id);
-        setConversationId("");
-        showWorkspace("chat");
-      },
+      shortcut: index < 9 ? `Ctrl+${index + 1}` : undefined,
+      run: () => selectBotRef.current(bot.id),
     })),
     {
       id: "toggle-right",
       label: rightCollapsed ? "Show agent panel" : "Hide agent panel",
       group: "Actions",
-      run: () => setRightCollapsed((value) => !value),
+      run: () => (rightCollapsed ? showInspectorPanel() : hideInspectorPanel()),
     },
     {
       id: "new-chat",
       label: "New chat",
       group: "Actions",
+      shortcut: "Ctrl+N",
       run: () => {
         void createNewChat();
       },
@@ -3424,11 +4080,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             id: "new-bot",
             label: t("newBot"),
             group: "Actions",
-            shortcut: "Ctrl+N",
+            shortcut: "Ctrl+Shift+N",
             run: () => {
               setBotDraftName("");
               setBotDraftOpen(true);
             },
+          },
+          {
+            id: "new-routine",
+            label: "New routine",
+            group: "Actions",
+            run: () => openRoutineCreate("cron"),
+          },
+          {
+            id: "toggle-theme",
+            label: "Toggle theme",
+            group: "Actions",
+            run: () => theme.cycle(),
           },
         ]
       : []),
@@ -3458,6 +4126,131 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       (screenPresentation === "fullscreen" || screenPresentation === "expanded"));
 
   // Composer is in-flow; keep a fixed ~16px gap under messages (no dock-height padding).
+
+  type SpeechSession = {
+    continuous: boolean;
+    interimResults: boolean;
+    lang: string;
+    start: () => void;
+    stop: () => void;
+    onresult:
+      | ((event: {
+          resultIndex: number;
+          results: ArrayLike<{ isFinal: boolean; 0?: { transcript: string } } | undefined>;
+        }) => void)
+      | null;
+    onerror: (() => void) | null;
+    onend: (() => void) | null;
+  };
+
+  const composerToken = activeToken(draft, caret);
+  const mentionOptions = [
+    ...bots.map((bot) => ({ id: `agent:${bot.id}`, label: bot.name, hint: "Agent" })),
+    ...items
+      .filter((item) => item.file)
+      .map((item) => ({
+        id: `file:${item.file?.attachmentId}`,
+        label: item.file?.name ?? "File",
+        hint: "File",
+      })),
+    ...pendingFiles
+      .filter((file) => file.kind === "file" || file.kind === "image")
+      .map((file) => ({ id: `chip:${file.id}`, label: file.name, hint: "File" })),
+  ];
+  const suggestions: ComposerSuggestion[] = composerToken
+    ? composerToken.kind === "slash"
+      ? filterSlash(composerToken.query)
+      : filterMentions(composerToken.query, mentionOptions)
+    : [];
+  const suggestionPick = Math.min(suggestIndex, Math.max(0, suggestions.length - 1));
+
+  function chooseSuggestion(item: ComposerSuggestion) {
+    if (!composerToken) return;
+    const next = applyToken(draft, composerToken, caret, item.insert);
+    setDraft(next.text);
+    setCaret(next.caret);
+    setSuggestIndex(0);
+    if (item.action === "computer") setComposerMode("computer");
+    if (item.action === "routine") showWorkspace("automation");
+    if (item.action === "model") showWorkspace("model");
+    if (item.action === "clear") void clearChat();
+  }
+
+  function stopVoice() {
+    speechRef.current?.stop();
+    speechRef.current = null;
+    if (voiceFrame.current) cancelAnimationFrame(voiceFrame.current);
+    voiceFrame.current = 0;
+    setListening(false);
+    setVoiceInterim("");
+    setVoiceLevels([0, 0, 0, 0, 0]);
+  }
+
+  async function toggleVoice() {
+    if (listening) {
+      stopVoice();
+      return;
+    }
+    const host = window as Window & {
+      SpeechRecognition?: new () => SpeechSession;
+      webkitSpeechRecognition?: new () => SpeechSession;
+    };
+    const Ctor = host.SpeechRecognition ?? host.webkitSpeechRecognition;
+    if (!Ctor) {
+      setNotice("Voice input isn't available in this window.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 32;
+      context.createMediaStreamSource(stream).connect(analyser);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteFrequencyData(bins);
+        setVoiceLevels([0, 1, 2, 3, 4].map((index) => (bins[index] ?? 0) / 255));
+        voiceFrame.current = requestAnimationFrame(tick);
+      };
+      voiceFrame.current = requestAnimationFrame(tick);
+      const stopMic = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        void context.close();
+      };
+      speechRef.current = { stop: stopMic };
+    } catch {
+      setNotice("Allow the microphone to dictate into the composer.");
+    }
+    const session = new Ctor();
+    session.continuous = true;
+    session.interimResults = true;
+    session.lang = "en-US";
+    session.onresult = (event) => {
+      let finalText = "";
+      let interim = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const row = event.results[index];
+        const said = row?.[0]?.transcript ?? "";
+        if (row?.isFinal) finalText += said;
+        else interim += said;
+      }
+      if (finalText.trim()) {
+        setDraft((current) => (current ? `${current} ${finalText.trim()}` : finalText.trim()));
+      }
+      setVoiceInterim(interim.trim());
+    };
+    session.onerror = () => setNotice("The microphone didn't start.");
+    session.onend = () => setListening(false);
+    const previousStop = speechRef.current?.stop;
+    speechRef.current = {
+      stop: () => {
+        session.stop();
+        previousStop?.();
+      },
+    };
+    session.start();
+    setListening(true);
+  }
 
   const startPanelResize = (side: "left" | "right", event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -3681,6 +4474,22 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </form>
         </AuthShell>
       )}
+      {signedIn && onboardingOpen ? (
+        <div className="onboarding-gate">
+          <Onboarding
+            step={onboardingStep}
+            gatewayLabel={gatewayHost(baseUrl)}
+            connected={status === "connected"}
+            agentName={onboardingName}
+            busy={onboardingBusy}
+            onAgentName={setOnboardingName}
+            onContinue={() => void continueOnboarding()}
+            onCreateAgent={() => void createOnboardingAgent()}
+            onPickTask={(prompt) => void pickOnboardingTask(prompt)}
+            onSkip={finishOnboarding}
+          />
+        </div>
+      ) : null}
       <div className="sp-body">
       <div className="sp-left">
       <DuoSidebar
@@ -3710,18 +4519,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         onDeleteBot={(id) => {
           void deleteBot(id);
         }}
+        onRenameBot={(id, name) => {
+          void renameBot(id, name);
+        }}
         canCreateBot={Boolean(token)}
         canDeleteBot={Boolean(token)}
-        conversations={conversations.map(
-          (row): DuoSidebarConversation => ({
+        conversations={conversations.map((row): DuoSidebarConversation => {
+          const messages =
+            row.id === conversationId ? items : conversationCacheRef.current.get(row.id)?.items;
+          const body = mergeSearchText(messageSearchText(messages), searchIndex[row.id] || "");
+          const lastLine = messages
+            ?.filter((item) => item.role === "user" || item.role === "assistant")
+            .at(-1)
+            ?.content.replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 80);
+          const query = botQuery.trim();
+          const snippet =
+            query && body.toLowerCase().includes(query.toLowerCase())
+              ? searchSnippet(body, query)
+              : "";
+          return {
             ...row,
-            preview: conversationCacheRef.current
-              .get(row.id)
-              ?.items.filter((item) => item.role === "user" || item.role === "assistant")
-              .at(-1)
-              ?.content.slice(0, 72),
-          }),
-        )}
+            searchText: body,
+            preview: snippet || lastLine,
+          };
+        })}
         selectedConversationId={conversationId}
         onSelectConversation={(id) => {
           void selectConversation(id);
@@ -3735,6 +4558,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         onDeleteConversation={(id) => {
           void deleteConversation(id);
         }}
+        runningConversationId={activeRun ? conversationId : ""}
+        unreadIds={unreadChats}
+        sectionLabel={workspaceTitle}
+        chatSearchNonce={chatSearchNonce}
         accountName={accountName}
         connected={status === "connected"}
         gatewayLabel={gatewayHost(baseUrl)}
@@ -3805,10 +4632,37 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           "chat-panel",
           mainScrolled ? "has-scrolled" : "",
           computerInMain ? "is-computer-main" : "",
+          dragOver ? "is-dropping" : "",
         ]
           .filter(Boolean)
           .join(" ")}
+        onDragEnter={(event) => {
+          if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+          event.preventDefault();
+          dropDepth.current += 1;
+          setDragOver(true);
+        }}
+        onDragOver={(event) => {
+          if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+          event.preventDefault();
+        }}
+        onDragLeave={() => {
+          dropDepth.current = Math.max(0, dropDepth.current - 1);
+          if (dropDepth.current === 0) setDragOver(false);
+        }}
+        onDrop={(event) => {
+          if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+          event.preventDefault();
+          dropDepth.current = 0;
+          setDragOver(false);
+          void addDroppedFiles(event.dataTransfer.files).catch((err) =>
+            setError(err instanceof Error ? err.message : String(err)),
+          );
+        }}
       >
+        {dragOver && workspace === "chat" ? (
+          <div className="drop-overlay">Drop files to attach</div>
+        ) : null}
         <ErrorBoundary key={workspace} fallbackTitle="This panel hit a display error">
           <UpdateBanner
             ready={updateReady}
@@ -3820,6 +4674,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <div className="chat-pill">
                   {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
                   <strong>{headerTitle}</strong>
+                  {workspace === "chat" && activeRun && elapsedLabel ? (
+                    <span className="chat-status">Working {elapsedLabel}</span>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -3839,7 +4696,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 type="button"
                 aria-label={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
                 title={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
-                onClick={() => setRightCollapsed((value) => !value)}
+                onClick={() => (rightCollapsed ? showInspectorPanel() : hideInspectorPanel())}
               >
                 <PanelRight size={16} aria-hidden="true" />
               </AppButton>
@@ -3859,13 +4716,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <AppButton
                   type="button"
                   className="stop-button"
-                  onClick={() =>
-                    void window.agentOS.send({
-                      type: "interrupt",
-                      agentId: botId,
-                      runId: activeRun,
-                    })
-                  }
+                  onClick={() => stopActiveRun()}
                 >
                   <Square size={11} fill="currentColor" aria-hidden="true" />
                   Stop
@@ -3934,6 +4785,26 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   {status === "connected"
                     ? `Connected to ${gatewayHost(baseUrl)}`
                     : "Not connected to a gateway yet."}
+                </p>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={crashReports}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setCrashReports(enabled);
+                      try {
+                        localStorage.setItem("agentos:crash-reports", enabled ? "1" : "0");
+                      } catch {
+                        // Ignore private-mode storage failures.
+                      }
+                      void window.agentOS.crash?.setEnabled(enabled);
+                    }}
+                  />
+                  Save crash reports on this computer
+                </label>
+                <p className="settings-copy">
+                  Reports stay in this app’s data folder. They are not uploaded.
                 </p>
                 <div className="memory-actions">
                   <AppButton type="button" onClick={() => setConnectOpen(true)}>
@@ -4388,14 +5259,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 });
               }}
               canStop={Boolean(activeRun)}
-              onStop={() => {
-                if (!activeRun || !screenBotId) return;
-                void window.agentOS.send({
-                  type: "interrupt",
-                  agentId: screenBotId,
-                  runId: activeRun,
-                });
-              }}
+              onStop={() => stopActiveRun(screenBotId)}
             />
           )}
           {workspace === "model" && (
@@ -5857,6 +6721,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ))}
             </section>
           ) : workspace === "chat" ? (
+            <div className={`chat-stage${openArtifact ? " has-artifact" : ""}`}>
             <div
               className="messages sp-scroll"
               ref={scrollRef}
@@ -5865,6 +6730,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 setMainScrolled(event.currentTarget.scrollTop > 64);
               }}
             >
+              {signedIn && status !== "connected" ? <OfflineBanner /> : null}
               {!items.length && (
                 <Welcome
                   botName={selectedBot?.name}
@@ -5888,8 +6754,56 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 turnDurationMs={turnDurationMs}
                 turnStopped={turnStopped}
                 onDecide={decide}
+                onEdit={(item) => {
+                  void branchFromMessage(item);
+                }}
+                onRetry={(text) => {
+                  if (activeRun) {
+                    queuedRef.current = { prompt: text, attachments: [] };
+                    setQueuedFollowUp({ prompt: text, attachments: [] });
+                    return;
+                  }
+                  void dispatchPrompt(text, []);
+                }}
+                onRoutine={(text) =>
+                  openRoutineCreate("cron", { name: chatTitleFromPrompt(text) })
+                }
+                onOpenFile={(file) => setOpenArtifact(file)}
+                onNotice={(message) => setNotice(message)}
                 onError={(err) => setError(err instanceof Error ? err.message : String(err))}
               />
+              {turnError ? (
+                <TurnErrorCard
+                  message={turnError}
+                  onDismiss={() => setTurnError("")}
+                  onRetry={() => {
+                    const text = [...items]
+                      .reverse()
+                      .find((item) => item.role === "user" && item.content.trim())
+                      ?.content.trim();
+                    setTurnError("");
+                    if (!text || status !== "connected") return;
+                    if (activeRun) {
+                      queuedRef.current = { prompt: text, attachments: [] };
+                      setQueuedFollowUp({ prompt: text, attachments: [] });
+                      return;
+                    }
+                    void dispatchPrompt(text, []);
+                  }}
+                />
+              ) : null}
+            </div>
+            {openArtifact ? (
+              <ArtifactPanel
+                file={openArtifact}
+                baseUrl={baseUrl}
+                token={token}
+                botId={botId}
+                onClose={() => setOpenArtifact(null)}
+                onNotice={(message) => setNotice(message)}
+                onError={(err) => setError(err instanceof Error ? err.message : String(err))}
+              />
+            ) : null}
             </div>
           ) : null}
           <ToastStack
@@ -5914,45 +6828,58 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     .filter(Boolean)
                     .join(" ")}
                   onSubmit={(e) => void sendPrompt(e)}
-                  onDragEnter={(event) => {
-                    event.preventDefault();
-                    setDragOver(true);
-                  }}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setDragOver(true);
-                  }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setDragOver(false);
-                    void addDroppedFiles(event.dataTransfer.files).catch((err) =>
-                      setError(err instanceof Error ? err.message : String(err)),
-                    );
-                  }}
                 >
-                  {pendingFiles.length > 0 && (
-                    <div className="attachment-list">
-                      {pendingFiles.map((file) => (
-                        <span className="attachment-chip" key={file.id}>
-                          {file.name}
-                          <AppButton
-                            type="button"
-                            className="attachment-remove"
-                            aria-label={`Remove ${file.name}`}
-                            title="Remove attachment"
-                            onClick={() =>
-                              setPendingFiles((current) =>
-                                current.filter((item) => item.id !== file.id),
-                              )
-                            }
-                          >
-                            <X size={12} aria-hidden="true" />
-                          </AppButton>
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  {queuedFollowUp ? (
+                    <p className="composer-queue">
+                      <span>
+                        Will send after this step
+                        {queuedFollowUp.prompt
+                          ? `: ${queuedFollowUp.prompt.slice(0, 80)}`
+                          : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          queuedRef.current = null;
+                          setQueuedFollowUp(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!activeRun || !botId) return;
+                          void window.agentOS.send({
+                            type: "interrupt",
+                            agentId: botId,
+                            runId: activeRun,
+                          });
+                        }}
+                      >
+                        Send now
+                      </button>
+                    </p>
+                  ) : null}
+                  <ComposerTray
+                    chips={pendingFiles}
+                    onRemove={removeChip}
+                    onRetry={(id) => {
+                      const file = retryFiles.current.get(id);
+                      if (!file) return;
+                      setPendingFiles((current) =>
+                        current.map((item) =>
+                          item.id === id ? { ...item, status: "uploading", error: undefined } : item,
+                        ),
+                      );
+                      void uploadChip(id, file);
+                    }}
+                    onEditText={(chip) => {
+                      if (!chip.text) return;
+                      setDraft((current) => (current ? `${current}\n\n${chip.text}` : chip.text ?? ""));
+                      removeChip(chip.id);
+                    }}
+                  />
                   <button
                     type="button"
                     className="composer-icon"
@@ -5965,14 +6892,61 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </button>
                   <TextArea
                     ref={composerRef}
+                    aria-label={
+                      botId
+                        ? `Message ${selectedBot?.name ?? "your agent"}`
+                        : "Connect and choose a bot"
+                    }
                     value={draft}
                     onChange={(event) => {
                       setDraft(event.target.value);
+                      setCaret(event.target.selectionStart ?? event.target.value.length);
+                      setSuggestIndex(0);
                       const node = event.target;
                       node.style.height = "0px";
-                      const next = Math.min(200, node.scrollHeight);
+                      const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
                       node.style.height = `${next}px`;
-                      setComposerMultiline(next > 40);
+                      setComposerMultiline(next > 48);
+                    }}
+                    onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+                    onPaste={(event) => {
+                      const data = event.clipboardData;
+                      const files: File[] = [];
+                      const push = (file: File | null) => {
+                        if (!file) return;
+                        if (
+                          files.some(
+                            (existing) =>
+                              existing.name === file.name &&
+                              existing.size === file.size &&
+                              existing.type === file.type &&
+                              existing.lastModified === file.lastModified,
+                          )
+                        ) {
+                          return;
+                        }
+                        files.push(file);
+                      };
+                      if (data.files) for (const file of Array.from(data.files)) push(file);
+                      if (data.items) {
+                        for (const item of Array.from(data.items)) {
+                          if (item.kind === "file") push(item.getAsFile());
+                        }
+                      }
+                      const plain = data.getData("text/plain") ?? "";
+                      const kind = classifyPaste({
+                        shiftKey: shiftHeld.current,
+                        plainText: plain,
+                        fileCount: files.length,
+                      });
+                      if (kind === "inline") return;
+                      event.preventDefault();
+                      if (kind === "files") {
+                        void addDroppedFiles(files).catch((err) =>
+                          setError(err instanceof Error ? err.message : String(err)),
+                        );
+                      } else if (kind === "text-chip") addTextChip(plain);
+                      else if (kind === "link") addLinkChip(plain.trim());
                     }}
                     placeholder={
                       botId
@@ -5981,7 +6955,40 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     }
                     disabled={!botId}
                     rows={1}
+                    onKeyUp={(event) => {
+                      if (event.key === "Shift") shiftHeld.current = false;
+                    }}
                     onKeyDown={(event) => {
+                      if (event.key === "Shift") shiftHeld.current = true;
+                      if (suggestions.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                        event.preventDefault();
+                        setSuggestIndex((current) => {
+                          const next = event.key === "ArrowDown" ? current + 1 : current - 1;
+                          return (next + suggestions.length) % suggestions.length;
+                        });
+                        return;
+                      }
+                      if (suggestions.length > 0 && event.key === "Enter" && suggestions[suggestionPick]) {
+                        event.preventDefault();
+                        chooseSuggestion(suggestions[suggestionPick]);
+                        return;
+                      }
+                      if (event.key === "Escape") {
+                        event.currentTarget.blur();
+                        return;
+                      }
+                      if (
+                        event.key === "ArrowUp" &&
+                        !draft &&
+                        event.currentTarget.selectionStart === 0
+                      ) {
+                        const last = [...items].reverse().find((item) => item.role === "user");
+                        if (last?.content) {
+                          event.preventDefault();
+                          setDraft(last.content);
+                        }
+                        return;
+                      }
                       if (event.key === "Enter" && !event.shiftKey) {
                         event.preventDefault();
                         event.currentTarget.form?.requestSubmit();
@@ -6003,13 +7010,45 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       event.target.value = "";
                     }}
                   />
+                  <ComposerSuggest
+                    items={suggestions}
+                    selected={suggestionPick}
+                    onHover={setSuggestIndex}
+                    onChoose={chooseSuggestion}
+                  />
+                  {voiceInterim ? <p className="composer-interim">{voiceInterim}</p> : null}
                   <div className="composer-footer">
                     <button
                       type="button"
-                      className="composer-icon"
-                      aria-label="Voice"
-                      title="Voice input isn't available on this desktop yet"
-                      onClick={() => setNotice("Voice input isn't available on this desktop yet")}
+                      className="composer-mode"
+                      onClick={() => showWorkspace("model")}
+                    >
+                      {modelLabelFor(selectedBot)}
+                    </button>
+                    <button
+                      type="button"
+                      className={`composer-mode${composerMode === "computer" ? " is-on" : ""}`}
+                      aria-pressed={composerMode === "computer"}
+                      onClick={() =>
+                        setComposerMode((mode) => (mode === "computer" ? "chat" : "computer"))
+                      }
+                    >
+                      {composerMode === "computer" ? "Computer" : "Chat"}
+                    </button>
+                    {listening ? (
+                      <span className="composer-wave" aria-hidden="true">
+                        {voiceLevels.map((level, index) => (
+                          <i key={index} style={{ height: `${4 + Math.round(level * 12)}px` }} />
+                        ))}
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`composer-icon${listening ? " is-listening" : ""}`}
+                      aria-label={listening ? "Stop voice input" : "Voice input"}
+                      aria-pressed={listening}
+                      title={listening ? "Stop dictation" : "Dictate"}
+                      onClick={() => void toggleVoice()}
                     >
                       <Mic size={16} aria-hidden="true" />
                     </button>
@@ -6022,7 +7061,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       disabled={
                         activeRun && !draft.trim() && pendingFiles.length === 0
                           ? false
-                          : sendingPrompt || !botId || (!draft.trim() && pendingFiles.length === 0)
+                          : sendingPrompt ||
+                            !botId ||
+                            status !== "connected" ||
+                            (!draft.trim() && pendingFiles.length === 0)
                       }
                       aria-busy={sendingPrompt}
                       aria-label={
@@ -6035,23 +7077,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       title="Send · Enter"
                       onClick={
                         activeRun && !draft.trim() && pendingFiles.length === 0
-                          ? () => {
-                              void window.agentOS.send({
-                                type: "interrupt",
-                                agentId: botId,
-                                runId: activeRun,
-                              });
-                            }
+                          ? () => stopActiveRun()
                           : undefined
                       }
                     >
-                      {activeRun && !draft.trim() && pendingFiles.length === 0 ? (
-                        <Square className="glyph" aria-hidden="true" />
-                      ) : sendingPrompt ? (
-                        <LoaderCircle className="glyph spin" aria-hidden="true" />
-                      ) : (
-                        <ArrowUp className="glyph" aria-hidden="true" />
-                      )}
+                      <span className="composer-send-glyph">
+                        {sendingPrompt ? (
+                          <LoaderCircle className="glyph spin" aria-hidden="true" />
+                        ) : (
+                          <>
+                            <ArrowUp className="glyph composer-glyph-send" aria-hidden="true" />
+                            <Square className="glyph composer-glyph-stop" aria-hidden="true" />
+                          </>
+                        )}
+                      </span>
                     </Button>
                   </div>
                 </form>
@@ -6334,13 +7373,29 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             ) : (
               <span className="sp-agent-top-spacer" aria-hidden="true" />
             )}
-            <span aria-hidden="true" />
+            <button
+              type="button"
+              className="sp-agent-circle"
+              aria-pressed={inspectorPreference === "open"}
+              aria-label={inspectorPreference === "open" ? "Unpin panel" : "Keep panel open"}
+              title={
+                inspectorPreference === "open"
+                  ? "Open only while the agent is working"
+                  : "Keep the panel open"
+              }
+              onClick={() => {
+                setInspectorPreference((value) => (value === "open" ? "auto" : "open"));
+                setInspectorDismissed(false);
+              }}
+            >
+              <Pin size={16} aria-hidden="true" />
+            </button>
             <button
               type="button"
               className="sp-agent-circle"
               aria-label="Hide agent panel"
               title="Hide agent panel"
-              onClick={() => setRightCollapsed(true)}
+              onClick={hideInspectorPanel}
             >
               <X size={18} aria-hidden="true" />
             </button>
@@ -6369,105 +7424,39 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           <div className="sp-agent-scroll">
             {rightTab === "activity" ? (
               <>
-                <section className="sp-agent-section">
-                  <div className="sp-agent-label">Tasks</div>
-                  <div className="sp-agent-card">
-                    {(livePlan.length > 0
-                      ? livePlan
-                      : [
-                          {
-                            id: "current",
-                            title:
-                              agentActivity ||
-                              (activeRun ? "Working on your request" : "No active task"),
-                            state: (activeRun
-                              ? "running"
-                              : agentActivity
-                                ? "completed"
-                                : "pending") as PlanStep["state"],
-                          },
-                        ]
-                    ).map((step) => {
-                      const statusLabel =
-                        step.state === "completed"
-                          ? "Finished"
-                          : step.state === "running"
-                            ? "Working"
-                            : step.state === "failed"
-                              ? "Failed"
-                              : "Ready";
-                      return (
-                        <button
-                          type="button"
-                          className="sp-agent-row"
-                          key={step.id}
-                          onClick={() => {
-                            if (!botId) return;
-                            setScreenMode((mode) => mode ?? "view");
-                            setScreenPresentation("fullscreen");
-                            showWorkspace("chat");
-                          }}
-                        >
-                          <span
-                            className={`sp-agent-status${
-                              step.state === "completed"
-                                ? " is-done"
-                                : step.state === "failed"
-                                  ? " is-failed"
-                                  : ""
-                            }`}
-                            aria-hidden="true"
-                          >
-                            {step.state === "running" ? (
-                              <LoaderCircle size={16} className="spin" />
-                            ) : step.state === "completed" ? (
-                              <CheckCircle2 size={16} />
-                            ) : step.state === "failed" ? (
-                              <AlertTriangle size={16} />
-                            ) : (
-                              <CheckCircle2 size={16} />
-                            )}
-                          </span>
-                          <span className="sp-agent-row-copy">
-                            <span className="sp-agent-row-title" title={step.title}>
-                              {step.title}
-                            </span>
-                            <span className="sp-agent-row-sub">{statusLabel}</span>
-                          </span>
-                          <ChevronRight className="sp-agent-chevron" size={18} aria-hidden="true" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-                {!suggestionsHidden ? (
-                  <section className="sp-agent-section">
-                    <div className="sp-agent-label">
-                      Suggested
-                      <button type="button" onClick={() => setSuggestionsHidden(true)}>
-                        Hide
-                      </button>
-                    </div>
-                    <div className="sp-agent-card">
-                      <button
-                        type="button"
-                        className="sp-agent-row"
-                        onClick={() => showWorkspace("automation")}
-                      >
-                        <span className="sp-agent-status" aria-hidden="true">
-                          <ListChecks size={16} />
-                        </span>
-                        <span className="sp-agent-row-copy">
-                          <span className="sp-agent-row-title">Create a routine</span>
-                        </span>
-                        <ChevronRight
-                          className="sp-agent-chevron"
-                          size={18}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </div>
-                  </section>
+                {showRunCard ? (
+                  <InspectorRunCard
+                    running={Boolean(activeRun)}
+                    paused={pausedRun}
+                    title={runPrompt || agentActivity || "Working on your request"}
+                    meta={
+                      activeRun
+                        ? `${pausedRun ? "Paused" : "Working"} ${elapsedLabel} · ${stepLabel} · ${runModel}`
+                        : `Finished · ${formatRunClock(turnDurationMs ?? 0)} · ${stepLabel} · ${runModel}`
+                    }
+                    onStop={() => stopActiveRun()}
+                    onTogglePause={toggleRunPause}
+                    onSaveRoutine={
+                      !activeRun && !suggestionsHidden
+                        ? () =>
+                            openRoutineCreate("cron", {
+                              name: routineNameFromPrompt(runPrompt),
+                            })
+                        : undefined
+                    }
+                    onScheduleDaily={
+                      !activeRun && !suggestionsHidden
+                        ? () =>
+                            openRoutineCreate("cron", {
+                              name: routineNameFromPrompt(runPrompt),
+                              schedule: "0 9 * * *",
+                            })
+                        : undefined
+                    }
+                    onHideSuggestions={
+                      !activeRun && !suggestionsHidden ? () => setSuggestionsHidden(true) : undefined
+                    }
+                  />
                 ) : null}
                 <section className="sp-agent-section">
                   <div className="sp-agent-label">Computer</div>
@@ -6617,7 +7606,18 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     <MoreHorizontal size={18} aria-hidden="true" />
                   </button>
                 </div>
-                {(["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {
+                {libraryFilter === "files" ? (
+                  <LibraryFiles
+                    files={chatFiles}
+                    query={libraryQuery}
+                    onQuery={setLibraryQuery}
+                    onOpen={(file) => {
+                      setOpenArtifact(file);
+                      showWorkspace("chat");
+                    }}
+                  />
+                ) : (
+                (["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {
                   const libraryItems = memoryEntries
                     .filter((entry) => {
                       if (libraryFilter === "all") return true;
@@ -6697,13 +7697,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       </div>
                     </section>
                   );
-                })}
+                })
+                )}
               </>
             )}
           </div>
         </div>
       </aside>
       </div>
+      <RunPerfPanel live={perfLive} history={perfHistory} />
     </div>
   );
 }

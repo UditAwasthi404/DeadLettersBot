@@ -1,7 +1,7 @@
 import { nativeWindowTokens } from "./design/tokens";
 
-/** OS window material. On macOS, `mica` means vibrancy on and `opaque` means off. */
-export type WindowMaterial = "mica" | "acrylic" | "opaque";
+/** OS window material. `mica` is accepted from older settings and treated as acrylic on Windows. */
+export type WindowMaterial = "mica" | "acrylic" | "opaque" | "transparent";
 
 export type GlassPlatform = "win" | "mac" | "linux";
 
@@ -12,7 +12,8 @@ export type GlassChrome = {
   titlebar: "overlay" | "inset" | "custom";
   symbolColor: string;
   backgroundColor: string;
-  backgroundMaterial: "mica" | "acrylic" | "none";
+  backgroundMaterial: "acrylic" | "none";
+  transparent: boolean;
   vibrancy: "sidebar" | "under-window" | null;
   visualEffectState: "followWindow" | null;
 };
@@ -38,7 +39,8 @@ export function supportsNativeMaterial(platform: string, release: string): boole
 }
 
 export function parseWindowMaterial(value: unknown): WindowMaterial | null {
-  if (value === "mica" || value === "acrylic" || value === "opaque") return value;
+  if (value === "mica" || value === "acrylic" || value === "opaque" || value === "transparent")
+    return value;
   return null;
 }
 
@@ -55,35 +57,62 @@ export function resolveWindowChrome(input: {
     theme === "light" ? nativeWindowTokens.color.light.text : nativeWindowTokens.color.dark.text;
   const opaqueColor = nativeWindowTokens.color[theme].app;
   const supported = supportsNativeMaterial(input.platform, input.release);
-  const forceOpaque =
-    input.reducedTransparency || !supported || input.requested === "opaque" || id === "linux";
+  const seeThrough = (transparent: boolean): GlassChrome => ({
+    platform: id,
+    material: "transparent",
+    glass: "on",
+    titlebar: "custom",
+    symbolColor,
+    backgroundColor: "#00000000",
+    backgroundMaterial: "none",
+    transparent,
+    vibrancy: null,
+    visualEffectState: null,
+  });
+
+  if (input.requested === "transparent") return seeThrough(true);
+
+  if (input.reducedTransparency || input.requested === "opaque") {
+    return {
+      platform: id,
+      material: "opaque",
+      glass: "off",
+      titlebar: id === "mac" ? "inset" : id === "win" ? "overlay" : "custom",
+      symbolColor,
+      backgroundColor: opaqueColor,
+      backgroundMaterial: "none",
+      transparent: false,
+      vibrancy: null,
+      visualEffectState: null,
+    };
+  }
 
   if (id === "mac") {
-    const on = !forceOpaque;
     return {
       platform: "mac",
-      material: on ? "mica" : "opaque",
-      glass: on ? "on" : "off",
+      material: "acrylic",
+      glass: "on",
       titlebar: "inset",
       symbolColor,
-      backgroundColor: on ? "#00000000" : opaqueColor,
+      backgroundColor: "#00000000",
       backgroundMaterial: "none",
-      vibrancy: on ? (input.requested === "acrylic" ? "under-window" : "sidebar") : null,
-      visualEffectState: on ? "followWindow" : null,
+      transparent: false,
+      vibrancy: "sidebar",
+      visualEffectState: "followWindow",
     };
   }
 
   if (id === "win") {
-    const native = forceOpaque ? "none" : input.requested === "acrylic" ? "acrylic" : "mica";
-    const on = native !== "none";
+    if (!supported) return seeThrough(true);
     return {
       platform: "win",
-      material: on ? native : "opaque",
-      glass: on ? "on" : "off",
+      material: "acrylic",
+      glass: "on",
       titlebar: "overlay",
       symbolColor,
-      backgroundColor: on ? "#00000000" : opaqueColor,
-      backgroundMaterial: native,
+      backgroundColor: "#00000000",
+      backgroundMaterial: "acrylic",
+      transparent: false,
       vibrancy: null,
       visualEffectState: null,
     };
@@ -97,6 +126,7 @@ export function resolveWindowChrome(input: {
     symbolColor,
     backgroundColor: opaqueColor,
     backgroundMaterial: "none",
+    transparent: false,
     vibrancy: null,
     visualEffectState: null,
   };

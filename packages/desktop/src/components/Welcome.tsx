@@ -1,12 +1,13 @@
 import { Button } from "@radix-ui/themes";
-import { ArrowUpRight, Link2, ListChecks, Sparkles } from "../design/icons/index.ts";
+import { ArrowUpRight, Link2, ListChecks, Search, Sparkles } from "../design/icons/index.ts";
 import heroImage from "../assets/agent-desk.jpg";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
-const SUGGESTIONS = [
+export const WELCOME_SUGGESTIONS = [
   { label: "What can you help me with?", Icon: Sparkles },
   { label: "Review my connected accounts", Icon: Link2 },
   { label: "Plan a recurring routine", Icon: ListChecks },
+  { label: "Look something up", Icon: Search },
 ];
 
 export function Welcome({
@@ -35,7 +36,7 @@ export function Welcome({
         then check in when it needs you.
       </p>
       <div className="suggestion-row">
-        {SUGGESTIONS.map(({ label, Icon }) => (
+        {WELCOME_SUGGESTIONS.map(({ label, Icon }) => (
           <Button
             key={label}
             type="button"

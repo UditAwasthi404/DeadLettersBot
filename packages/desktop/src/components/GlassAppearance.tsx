@@ -11,12 +11,11 @@ function readIntensity(): Intensity {
 
 export function GlassAppearance() {
   const platform = document.documentElement.dataset.platform ?? "";
-  const [material, setMaterial] = useState<WindowMaterial>(
-    document.documentElement.dataset.windowMaterial === "acrylic" ||
-      document.documentElement.dataset.windowMaterial === "opaque"
-      ? document.documentElement.dataset.windowMaterial
-      : "mica",
-  );
+  const [material, setMaterial] = useState<WindowMaterial>(() => {
+    const current = document.documentElement.dataset.windowMaterial;
+    if (current === "acrylic" || current === "transparent" || current === "opaque") return current;
+    return "transparent";
+  });
   const [intensity, setIntensity] = useState<Intensity>(readIntensity);
   const [tint, setTint] = useState(document.documentElement.dataset.glassTint !== "off");
 
@@ -26,11 +25,9 @@ export function GlassAppearance() {
           { id: "mica", label: "Vibrancy" },
           { id: "opaque", label: "Opaque" },
         ]
-      : platform === "linux"
-        ? [{ id: "opaque", label: "Opaque" }]
-        : [
-            { id: "mica", label: "Mica" },
+      : [
             { id: "acrylic", label: "Acrylic" },
+            { id: "transparent", label: "Transparent" },
             { id: "opaque", label: "Opaque" },
           ];
 
@@ -39,8 +36,10 @@ export function GlassAppearance() {
     const apply = (glass: "on" | "off", resolved: WindowMaterial) => {
       document.documentElement.dataset.glass = glass;
       document.documentElement.dataset.windowMaterial = resolved;
+      document.documentElement.dataset.titlebar = resolved === "transparent" ? "custom" : document.documentElement.dataset.platform === "win" ? "overlay" : document.documentElement.dataset.titlebar || "";
       try {
         localStorage.setItem("agentos:glass", glass);
+        localStorage.setItem("agentos:window-material", resolved === "mica" ? "acrylic" : resolved);
       } catch {
         // ignore
       }
@@ -83,8 +82,8 @@ export function GlassAppearance() {
         {platform === "linux"
           ? "Linux keeps an opaque window. A transparent window depends on the compositor and cannot be switched live."
           : platform === "mac"
-            ? "Vibrancy uses the system sidebar material. It switches without a restart."
-            : "Mica tints with the wallpaper. Acrylic blurs what is behind the window. Both switch without a restart."}
+            ? "Vibrancy uses the system sidebar material. Transparent reopens the window without a frame."
+            : "Acrylic frosts the wallpaper behind this window. Transparent is a fully clear window, and the panels do the frosting. Opaque is a solid theme color."}
       </p>
       <div className="theme-toggle-track" role="group" aria-label="Window material">
         {materials.map((item) => (

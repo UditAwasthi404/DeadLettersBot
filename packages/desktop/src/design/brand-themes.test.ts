@@ -6,14 +6,20 @@ import {
 } from "./brand-themes.ts";
 
 describe("brand themes", () => {
-  test("ships exactly three themes and defaults to deadletter", () => {
-    expect(BRAND_THEMES.map((theme) => theme.id)).toEqual(["deadletter", "kitty", "ultron"]);
+  test("ships four themes and defaults to deadletter", () => {
+    expect(BRAND_THEMES.map((theme) => theme.id)).toEqual([
+      "deadletter",
+      "kitty",
+      "ultron",
+      "glass",
+    ]);
     expect(DEFAULT_BRAND_THEME).toBe("deadletter");
   });
 
   test("migrates ultron-kitty and unknown values", () => {
     expect(migrateBrandTheme("ultron-kitty")).toBe("ultron");
     expect(migrateBrandTheme("ultron")).toBe("ultron");
+    expect(migrateBrandTheme("glass")).toBe("glass");
     expect(migrateBrandTheme(null)).toBe("deadletter");
     expect(migrateBrandTheme("nope")).toBe("deadletter");
   });

@@ -1,4 +1,6 @@
-import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { dayDividerLabel } from "../conversation-buckets.ts";
+import { retryTextFor, sourcesFromToolMessages, toolsBeforeAnswer } from "../message-actions.ts";
 import { groupTranscript, windowRange } from "../chat-transcript.ts";
 import { ActivityGroup, useActivityExit } from "./ActivityGroup.tsx";
 import { ChatMessage, type ChatMessageData } from "./ChatMessage.tsx";
@@ -26,6 +28,11 @@ type TranscriptViewProps = {
   /** When the run was cancelled / errored. */
   turnStopped?: boolean;
   onDecide: (item: ChatMessageData, decision: "allow_once" | "always_allow" | "deny") => void;
+  onEdit?: (item: ChatMessageData) => void;
+  onRetry?: (text: string) => void;
+  onRoutine?: (text: string) => void;
+  onOpenFile?: (file: NonNullable<ChatMessageData["file"]>) => void;
+  onNotice?: (message: string) => void;
   onError: (error: unknown) => void;
 };
 
@@ -42,6 +49,11 @@ export function TranscriptView({
   turnDurationMs,
   turnStopped,
   onDecide,
+  onEdit,
+  onRetry,
+  onRoutine,
+  onOpenFile,
+  onNotice,
   onError,
 }: TranscriptViewProps) {
   const rows = useMemo(
@@ -102,51 +114,100 @@ export function TranscriptView({
         <div className="transcript-spacer" style={{ height: range.paddingTop }} />
       )}
       {visible.map((row, index) => {
+        const stamp =
+          row.kind === "message"
+            ? row.item.createdAt
+            : row.kind === "activity"
+              ? row.steps.find((step) => step.createdAt)?.createdAt
+              : row.item.createdAt;
+        const day = dayDividerLabel(stamp);
+        const previousStamp = (() => {
+          const previous = visible[index - 1];
+          if (!previous) return undefined;
+          if (previous.kind === "message") return previous.item.createdAt;
+          if (previous.kind === "activity")
+            return previous.steps.find((step) => step.createdAt)?.createdAt;
+          return previous.item.createdAt;
+        })();
+        const showDay = Boolean(day) && day !== dayDividerLabel(previousStamp);
+        const previous = visible[index - 1];
+        const heading =
+          row.kind === "message" &&
+          row.item.role === "assistant" &&
+          !(previous?.kind === "message" && previous.item.role === "assistant");
+        const divider = showDay ? (
+          <div className="day-divider" key={`${row.kind === "message" ? row.item.id : row.kind}-day`}>
+            {day}
+          </div>
+        ) : null;
         if (row.kind === "activity") {
           if (row.status === "live") {
             if (goneLive && !liveVisible) return null;
             return (
+              <Fragment key={row.id}>
+              {divider}
               <LiveActivity
-                key={row.id}
                 label={workingLabel || row.label || "Thinking…"}
                 stepCount={row.stepCount}
+                steps={row.steps}
                 exiting={liveExiting || (!liveVisible && !goneLive)}
               />
+              </Fragment>
             );
           }
           const duration =
             row.durationMs ??
             row.steps.find((step) => typeof step.durationMs === "number")?.durationMs;
           return (
-            <ActivityGroup
-              key={row.id}
-              steps={row.steps}
-              status={row.status}
-              durationMs={duration}
-            />
+            <Fragment key={row.id}>
+              {divider}
+              <ActivityGroup
+                steps={row.steps}
+                status={row.status}
+                durationMs={duration}
+              />
+            </Fragment>
           );
         }
         if (row.kind === "file" && row.item.file) {
           return (
+            <Fragment key={row.item.id}>
+            {divider}
             <FileCard
-              key={row.item.id}
               file={row.item.file}
               baseUrl={baseUrl}
               token={token}
               botId={botId}
+              onOpen={onOpenFile}
+              onNotice={onNotice}
               onError={onError}
             />
+            </Fragment>
           );
         }
         return (
-          <ChatMessage
-            key={row.item.id}
-            item={row.item}
-            index={start + index}
-            botName={botName}
-            onDecide={onDecide}
-            onError={onError}
-          />
+          <Fragment key={row.item.id}>
+            {divider}
+            <ChatMessage
+              item={row.item}
+              index={start + index}
+              botName={botName}
+              heading={heading}
+              sources={sourcesFromToolMessages(toolsBeforeAnswer(items, row.item.id))}
+              canOpenSteps={toolsBeforeAnswer(items, row.item.id).length > 0}
+              onEdit={onEdit}
+              onRetry={
+                retryTextFor(items, row.item.id)
+                  ? () => onRetry?.(retryTextFor(items, row.item.id))
+                  : undefined
+              }
+              onRoutine={() =>
+                onRoutine?.(retryTextFor(items, row.item.id) || row.item.content)
+              }
+              onDecide={onDecide}
+              onError={onError}
+            />
+          </Fragment>
         );
       })}
       {showFallbackLive && !goneLive ? (

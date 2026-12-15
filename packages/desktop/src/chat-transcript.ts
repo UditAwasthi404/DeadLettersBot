@@ -374,16 +374,69 @@ export function nextDebouncedLabel(state: {
   };
 }
 
+export type LiveStepView = {
+  id: string;
+  label: string;
+  state: "running" | "done" | "failed";
+  durationMs?: number;
+};
+
+/** Pair tool starts with their results so the live row can show a timeline. */
+export function liveSteps(
+  steps: readonly TranscriptItem[],
+  liveLabel?: string,
+): LiveStepView[] {
+  const rows: LiveStepView[] = [];
+  for (const step of steps) {
+    if (step.role !== "tool" || step.approval) continue;
+    const name = step.toolName ?? "";
+    if (/ result$/.test(name)) {
+      const detail = summarizeToolContent(name, step.content);
+      const failed = stepFailed(step.content, detail);
+      const open = [...rows].reverse().find((row) => row.state === "running");
+      if (open) {
+        open.state = failed ? "failed" : "done";
+        if (failed && detail) open.label = detail;
+        if (typeof step.durationMs === "number") open.durationMs = step.durationMs;
+      }
+      continue;
+    }
+    for (const row of rows) {
+      if (row.state === "running") row.state = "done";
+    }
+    rows.push({
+      id: step.id,
+      label: summarizeToolContent(name, step.content),
+      state: "running",
+    });
+  }
+  const current = liveLabel?.trim();
+  if (rows.length === 0) {
+    return [{ id: "thinking", label: current || "Thinking…", state: "running" }];
+  }
+  if (rows.every((row) => row.state !== "running") && current) {
+    rows.push({ id: "next", label: current, state: "running" });
+  }
+  return rows;
+}
+
+function stepFailed(content: string, detail: string): boolean {
+  if (/did not finish|timed out|blocked|search first|same action/i.test(detail)) return true;
+  return /"isError"\s*:\s*true|"error"\s*:/i.test(content);
+}
+
 function resultLine(value: unknown): string {
   if (!value || typeof value !== "object") return "Checking it worked…";
   const row = value as {
     ok?: unknown;
     verified?: unknown;
     message?: unknown;
+    error?: unknown;
     name?: unknown;
     path?: unknown;
     attachmentId?: unknown;
   };
+  if (typeof row.error === "string" && row.error.trim()) return firstLine(row.error, 120);
   if (typeof row.message === "string" && row.message.trim()) return firstLine(row.message, 88);
   if (typeof row.attachmentId === "string" && row.attachmentId) {
     const fileName =

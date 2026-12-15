@@ -69,6 +69,20 @@ contextBridge.exposeInMainWorld("agentOS", {
     ipcRenderer.on("gateway:frame", listener);
     return () => ipcRenderer.removeListener("gateway:frame", listener);
   },
+  perf: {
+    appendRun: (record: unknown) => ipcRenderer.invoke("perf:append", record) as Promise<void>,
+  },
+  notify: (title: string, body: string) => ipcRenderer.invoke("app:notify", title, body) as Promise<void>,
+  crash: {
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("crash:setEnabled", enabled) as Promise<void>,
+    write: (report: { kind: string; message: string; stack?: string }) =>
+      ipcRenderer.invoke("crash:write", report) as Promise<void>,
+  },
+  files: {
+    save: (file: { name: string; dataBase64: string }) =>
+      ipcRenderer.invoke("files:save", file) as Promise<{ path: string }>,
+    reveal: (path: string) => ipcRenderer.invoke("files:reveal", path) as Promise<void>,
+  },
   onStatus: (handler: (status: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: string) => handler(status);
     ipcRenderer.on("gateway:status", listener);

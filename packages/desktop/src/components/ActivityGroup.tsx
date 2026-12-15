@@ -48,7 +48,14 @@ export function ActivityGroup({
         <div className="activity-body">
           <ol>
             {steps.map((step) => (
-              <li key={step.id}>
+              <li
+                key={step.id}
+                className={
+                  /"error"\s*:|did not finish|timed out|blocked/i.test(step.content)
+                    ? "is-failed"
+                    : undefined
+                }
+              >
                 <span>
                   {step.role === "assistant"
                     ? step.content.trim().slice(0, 120)

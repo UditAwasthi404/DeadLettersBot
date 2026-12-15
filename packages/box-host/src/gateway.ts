@@ -96,6 +96,12 @@ import { deleteWebhookSubscription } from "./webhooks.ts";
 import { acquireRedisLease } from "./worker-lease.ts";
 import { drainAgent } from "./worker.ts";
 import { botWorkspacePath } from "./workspace-path.ts";
+import {
+  conversationTranscriptScope,
+  forkedTurnState,
+  transcriptFromSteps,
+  turnsBeforeRun,
+} from "./conversation-fork.ts";
 
 function htmlEscape(value: string): string {
   return value
@@ -2135,6 +2141,109 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
         titleSource: row.titleSource,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+      },
+      201,
+    );
+  });
+
+  app.post("/v1/conversations/:id/fork", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const id = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as { runId?: string };
+    const runId = typeof body.runId === "string" ? body.runId.trim() : "";
+    if (!runId) return c.json({ error: "runId is required" }, 400);
+    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
+    if (!owned) return c.json({ error: "not found" }, 404);
+    const turnRows = await deps.db
+      .select()
+      .from(turns)
+      .where(eq(turns.conversationId, id))
+      .orderBy(asc(turns.createdAt));
+    const prior = turnsBeforeRun(turnRows, runId);
+    if (!prior) return c.json({ error: "not found" }, 404);
+    const [source] = await deps.db
+      .select({ title: conversations.title })
+      .from(conversations)
+      .where(eq(conversations.id, id))
+      .limit(1);
+    const title = `${source?.title ?? "Chat"} branch`.trim().slice(0, 80) || "Branch";
+    const [created] = await deps.db
+      .insert(conversations)
+      .values({ botId: owned.botId, title, titleSource: "user" })
+      .returning();
+    if (!created) return c.json({ error: "failed" }, 500);
+    const idMap = new Map<string, string>();
+    try {
+      for (const turn of prior) {
+        const newTurnId = crypto.randomUUID();
+        idMap.set(turn.id, newTurnId);
+        await deps.db.insert(turns).values({
+          id: newTurnId,
+          botId: turn.botId,
+          conversationId: created.id,
+          runId: `branch-${crypto.randomUUID()}`,
+          type: turn.type,
+          input: turn.input,
+          state: forkedTurnState(turn.state),
+          usage: turn.usage ?? undefined,
+          createdAt: turn.createdAt,
+          settledAt: turn.settledAt,
+        });
+      }
+      let seed: unknown[] = [];
+      if (prior.length) {
+        const stepRows = await deps.db
+          .select()
+          .from(steps)
+          .where(
+            inArray(
+              steps.turnId,
+              prior.map((turn) => turn.id),
+            ),
+          );
+        const lastTurnId = prior[prior.length - 1]?.id;
+        seed = transcriptFromSteps(stepRows.filter((step) => step.turnId === lastTurnId));
+        const copies = stepRows.flatMap((step) => {
+          const turnId = idMap.get(step.turnId);
+          if (!turnId) return [];
+          return [
+            {
+              turnId,
+              index: step.index,
+              modelMessages: step.modelMessages,
+              toolCalls: step.toolCalls,
+              toolResults: step.toolResults,
+              createdAt: step.createdAt,
+            },
+          ];
+        });
+        if (copies.length) await deps.db.insert(steps).values(copies);
+      }
+      const key = deps.blob.conversationKey(
+        auth.accountId,
+        owned.botId,
+        conversationTranscriptScope(created.id),
+        "messages.json",
+      );
+      await deps.blob.put(BUCKETS.conversationBlobs, key, JSON.stringify(seed), "application/json");
+    } catch (err) {
+      logger.warn(loggedError(err), "conversation fork failed");
+      const newIds = [...idMap.values()];
+      if (newIds.length) {
+        await deps.db.delete(steps).where(inArray(steps.turnId, newIds)).catch(() => {});
+        await deps.db.delete(turns).where(inArray(turns.id, newIds)).catch(() => {});
+      }
+      await deps.db.delete(conversations).where(eq(conversations.id, created.id)).catch(() => {});
+      return c.json({ error: "failed" }, 500);
+    }
+    return c.json(
+      {
+        id: created.id,
+        botId: created.botId,
+        title: created.title,
+        titleSource: created.titleSource,
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
       },
       201,
     );

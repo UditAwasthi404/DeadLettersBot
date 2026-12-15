@@ -1,9 +1,11 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFile, writeFile } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { release } from "node:os";
-import { BrowserWindow, app, ipcMain, nativeTheme, screen, session, shell } from "electron";
+import { BrowserWindow, Notification, app, ipcMain, nativeTheme, screen, session, shell } from "electron";
 import WebSocket from "ws";
+import { formatCrashLine, type CrashKind } from "./crash-report";
 import { nativeWindowTokens } from "./design/tokens";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
 import { createNimbusKittyIcon } from "./pet/icon";
@@ -69,7 +71,8 @@ function localResult(
   sendGateway({ type: "localExecResult", runId, actionId, stdout, stderr, exitCode });
 }
 
-let requestedMaterial: WindowMaterial = "mica";
+let requestedMaterial: WindowMaterial = "transparent";
+let windowUsesTransparency = false;
 
 function glassSettingsPath(): string {
   return join(app.getPath("userData"), "glass-settings.json");
@@ -78,11 +81,13 @@ function glassSettingsPath(): string {
 function readRequestedMaterial(): WindowMaterial {
   try {
     const parsed = JSON.parse(readFileSync(glassSettingsPath(), "utf8")) as { material?: unknown };
-    return parseWindowMaterial(parsed.material) ?? "mica";
+    const stored = parseWindowMaterial(parsed.material);
+    if (stored === "mica" || stored === null) return "transparent";
+    return stored;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT")
       console.warn("[desktop] glass settings unavailable", error);
-    return "mica";
+    return "transparent";
   }
 }
 
@@ -98,21 +103,29 @@ function currentChrome(): GlassChrome {
 
 function applyChrome(win: BrowserWindow): GlassChrome {
   const chrome = currentChrome();
+  if (chrome.transparent !== windowUsesTransparency) return chrome;
   win.setBackgroundColor(chrome.backgroundColor);
-  if (process.platform === "win32") {
-    win.setBackgroundMaterial(chrome.backgroundMaterial);
+  if (process.platform === "win32" && !chrome.transparent) {
+    win.setBackgroundMaterial(chrome.backgroundMaterial === "acrylic" ? "acrylic" : "none");
     win.setTitleBarOverlay({
       color: "#00000000",
       symbolColor: chrome.symbolColor,
       height: nativeWindowTokens.size.titlebar,
     });
-  } else if (process.platform === "darwin") {
+  } else if (process.platform === "darwin" && !chrome.transparent) {
     win.setVibrancy(chrome.vibrancy);
   }
   return chrome;
 }
 
-function createWindow(): void {
+function revealAcrylic(win: BrowserWindow): void {
+  const chrome = currentChrome();
+  if (process.platform !== "win32" || chrome.transparent || chrome.backgroundMaterial !== "acrylic") return;
+  win.setBackgroundColor("#00000000");
+  win.setBackgroundMaterial("acrylic");
+}
+
+function createWindow(): BrowserWindow {
   const darwin = process.platform === "darwin";
   const win32 = process.platform === "win32";
   const appIcon = createNimbusKittyIcon();
@@ -125,6 +138,7 @@ function createWindow(): void {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[desktop] window state unavailable", error);
   }
+  windowUsesTransparency = chrome.transparent;
   windowRef = new BrowserWindow({
     title: "DeadLetterBot",
     icon: appIcon,
@@ -133,24 +147,31 @@ function createWindow(): void {
     ...saved?.bounds,
     minWidth: nativeWindowTokens.size.minWidth,
     minHeight: nativeWindowTokens.size.minHeight,
-    backgroundColor: chrome.backgroundColor,
-    ...(chrome.backgroundMaterial !== "none" ? { backgroundMaterial: chrome.backgroundMaterial } : {}),
-    ...(darwin
-      ? {
-          titleBarStyle: "hiddenInset" as const,
-          trafficLightPosition: { x: 16, y: 18 },
-          ...(chrome.vibrancy ? { vibrancy: chrome.vibrancy, visualEffectState: "followWindow" as const } : {}),
-        }
-      : win32
+    show: !chrome.transparent,
+    transparent: chrome.transparent,
+    thickFrame: chrome.transparent ? false : undefined,
+    hasShadow: !chrome.transparent,
+    backgroundColor: chrome.transparent || chrome.backgroundMaterial === "acrylic" ? "#00000000" : chrome.backgroundColor,
+    ...(chrome.backgroundMaterial === "acrylic" && !chrome.transparent ? { backgroundMaterial: "acrylic" as const } : {}),
+    ...(chrome.transparent
+      ? { frame: false as const }
+      : darwin
         ? {
-            titleBarStyle: "hidden" as const,
-            titleBarOverlay: {
-              color: "#00000000",
-              symbolColor: chrome.symbolColor,
-              height: nativeWindowTokens.size.titlebar,
-            },
+            titleBarStyle: "hiddenInset" as const,
+            trafficLightPosition: { x: 16, y: 18 },
+            ...(chrome.vibrancy ? { vibrancy: chrome.vibrancy, visualEffectState: "followWindow" as const } : {}),
           }
-        : { frame: false }),
+        : win32
+          ? {
+              frame: true,
+              titleBarStyle: "hidden" as const,
+              titleBarOverlay: {
+                color: "#00000000",
+                symbolColor: "#888888",
+                height: nativeWindowTokens.size.titlebar,
+              },
+            }
+          : { frame: false }),
     webPreferences: {
       preload: join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -159,7 +180,14 @@ function createWindow(): void {
     },
   });
   if (process.platform === "darwin") app.dock?.setIcon(appIcon);
-  if (saved?.maximized) windowRef.maximize();
+  if (saved?.maximized && !chrome.transparent) windowRef.maximize();
+  windowRef.once("ready-to-show", () => {
+    const win = windowRef;
+    if (!win) return;
+    win.show();
+    revealAcrylic(win);
+    setTimeout(() => revealAcrylic(win), 300);
+  });
   const currentWindow = windowRef;
   currentWindow.on("close", (event) => {
     try {
@@ -181,10 +209,11 @@ function createWindow(): void {
     windowRef.webContents.on("console-message", (_event, level, message) => {
       if (level >= 2) console.error("[renderer]", message);
     });
-    windowRef.webContents.on("render-process-gone", (_event, details) => {
-      console.error("[renderer gone]", details);
-    });
   }
+  windowRef.webContents.on("render-process-gone", (_event, details) => {
+    if (!app.isPackaged) console.error("[renderer gone]", details);
+    writeCrashReport("window", `${details.reason} exit ${details.exitCode}`);
+  });
   windowRef.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
@@ -243,6 +272,7 @@ function createWindow(): void {
   windowRef.on("closed", () => {
     windowRef = null;
   });
+  return windowRef;
 }
 
 function sendStatus(status: string): void {
@@ -585,10 +615,25 @@ ipcMain.handle("app:restart", () => {
   installUpdate?.();
 });
 
+function recreateWindow(): GlassChrome {
+  const previous = windowRef;
+  const bounds = previous?.getBounds();
+  const maximized = previous?.isMaximized() ?? false;
+  previous?.removeAllListeners("close");
+  previous?.destroy();
+  windowRef = null;
+  const created = createWindow();
+  if (bounds) created.setBounds(bounds);
+  if (maximized) created.maximize();
+  return currentChrome();
+}
+
 ipcMain.handle("app:set-theme", (_event, theme: "light" | "dark") => {
   if (theme !== "light" && theme !== "dark") return;
   nativeTheme.themeSource = theme;
-  if (windowRef) applyChrome(windowRef);
+  const chrome = currentChrome();
+  if (windowRef && chrome.transparent !== windowUsesTransparency) recreateWindow();
+  else if (windowRef) applyChrome(windowRef);
 });
 
 ipcMain.handle("window:get-chrome", () => currentChrome());
@@ -596,13 +641,15 @@ ipcMain.handle("window:get-chrome", () => currentChrome());
 ipcMain.handle("window:set-material", (_event, value: unknown) => {
   const next = parseWindowMaterial(value);
   if (!next) throw new Error("invalid window material");
-  requestedMaterial = next;
+  requestedMaterial = next === "mica" ? "acrylic" : next;
   try {
-    writeFileSync(glassSettingsPath(), JSON.stringify({ material: next }));
+    writeFileSync(glassSettingsPath(), JSON.stringify({ material: requestedMaterial }));
   } catch (error) {
     console.warn("[desktop] could not save glass settings", error);
   }
-  return windowRef ? applyChrome(windowRef) : currentChrome();
+  const chrome = currentChrome();
+  if (windowRef && chrome.transparent !== windowUsesTransparency) return recreateWindow();
+  return windowRef ? applyChrome(windowRef) : chrome;
 });
 
 ipcMain.handle("app:window-control", (event, action: unknown) => {
@@ -644,6 +691,123 @@ ipcMain.handle(
     else resolve?.("deny");
   },
 );
+
+const savedDownloadPaths = new Set<string>();
+const MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024;
+
+function downloadFileName(name: string): string {
+  const base = name.split(/[/\\]/).pop() ?? "";
+  const cleaned = base
+    .replace(/[^\w.\- ()[\]]+/g, "_")
+    .replace(/^\.+/, "")
+    .slice(0, 180);
+  if (!cleaned || cleaned === "." || cleaned === "..") return "download";
+  return cleaned;
+}
+
+ipcMain.handle("files:save", async (event, payload: unknown) => {
+  if (event.sender !== windowRef?.webContents) throw new Error("downloads are unavailable here");
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("missing file");
+  const row = payload as { name?: unknown; dataBase64?: unknown };
+  const data = typeof row.dataBase64 === "string" ? row.dataBase64 : "";
+  if (!data || data.length > Math.ceil((MAX_DOWNLOAD_BYTES * 4) / 3) + 8) {
+    throw new Error("file is too large");
+  }
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length < 1 || bytes.length > MAX_DOWNLOAD_BYTES) throw new Error("file is too large");
+  const dir = app.getPath("downloads");
+  const name = (() => {
+    const safe = downloadFileName(typeof row.name === "string" ? row.name : "download");
+    if (!existsSync(join(dir, safe))) return safe;
+    const dot = safe.lastIndexOf(".");
+    const stem = dot > 0 ? safe.slice(0, dot) : safe;
+    const ext = dot > 0 ? safe.slice(dot) : "";
+    for (let index = 2; index < 100; index += 1) {
+      const candidate = `${stem} (${index})${ext}`;
+      if (!existsSync(join(dir, candidate))) return candidate;
+    }
+    return `${stem}-${Date.now()}${ext}`;
+  })();
+  if (name.includes("/") || name.includes("\\") || name.includes(sep)) throw new Error("invalid file name");
+  const target = resolve(dir, name);
+  const downloads = resolve(dir);
+  if (target !== downloads && !target.startsWith(`${downloads}${sep}`)) {
+    throw new Error("downloads are unavailable here");
+  }
+  await writeFile(target, bytes);
+  savedDownloadPaths.add(target);
+  return { path: target };
+});
+
+ipcMain.handle("files:reveal", (event, value: unknown) => {
+  if (event.sender !== windowRef?.webContents) throw new Error("downloads are unavailable here");
+  const filePath = typeof value === "string" ? resolve(value) : "";
+  if (!savedDownloadPaths.has(filePath)) throw new Error("that file was not saved by DeadLetterBot");
+  shell.showItemInFolder(filePath);
+});
+
+ipcMain.handle("app:notify", (event, title: unknown, body: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isFocused() || !Notification.isSupported()) return;
+  const note = new Notification({
+    title: typeof title === "string" && title.trim() ? title.slice(0, 80) : "DeadLetterBot",
+    body: typeof body === "string" ? body.slice(0, 180) : "A run finished",
+  });
+  note.on("click", () => {
+    if (win.isDestroyed()) return;
+    win.show();
+    win.focus();
+  });
+});
+
+function crashReportingEnabled(): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(join(app.getPath("userData"), "crash-reporting.json"), "utf8")) as {
+      enabled?: boolean;
+    };
+    return raw.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+function writeCrashReport(kind: CrashKind, message: string, stack?: string): void {
+  if (!crashReportingEnabled()) return;
+  const line = formatCrashLine({ at: new Date().toISOString(), kind, message, stack });
+  if (line.length > 2000) return;
+  void appendFile(join(app.getPath("userData"), "crash-reports.jsonl"), line, "utf8").catch(() => {
+    // A report must not take the app down with it.
+  });
+}
+
+ipcMain.handle("crash:setEnabled", (event, value: unknown) => {
+  if (event.sender !== windowRef?.webContents) return;
+  writeFileSync(
+    join(app.getPath("userData"), "crash-reporting.json"),
+    JSON.stringify({ enabled: value === true }),
+    "utf8",
+  );
+});
+
+ipcMain.handle("crash:write", (event, payload: unknown) => {
+  if (event.sender !== windowRef?.webContents) return;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+  const row = payload as { kind?: unknown; message?: unknown; stack?: unknown };
+  const kind: CrashKind =
+    row.kind === "boundary" || row.kind === "window" || row.kind === "render" || row.kind === "main"
+      ? row.kind
+      : "render";
+  const message = typeof row.message === "string" ? row.message : "unknown error";
+  const stack = typeof row.stack === "string" ? row.stack : undefined;
+  writeCrashReport(kind, message, stack);
+});
+
+ipcMain.handle("perf:append", async (_event, value: unknown) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const line = `${JSON.stringify(value)}\n`;
+  if (line.length > 32_000) return;
+  await appendFile(join(app.getPath("userData"), "runs.jsonl"), line, "utf8");
+});
 
 ipcMain.handle("gateway:disconnect", () => {
   userDisconnected = true;

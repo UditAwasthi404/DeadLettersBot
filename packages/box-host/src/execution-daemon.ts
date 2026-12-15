@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { type IncomingMessage, createServer } from "node:http";
 import type { BrowserEndpoint, ExecResult, VMInfo, VMManager, VMStats } from "@agentos/vm-manager";
 import WebSocket, { WebSocketServer } from "ws";
 
@@ -20,7 +20,16 @@ class RequestError extends Error {
   }
 }
 
-function writeJson(response: ServerResponse, status: number, value: unknown): void {
+function writeJson(
+  response: {
+    destroyed: boolean;
+    writableEnded: boolean;
+    writeHead: (status: number, headers: Record<string, string>) => unknown;
+    end: (body: string) => unknown;
+  },
+  status: number,
+  value: unknown,
+): void {
   if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",

@@ -1,6 +1,11 @@
-import { Button } from "@radix-ui/themes";
-import { Download, FileText } from "../design/icons/index.ts";
+import { Download, FileText, Folder } from "../design/icons/index.ts";
 import * as React from "react";
+import {
+  fetchAttachment,
+  revealSavedFile,
+  saveAttachmentLocally,
+  savedMessage,
+} from "../attachment-client.ts";
 import { type ChatFileArtifact, formatFileSize } from "../file-artifact.ts";
 
 type FileCardProps = {
@@ -8,45 +13,51 @@ type FileCardProps = {
   baseUrl: string;
   token: string;
   botId: string;
+  onOpen?: (file: ChatFileArtifact) => void;
+  onNotice?: (message: string) => void;
   onError: (error: unknown) => void;
 };
 
-export function FileCard({ file, baseUrl, token, botId, onError }: FileCardProps) {
+export function FileCard({ file, baseUrl, token, botId, onOpen, onNotice, onError }: FileCardProps) {
   const [busy, setBusy] = React.useState(false);
+  const [savedPath, setSavedPath] = React.useState("");
 
   async function download() {
     if (busy || !botId || !baseUrl || !token) return;
     setBusy(true);
     try {
-      const params = new URLSearchParams({
-        name: file.name,
-        mimeType: file.mimeType,
-      });
-      const data = (await window.agentOS.apiRequest({
-        baseUrl,
-        token,
-        path: `/v1/bots/${encodeURIComponent(botId)}/attachments/${encodeURIComponent(file.attachmentId)}?${params}`,
-        method: "GET",
-      })) as { dataBase64?: string; name?: string; mimeType?: string };
-      if (!data?.dataBase64) throw new Error("download failed");
-      const binary = atob(data.dataBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-      const blob = new Blob([bytes], {
-        type: data.mimeType || file.mimeType || "application/octet-stream",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = data.name || file.name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 2_000);
+      const data = await fetchAttachment({ baseUrl, token, botId, file });
+      const saved = await saveAttachmentLocally(data);
+      if (saved.path) setSavedPath(saved.path);
+      onNotice?.(savedMessage(saved.where));
     } catch (error) {
       onError(error);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function reveal() {
+    try {
+      let path = savedPath;
+      if (!path) {
+        if (busy || !botId || !baseUrl || !token) return;
+        setBusy(true);
+        const data = await fetchAttachment({ baseUrl, token, botId, file });
+        const saved = await saveAttachmentLocally(data);
+        path = saved.path ?? "";
+        if (path) setSavedPath(path);
+        onNotice?.(savedMessage(saved.where));
+        setBusy(false);
+      }
+      if (!path) {
+        onNotice?.("Show in folder works in the desktop app.");
+        return;
+      }
+      await revealSavedFile(path);
+    } catch (error) {
+      setBusy(false);
+      onError(error);
     }
   }
 
@@ -62,10 +73,19 @@ export function FileCard({ file, baseUrl, token, botId, onError }: FileCardProps
           {file.path ? ` · ${file.path}` : ""}
         </div>
       </div>
-      <Button type="button" className="file-card-download" disabled={busy} onClick={() => void download()}>
-        <Download size={14} aria-hidden="true" />
-        {busy ? "Saving…" : "Download"}
-      </Button>
+      <div className="file-card-actions">
+        <button type="button" onClick={() => onOpen?.(file)}>
+          Open
+        </button>
+        <button type="button" className="file-card-download" disabled={busy} onClick={() => void download()}>
+          <Download size={14} aria-hidden="true" />
+          {busy ? "Saving…" : "Download"}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void reveal()}>
+          <Folder size={14} aria-hidden="true" />
+          Show in folder
+        </button>
+      </div>
     </article>
   );
 }

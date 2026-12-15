@@ -18,7 +18,7 @@ describe("window material", () => {
     expect(platformId("darwin")).toBe("mac");
   });
 
-  it("uses Mica and a clear window color on Windows 11", () => {
+  it("uses Acrylic and a clear window color on Windows 11, including a stored Mica preference", () => {
     const chrome = resolveWindowChrome({
       platform: "win32",
       release: "10.0.26200",
@@ -26,13 +26,15 @@ describe("window material", () => {
       reducedTransparency: false,
       theme: "dark",
     });
-    expect(chrome.backgroundMaterial).toBe("mica");
+    expect(chrome.backgroundMaterial).toBe("acrylic");
+    expect(chrome.material).toBe("acrylic");
+    expect(chrome.transparent).toBe(false);
     expect(chrome.backgroundColor).toBe("#00000000");
     expect(chrome.glass).toBe("on");
     expect(chrome.titlebar).toBe("overlay");
   });
 
-  it("falls back to an opaque themed window on Windows 10 and reduced transparency", () => {
+  it("uses a frameless clear window when Acrylic is unavailable or explicitly requested", () => {
     const old = resolveWindowChrome({
       platform: "win32",
       release: "10.0.19045",
@@ -40,20 +42,31 @@ describe("window material", () => {
       reducedTransparency: false,
       theme: "light",
     });
-    expect(old.material).toBe("opaque");
-    expect(old.backgroundMaterial).toBe("none");
-    expect(old.backgroundColor).not.toBe("#00000000");
-    expect(old.glass).toBe("off");
+    expect(old.material).toBe("transparent");
+    expect(old.transparent).toBe(true);
+    expect(old.backgroundColor).toBe("#00000000");
+    expect(old.titlebar).toBe("custom");
+
+    const chosen = resolveWindowChrome({
+      platform: "win32",
+      release: "10.0.26200",
+      requested: "transparent",
+      reducedTransparency: false,
+      theme: "dark",
+    });
+    expect(chosen.material).toBe("transparent");
+    expect(chosen.transparent).toBe(true);
 
     const reduced = resolveWindowChrome({
       platform: "win32",
       release: "10.0.26200",
-      requested: "mica",
-      reducedTransparency: true,
+      requested: "opaque",
+      reducedTransparency: false,
       theme: "dark",
     });
     expect(reduced.glass).toBe("off");
     expect(reduced.backgroundColor).not.toBe("#00000000");
+    expect(reduced.transparent).toBe(false);
   });
 
   it("maps macOS to sidebar vibrancy and Linux to opaque", () => {
@@ -82,6 +95,7 @@ describe("window material", () => {
 
   it("rejects unknown material names", () => {
     expect(parseWindowMaterial("mica")).toBe("mica");
+    expect(parseWindowMaterial("transparent")).toBe("transparent");
     expect(parseWindowMaterial("tabbed")).toBeNull();
   });
 });

@@ -30,6 +30,18 @@ export function conversationBucket(
   return "older";
 }
 
+/** Thread date divider: Today, Yesterday, or a short calendar date. */
+export function dayDividerLabel(iso: string | undefined, now: Date = new Date()): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const start = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  const days = Math.round((start(now).getTime() - start(date).getTime()) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 export const CONVERSATION_BUCKET_LABELS: Record<ConversationBucketId, string> = {
   today: "Today",
   yesterday: "Yesterday",
