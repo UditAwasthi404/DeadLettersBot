@@ -32,6 +32,9 @@ export interface DispatcherDeps {
     command: string,
     cwd?: string,
   ) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
+  /** True only for the designated master bot while this desktop has host control on. */
+  hostMaster?: boolean;
+  hostComputer?: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
 const COMPUTER_MODE_BLOCKED = new Set(["FetchURL", "SearchWeb", "WriteFile", "AppendFile"]);
@@ -63,6 +66,7 @@ const UNTRUSTED_TOOL_SOURCES: Record<string, string> = {
   BrowserEvaluate: "browser_evaluation",
   BrowserScreenshot: "browser_screenshot",
   Computer: "computer_screen",
+  HostComputer: "host_screen",
   SearchWeb: "web_search",
   FetchURL: "fetched_web_document",
   GetDynamicTools: "mcp_tool_catalog",
@@ -165,9 +169,7 @@ export async function dispatchTool(
       case "BrowserEvaluate": {
         if (!deps.browser || !deps.browser.isConnected()) {
           raw = {
-            error: deps.browser
-              ? "browser page not connected"
-              : "browser session not available",
+            error: deps.browser ? "browser page not connected" : "browser session not available",
           };
           break;
         }
@@ -210,6 +212,19 @@ export async function dispatchTool(
         } else {
           raw = await b.evaluate(String(tc.args.script ?? ""));
         }
+        break;
+      }
+
+      case "HostComputer": {
+        if (!deps.hostMaster || !deps.hostComputer) {
+          raw = {
+            error: deps.hostMaster
+              ? "host control is not available on this desktop"
+              : "only the master bot can control this computer",
+          };
+          break;
+        }
+        raw = await deps.hostComputer(tc.args);
         break;
       }
 

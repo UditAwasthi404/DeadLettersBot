@@ -61,6 +61,31 @@ export interface LocalExecResultFrame {
   exitCode: number;
 }
 
+export interface HostComputerResultFrame {
+  type: "hostComputerResult";
+  runId: string;
+  actionId: string;
+  ok: boolean;
+  result: unknown;
+}
+
+export interface HostControlStateFrame {
+  type: "hostControlState";
+  enabled: boolean;
+  masterBotId: string | null;
+  machineId: string;
+  mouseSpeed?: "instant" | "fast" | "visible";
+}
+
+export interface HostComputerProgressFrame {
+  type: "hostComputerProgress";
+  agentId: string;
+  runId: string;
+  actionId: string;
+  label: string;
+  thumbnail?: string;
+}
+
 export type ClientFrame =
   | SendPromptFrame
   | InterruptFrame
@@ -68,7 +93,10 @@ export type ClientFrame =
   | ResumeFrame
   | ApproveFrame
   | ReturnToBotFrame
-  | LocalExecResultFrame;
+  | LocalExecResultFrame
+  | HostComputerResultFrame
+  | HostControlStateFrame
+  | HostComputerProgressFrame;
 
 /** Server → Client */
 
@@ -171,6 +199,17 @@ export interface LocalExecRequestFrame {
   cwd?: string;
 }
 
+export interface HostComputerRequestFrame {
+  type: "hostComputerRequest";
+  agentId: string;
+  runId: string;
+  actionId: string;
+  machineId: string;
+  args: Record<string, unknown>;
+  approved?: boolean;
+  approvedCategory?: string;
+}
+
 export type ServerFrame =
   | AcceptedFrame
   | TokenFrame
@@ -183,6 +222,7 @@ export type ServerFrame =
   | SettledFrame
   | ErrorFrame
   | SecureHandoffFrame
-  | LocalExecRequestFrame;
+  | LocalExecRequestFrame
+  | HostComputerRequestFrame;
 
 export type WsFrame = ClientFrame | ServerFrame;

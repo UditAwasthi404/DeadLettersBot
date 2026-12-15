@@ -1,0 +1,44 @@
+/** Model-facing schema for HostComputer. Runtime checks live in host-computer.ts. */
+
+import { z } from "zod";
+import { CONFIRM_CATEGORIES, HOST_ACTIONS, HOST_BATCH_LIMIT } from "./host-computer.ts";
+
+export {
+  HOST_COMPUTER_DESCRIPTION,
+  HOST_COMPUTER_OFF,
+  HOST_COMPUTER_RULES,
+  KILL_SHORTCUT,
+  describeHostAction,
+  filterCatalogForHostMaster,
+  hostRoutingParagraph,
+  nextMasterFlags,
+  routeComputerSurface,
+} from "./host-computer.ts";
+
+const hostFields = {
+  x: z.number().optional(),
+  y: z.number().optional(),
+  toX: z.number().optional(),
+  toY: z.number().optional(),
+  display: z.number().int().min(0).max(8).optional(),
+  text: z.string().max(4000).optional(),
+  key: z.string().max(40).optional(),
+  direction: z.enum(["up", "down", "left", "right"]).optional(),
+  delta: z.number().min(1).max(2000).optional(),
+  windowId: z.string().max(120).optional(),
+  target: z.string().max(300).optional(),
+  intent: z.enum(CONFIRM_CATEGORIES).optional(),
+  sensitive: z.boolean().optional(),
+  button: z.enum(["left", "right"]).optional(),
+};
+
+export const HOST_COMPUTER_STEP = z.object({
+  action: z.enum(HOST_ACTIONS),
+  ...hostFields,
+});
+
+export const HOST_COMPUTER_PARAMETERS = z.object({
+  action: z.enum([...HOST_ACTIONS, "batch"]),
+  actions: z.array(HOST_COMPUTER_STEP).max(HOST_BATCH_LIMIT).optional(),
+  ...hostFields,
+});

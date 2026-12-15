@@ -1104,6 +1104,67 @@ html[data-platform="win32"] .chat-header {
   color: var(--text);
 }
 
+.master-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.master-pill.is-live,
+.master-pill.is-paused {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.host-subhead {
+  margin: 18px 0 6px;
+  font-size: 14px;
+}
+
+.host-live-line {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.host-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.host-log li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.host-log img {
+  width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+.host-log strong,
+.host-log small {
+  display: block;
+}
+
+.host-log small {
+  color: var(--text-muted);
+}
+
 .chat-header span,
 .page-subtitle {
   color: var(--text-3);

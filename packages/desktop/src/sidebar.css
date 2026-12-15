@@ -388,6 +388,21 @@
   line-height: 1.2;
 }
 
+.duo-sb-master {
+  display: inline-flex;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.duo-sb-master.is-live {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+
 .duo-sb-bot-copy small {
   overflow: hidden;
   text-overflow: ellipsis;

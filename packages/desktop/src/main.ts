@@ -4,10 +4,11 @@ import { pathToFileURL } from "node:url";
 import { BrowserWindow, app, ipcMain, nativeTheme, screen, session, shell } from "electron";
 import WebSocket from "ws";
 import { nativeWindowTokens } from "./design/tokens";
+import { type HostSession, createHostSession } from "./host-session";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
-import { createAppIcon } from "./pet/icon";
 import { PetWindow } from "./pet/PetWindow";
-import { parseWindowState, type WindowState } from "./window-state";
+import { createAppIcon } from "./pet/icon";
+import { type WindowState, parseWindowState } from "./window-state";
 
 const SESSION_URL = "https://session.agentos.desktop";
 
@@ -46,6 +47,7 @@ const sessionAllow = new Set<string>();
 const pendingLocal = new Map<string, (decision: "allow" | "deny" | "allow_session") => void>();
 let installUpdate: (() => void) | null = null;
 let petWindowRef: PetWindow | null = null;
+let hostSession: HostSession | null = null;
 
 function sendGateway(frame: unknown): void {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
@@ -68,9 +70,14 @@ function createWindow(): void {
   const statePath = join(app.getPath("userData"), "window-state.json");
   let saved: WindowState | null = null;
   try {
-    saved = parseWindowState(JSON.parse(readFileSync(statePath, "utf8")), screen.getAllDisplays().map((display) => display.workArea), { width: nativeWindowTokens.size.minWidth, height: nativeWindowTokens.size.minHeight });
+    saved = parseWindowState(
+      JSON.parse(readFileSync(statePath, "utf8")),
+      screen.getAllDisplays().map((display) => display.workArea),
+      { width: nativeWindowTokens.size.minWidth, height: nativeWindowTokens.size.minHeight },
+    );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[desktop] window state unavailable", error);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      console.warn("[desktop] window state unavailable", error);
   }
   windowRef = new BrowserWindow({
     title: "DeadLetterBot",
@@ -99,7 +106,13 @@ function createWindow(): void {
   const currentWindow = windowRef;
   currentWindow.on("close", (event) => {
     try {
-      writeFileSync(statePath, JSON.stringify({ bounds: currentWindow.getNormalBounds(), maximized: currentWindow.isMaximized() }));
+      writeFileSync(
+        statePath,
+        JSON.stringify({
+          bounds: currentWindow.getNormalBounds(),
+          maximized: currentWindow.isMaximized(),
+        }),
+      );
     } catch (error) {
       console.warn("[desktop] could not save window state", error);
     }
@@ -257,6 +270,7 @@ function openSocket(generation: number): void {
     if (generation !== connectionGeneration) return;
     reconnectAttempt = 0;
     sendStatus("connected");
+    hostSession?.publishState();
   });
   socket.on("close", () => {
     if (generation !== connectionGeneration) return;
@@ -274,6 +288,8 @@ function openSocket(generation: number): void {
         enqueueLocalExec(frame as LocalExecRequest);
         return;
       }
+      hostSession?.onGatewayFrame(frame);
+      if (frame.type === "hostComputerRequest") return;
       petWindowRef?.publishAgentFrame(frame as Record<string, unknown>);
       windowRef?.webContents.send("gateway:frame", frame);
     } catch {
@@ -528,7 +544,8 @@ ipcMain.handle("app:set-theme", (_event, theme: "light" | "dark") => {
 });
 
 ipcMain.handle("app:window-control", (event, action: unknown) => {
-  if (event.sender !== windowRef?.webContents) throw new Error("window controls are unavailable here");
+  if (event.sender !== windowRef?.webContents)
+    throw new Error("window controls are unavailable here");
   if (action === "minimize") windowRef.minimize();
   else if (action === "maximize") {
     if (windowRef.isMaximized()) windowRef.unmaximize();
@@ -603,35 +620,58 @@ ipcMain.handle(
 app.whenReady().then(async () => {
   if (process.platform === "win32") app.setAppUserModelId("com.agentos.kitty");
   createWindow();
+  hostSession = createHostSession({
+    userData: app.getPath("userData"),
+    sendGateway: (frame) => sendGateway(frame),
+    broadcast: (channel, payload) => {
+      windowRef?.webContents.send(channel, payload);
+    },
+  });
+  hostSession.start();
   petWindowRef = new PetWindow({
     getMainWindow: () => windowRef,
     devUrl: process.env.VITE_DEV_SERVER_URL,
     sendPrompt: (agentId, prompt, attachments, nonce) => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error("gateway is not connected");
+      if (!socket || socket.readyState !== WebSocket.OPEN)
+        throw new Error("gateway is not connected");
       socket.send(JSON.stringify({ type: "sendPrompt", agentId, prompt, attachments, nonce }));
     },
     sendFrame: (frame) => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error("gateway is not connected");
+      if (!socket || socket.readyState !== WebSocket.OPEN)
+        throw new Error("gateway is not connected");
       socket.send(JSON.stringify(frame));
     },
     addAttachment: async (agentId, file) => {
       if (!gatewayBase || !bearerToken) throw new Error("gateway is not connected");
-      const response = await fetch(new URL(`/v1/bots/${encodeURIComponent(agentId)}/attachments`, gatewayBase), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearerToken}` },
-        body: JSON.stringify(file),
-      });
+      const response = await fetch(
+        new URL(`/v1/bots/${encodeURIComponent(agentId)}/attachments`, gatewayBase),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearerToken}` },
+          body: JSON.stringify(file),
+        },
+      );
       const body = await response.text();
       let result: unknown;
-      try { result = body ? JSON.parse(body) : null; }
-      catch { throw new Error(`invalid attachment response: HTTP ${response.status}`); }
+      try {
+        result = body ? JSON.parse(body) : null;
+      } catch {
+        throw new Error(`invalid attachment response: HTTP ${response.status}`);
+      }
       if (!response.ok) {
-        const error = typeof result === "object" && result !== null && "error" in result
-          ? String((result as { error: unknown }).error)
-          : `HTTP ${response.status}`;
+        const error =
+          typeof result === "object" && result !== null && "error" in result
+            ? String((result as { error: unknown }).error)
+            : `HTTP ${response.status}`;
         throw new Error(error);
       }
-      return result as { id: string; name: string; mimeType: string; sizeBytes: number; uri: string };
+      return result as {
+        id: string;
+        name: string;
+        mimeType: string;
+        sizeBytes: number;
+        uri: string;
+      };
     },
     localDecision: (decision, frame) => {
       const resolve = pendingLocal.get(`${frame.runId}:${frame.actionId}`);
@@ -668,6 +708,8 @@ app.on("before-quit", () => {
   for (const resolve of pendingLocal.values()) resolve("deny");
   pendingLocal.clear();
   socket?.close();
+  hostSession?.destroy();
+  hostSession = null;
   petWindowRef?.destroy();
   petWindowRef = null;
 });

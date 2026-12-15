@@ -101,15 +101,9 @@ export function groupTranscript<T extends TranscriptItem>(
     }
     const id = turnId || steps[0]?.id || approvals[0]?.id || finalMessage?.id || "turn";
     if (steps.length > 0 || live) {
-      const status: ActivityStatus = live
-        ? "live"
-        : options.stopped
-          ? "stopped"
-          : "done";
+      const status: ActivityStatus = live ? "live" : options.stopped ? "stopped" : "done";
       const label = live
-        ? options.liveLabel?.trim() ||
-          activityHeadline(steps) ||
-          "Thinking…"
+        ? options.liveLabel?.trim() || activityHeadline(steps) || "Thinking…"
         : activitySummaryLabel(steps, status, options.durationMs);
       rows.push({
         kind: "activity",
@@ -241,11 +235,27 @@ export function activityLabel(toolName: string | undefined, params: unknown): st
     if (action === "drag") return "Dragging";
     if (action === "move" || action === "hover") return "Moving the pointer";
     if (action === "navigate" || action === "new_tab")
-      return typeof args.url === "string" ? `Opening ${friendlyHost(args.url)}…` : "Opening a page…";
+      return typeof args.url === "string"
+        ? `Opening ${friendlyHost(args.url)}…`
+        : "Opening a page…";
     if (action === "plan") return "Planning…";
     if (action === "wait" || action === "wait_for") return "Waiting…";
     if (action === "dialog") return "Handling a dialog…";
     return "Using the computer…";
+  }
+  if (name === "HostComputer") {
+    const action = typeof args.action === "string" ? args.action : "screenshot";
+    if (action === "screenshot") return "Looking at your screen";
+    if (action === "click" || action === "double_click") return "Clicking on your computer";
+    if (action === "right_click") return "Right-clicking on your computer";
+    if (action === "type") return "Typing on your computer";
+    if (action === "key") return `Pressing ${typeof args.key === "string" ? args.key : "a key"}`;
+    if (action === "scroll") return "Scrolling on your computer";
+    if (action === "drag") return "Dragging on your computer";
+    if (action === "move") return "Moving the pointer";
+    if (action === "launch") return "Opening an app";
+    if (action === "windows" || action === "focus") return "Switching windows";
+    return "Controlling this PC";
   }
   if (name === "BrowserClick") return query ? `Clicking “${query}”` : "Clicking";
   if (name === "BrowserType") return "Typing…";
@@ -261,7 +271,8 @@ export function activityLabel(toolName: string | undefined, params: unknown): st
     return typeof args.url === "string" ? `Reading ${friendlyHost(args.url)}…` : "Reading a page…";
   }
   if (name === "SecureHandoff") return "Waiting for your approval…";
-  if (name === "RequestApproval" || name === "Approval required") return "Waiting for your approval…";
+  if (name === "RequestApproval" || name === "Approval required")
+    return "Waiting for your approval…";
   return name ? `Using ${name}…` : "Working…";
 }
 
@@ -304,7 +315,9 @@ export function activitySummaryLabel(
   const count =
     steps.filter((step) => step.role === "tool" && !step.approval).length || steps.length;
   const seconds =
-    typeof durationMs === "number" && durationMs >= 0 ? Math.max(1, Math.round(durationMs / 1000)) : null;
+    typeof durationMs === "number" && durationMs >= 0
+      ? Math.max(1, Math.round(durationMs / 1000))
+      : null;
   if (status === "stopped") {
     return seconds
       ? `Stopped after ${count} step${count === 1 ? "" : "s"} · ${seconds}s`
