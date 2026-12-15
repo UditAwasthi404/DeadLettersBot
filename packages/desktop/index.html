@@ -40,9 +40,18 @@
           document.documentElement.dataset.glassIntensity = intensity;
           document.documentElement.dataset.glassTint =
             localStorage.getItem("agentos:glass-tint") === "off" ? "off" : "on";
+          var brand = localStorage.getItem("agentos:brand-theme");
+          if (brand !== "deadletter" && brand !== "kitty" && brand !== "ultron" && brand !== "glass") {
+            brand =
+              brand === "ultron-kitty" || localStorage.getItem("agentos:palette") === "ultron"
+                ? "ultron"
+                : "deadletter";
+          }
+          document.documentElement.dataset.brandTheme = brand;
         } catch (e) {
           document.documentElement.dataset.theme = "dark";
           document.documentElement.dataset.glass = "on";
+          document.documentElement.dataset.brandTheme = "deadletter";
         }
       })();
     </script>

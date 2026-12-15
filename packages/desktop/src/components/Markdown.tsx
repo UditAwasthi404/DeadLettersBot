@@ -23,7 +23,7 @@ export function Markdown({ content, onError, className = "" }: MarkdownProps) {
         return url ? <a href={url} rel="noopener noreferrer" onClick={async (event) => {
           event.preventDefault();
           try {
-            if (!window.agentOS?.openExternal) throw new Error("External links require Kitty.");
+            if (!window.agentOS?.openExternal) throw new Error("External links require DeadLetterBot.");
             await window.agentOS.openExternal(url); setLinkError(false);
           } catch (error) { setLinkError(true); onError?.(error); }
         }}>{children}</a> : <span>{children}</span>;

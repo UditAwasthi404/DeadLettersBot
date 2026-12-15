@@ -19,8 +19,11 @@ import {
   formatChatTimestamp,
   groupConversationsByBucket,
 } from "../conversation-buckets.ts";
+import deadletterMark from "../assets/brand/deadletter-mark.png";
+import ultronMark from "../assets/brand/ultron-mark.png";
 import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { BrandMark } from "./BrandMark.tsx";
 
 export type DuoSidebarNavItem = {
   id: string;
@@ -36,6 +39,8 @@ export type DuoSidebarBot = {
   name: string;
   role: string;
   running?: boolean;
+  hostMaster?: boolean;
+  controlling?: boolean;
 };
 
 export type DuoSidebarConversation = ConversationListItem & {
@@ -76,6 +81,8 @@ type DuoSidebarProps = {
   connectOpen: boolean;
   onConnectOpenChange: (open: boolean) => void;
   connectPanel: ReactNode;
+  /** First library filter. Later navigation to Chat still switches to chats. */
+  initialFilter?: LibraryFilter;
 };
 
 type LibraryFilter = "agents" | "chats" | "running";
@@ -143,9 +150,10 @@ export function DuoSidebar({
   connectOpen,
   onConnectOpenChange,
   connectPanel,
+  initialFilter,
 }: DuoSidebarProps) {
   const [filter, setFilter] = useState<LibraryFilter>(
-    activeNavId === "chat" ? "chats" : "agents",
+    initialFilter ?? (activeNavId === "chat" ? "chats" : "agents"),
   );
   const [moreOpen, setMoreOpen] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -168,6 +176,7 @@ export function DuoSidebar({
   });
   const theme = useOptionalThemeMode();
   const specialEdition = theme?.specialEditionActive ?? false;
+  const brandTheme = theme?.brandTheme ?? "deadletter";
   const query = botQuery.trim().toLowerCase();
 
   const moreActive = useMemo(
@@ -179,7 +188,12 @@ export function DuoSidebar({
     if (moreActive) setMoreOpen(true);
   }, [moreActive]);
 
+  const skipNavSync = useRef(true);
   useEffect(() => {
+    if (skipNavSync.current) {
+      skipNavSync.current = false;
+      return;
+    }
     if (activeNavId === "chat") setFilter("chats");
   }, [activeNavId]);
 
@@ -276,9 +290,15 @@ export function DuoSidebar({
     <aside className={`duo-sb${collapsed ? " is-collapsed" : ""}`} aria-label="Your Library">
       <div className="duo-sb-top">
         <div className="duo-sb-brand">
-          <span className="duo-sb-mark" aria-hidden="true">
-            K
-          </span>
+          {brandTheme === "deadletter" || brandTheme === "ultron" ? (
+            <span className="duo-sb-mark is-rendered" aria-hidden="true">
+              <img src={brandTheme === "ultron" ? ultronMark : deadletterMark} alt="" />
+            </span>
+          ) : (
+            <span className="duo-sb-mark" aria-hidden="true">
+              <BrandMark theme={brandTheme} size={28} />
+            </span>
+          )}
           {!collapsed && (
             <div className="duo-sb-brand-copy">
               <strong>
@@ -336,7 +356,10 @@ export function DuoSidebar({
                 />
               )}
             </button>
-            <div className={`duo-sb-more-panel${moreOpen ? " is-open" : ""}`} aria-hidden={!moreOpen}>
+            <div
+              className={`duo-sb-more-panel${moreOpen ? " is-open" : ""}`}
+              aria-hidden={!moreOpen}
+            >
               <div className="duo-sb-more-inner">
                 {moreNavItems.map((item, index) => (
                   <NavButton
@@ -536,10 +559,16 @@ export function DuoSidebar({
               </div>
             ))}
             {!conversations.length && !collapsed && (
-              <p className="duo-sb-empty">No chats yet. Start a new one.</p>
+              <div className="duo-sb-empty">
+                <strong>No chats yet</strong>
+                <span>Start one with the plus, or pick a suggestion in the main panel.</span>
+              </div>
             )}
             {!!conversations.length && !visibleConversations.length && !collapsed && (
-              <p className="duo-sb-empty">No chats match that search.</p>
+              <div className="duo-sb-empty">
+                <strong>No matches</strong>
+                <span>Try a shorter title, or clear the search.</span>
+              </div>
             )}
           </div>
         </div>
@@ -615,8 +644,8 @@ export function DuoSidebar({
                     className={`duo-sb-bot${selected ? " is-selected" : ""}${bot.running ? " is-running" : ""}`}
                     aria-pressed={selected}
                     aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                    aria-label={`${bot.name}, ${bot.role}`}
-                    title={`${bot.name} · ${bot.role}. Alt+Up or Alt+Down reorders.${
+                    aria-label={`${bot.name}, ${bot.role}${bot.hostMaster ? ", master" : ""}${bot.controlling ? ", controlling this PC" : ""}`}
+                    title={`${bot.name} · ${bot.role}${bot.hostMaster ? " · Master" : ""}. Alt+Up or Alt+Down reorders.${
                       orderedBots.findIndex((item) => item.id === bot.id) < 9
                         ? ` ${shortcutMod === "⌘" ? "⌘" : "Ctrl+"}${orderedBots.findIndex((item) => item.id === bot.id) + 1} selects.`
                         : ""
@@ -634,6 +663,11 @@ export function DuoSidebar({
                       <span className="duo-sb-bot-copy">
                         <strong className="duo-sb-bot-name">{bot.name}</strong>
                         <small className="duo-sb-bot-meta">
+                          {bot.hostMaster ? (
+                            <span className={`duo-sb-master${bot.controlling ? " is-live" : ""}`}>
+                              {bot.controlling ? "On this PC" : "Master"}
+                            </span>
+                          ) : null}
                           Agent · {bot.running ? "Running" : bot.role || "Idle"}
                         </small>
                       </span>
@@ -689,10 +723,24 @@ export function DuoSidebar({
               );
             })}
             {!bots.length && !collapsed && (
-              <p className="duo-sb-empty">Connect to load your workspace bots.</p>
+              <div className="duo-sb-empty">
+                <strong>{connected ? "No agents yet" : "Workspace offline"}</strong>
+                <span>
+                  {connected
+                    ? "Create one with the plus. It gets its own computer and chat."
+                    : "Connect from the account menu to load the agents in this workspace."}
+                </span>
+              </div>
             )}
             {!!bots.length && !visibleBots.length && !collapsed && (
-              <p className="duo-sb-empty">No bots match that filter.</p>
+              <div className="duo-sb-empty">
+                <strong>{filter === "running" ? "Nothing running" : "No matches"}</strong>
+                <span>
+                  {filter === "running"
+                    ? "Agents appear here while they are working on a turn."
+                    : "Try a different name, or clear the search."}
+                </span>
+              </div>
             )}
           </div>
         </div>

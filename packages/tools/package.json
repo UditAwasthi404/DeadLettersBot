@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser": "./src/browser-tools.ts",
-    "./computer": "./src/computer-use.ts"
+    "./computer": "./src/computer-use.ts",
+    "./host": "./src/host-schema.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -1,3 +1,4 @@
+import type { HostLogUi, HostUiState } from "./host-ui";
 import type { PetBridgeEvent, PetSettings } from "./pet/types";
 import type { GlassChrome, WindowMaterial } from "./window-material.ts";
 
@@ -40,6 +41,18 @@ declare global {
       ): Promise<void>;
       onLocalExec(handler: (frame: unknown) => void): () => void;
       replyLocalExec(decision: "allow" | "deny" | "allow_session", frame: unknown): Promise<void>;
+      host: {
+        getState(): Promise<HostUiState>;
+        optIn(enabled: boolean): Promise<HostUiState>;
+        setSpeed(speed: "instant" | "fast" | "visible"): Promise<HostUiState>;
+        setCategories(categories: string[]): Promise<HostUiState>;
+        setMaster(botId: string | null): Promise<HostUiState>;
+        getLog(): Promise<HostLogUi[]>;
+        stop(): Promise<HostUiState>;
+        resume(): Promise<HostUiState>;
+        onStatus(handler: (state: HostUiState) => void): () => void;
+        onLog(handler: (entries: HostLogUi[]) => void): () => void;
+      };
       onUpdateAvailable(handler: () => void): () => void;
       onUpdateReady(handler: () => void): () => void;
       restartToUpdate(): Promise<void>;

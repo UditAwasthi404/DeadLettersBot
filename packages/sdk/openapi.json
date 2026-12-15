@@ -291,6 +291,9 @@
                       "retainData": {
                         "type": "boolean"
                       },
+                      "hostMaster": {
+                        "type": "boolean"
+                      },
                       "createdAt": {
                         "type": "string"
                       },
@@ -312,6 +315,7 @@
                       "approvalSettings",
                       "localMachineAccess",
                       "retainData",
+                      "hostMaster",
                       "createdAt",
                       "updatedAt"
                     ]
@@ -403,6 +407,9 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "hostMaster": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["name"]
@@ -527,6 +534,9 @@
                     "retainData": {
                       "type": "boolean"
                     },
+                    "hostMaster": {
+                      "type": "boolean"
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -548,6 +558,7 @@
                     "approvalSettings",
                     "localMachineAccess",
                     "retainData",
+                    "hostMaster",
                     "createdAt",
                     "updatedAt"
                   ]
@@ -742,6 +753,9 @@
                     "retainData": {
                       "type": "boolean"
                     },
+                    "hostMaster": {
+                      "type": "boolean"
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -763,6 +777,7 @@
                     "approvalSettings",
                     "localMachineAccess",
                     "retainData",
+                    "hostMaster",
                     "createdAt",
                     "updatedAt"
                   ]
@@ -877,6 +892,9 @@
                         "required": ["localMachineAccess"]
                       }
                     ]
+                  },
+                  "hostMaster": {
+                    "type": "boolean"
                   },
                   "skills": {
                     "type": "array",
@@ -1090,6 +1108,9 @@
                     "retainData": {
                       "type": "boolean"
                     },
+                    "hostMaster": {
+                      "type": "boolean"
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -1111,6 +1132,7 @@
                     "approvalSettings",
                     "localMachineAccess",
                     "retainData",
+                    "hostMaster",
                     "createdAt",
                     "updatedAt"
                   ]

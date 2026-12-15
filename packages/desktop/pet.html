@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Nimbus Kitty</title>
+    <title>DeadLetterBot</title>
     <script>
       (function () {
         try {
@@ -11,6 +11,14 @@
           if (theme !== "light" && theme !== "dark") theme = "dark";
           document.documentElement.dataset.theme = theme;
           document.documentElement.style.colorScheme = theme;
+          var brand = localStorage.getItem("agentos:brand-theme");
+          if (brand !== "deadletter" && brand !== "kitty" && brand !== "ultron") {
+            brand =
+              brand === "ultron-kitty" || localStorage.getItem("agentos:palette") === "ultron"
+                ? "ultron"
+                : "deadletter";
+          }
+          document.documentElement.dataset.brandTheme = brand;
         } catch (e) {
           document.documentElement.dataset.theme = "dark";
         }

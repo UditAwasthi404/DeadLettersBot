@@ -9,7 +9,7 @@
     "electron": "tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs && electron .",
     "build": "vite build && tsc -p tsconfig.electron.json && node ./ensure-cjs-package.mjs",
     "typecheck": "tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test": "bun test src/local-daemon.test.ts src/rfb.test.ts src/design/personalization.test.ts src/pet/drag-math.test.ts src/file-artifact.test.ts src/artifact-files.test.ts src/inspector-mode.test.ts src/chat-title.test.ts src/history-query.test.ts src/crash-report.test.ts src/message-actions.test.ts src/agent-order.test.ts src/run-timing.test.ts src/composer-paste.test.ts src/composer-suggest.test.ts && pnpm test:ui",
+    "test": "bun test src/local-daemon.test.ts src/rfb.test.ts src/design/personalization.test.ts src/design/brand-themes.test.ts src/pet/drag-math.test.ts src/file-artifact.test.ts src/artifact-files.test.ts src/inspector-mode.test.ts src/chat-title.test.ts src/history-query.test.ts src/crash-report.test.ts src/message-actions.test.ts src/agent-order.test.ts src/run-timing.test.ts src/composer-paste.test.ts src/composer-suggest.test.ts && pnpm test:ui",
     "test:ui": "vitest run",
     "lint": "stylelint \"src/**/*.css\" && biome check src/command-palette.tsx src/titlebar.tsx src/design/tokens.ts src/i18n/index.ts vitest.config.ts src/test-setup.ts",
     "start": "node ./ensure-cjs-package.mjs && electron .",
@@ -53,6 +53,7 @@
   "build": {
     "appId": "dev.agentos.desktop",
     "productName": "DeadLetterBot",
+    "icon": "assets/icons/export/icon.ico",
     "directories": {
       "buildResources": "build",
       "output": "release"
@@ -60,7 +61,12 @@
     "files": ["dist/**", "dist-electron/**", "package.json"],
     "mac": {
       "icon": "assets/icons/export/icon-1024.png",
-      "target": ["dmg"]
+      "target": ["dmg"],
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "DeadLetterBot captures the screen only while the master bot is controlling this Mac, so it can see what it clicks.",
+        "NSAccessibilityUsageDescription": "DeadLetterBot uses Accessibility to move the pointer and type while the master bot is controlling this Mac. You can stop it at any time.",
+        "NSAppleEventsUsageDescription": "DeadLetterBot uses System Events to focus windows and launch apps while the master bot is controlling this Mac."
+      }
     },
     "win": {
       "icon": "assets/icons/export/icon.ico",

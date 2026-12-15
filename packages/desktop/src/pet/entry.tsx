@@ -10,6 +10,7 @@ import { usePetState } from "./usePetState";
 import "../design/themes.css";
 import "../design/liquid-glass.css";
 import "./pet.css";
+import "./pet-skins.css";
 
 const DRAG_THRESHOLD_PX = 5;
 const SETTLE_MS = 250;
@@ -103,6 +104,18 @@ function PetApp() {
     };
     apply(settings.brandTheme || readBrandTheme());
   }, [settings.brandTheme]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "agentos:brand-theme" || !event.newValue) return;
+      const next = event.newValue;
+      if (next !== "kitty" && next !== "ultron" && next !== "deadletter") return;
+      setSkin(next);
+      document.documentElement.dataset.brandTheme = next;
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     if (pet.mood === "success" && previousMood.current !== "success" && pet.settings.sound)
@@ -282,6 +295,7 @@ function PetApp() {
           size={pet.settings.size}
           queuedCount={pet.queuedCount}
           skin={skin}
+          dragging={carried}
           onActivate={() => {
             if (dragMoved.current) {
               dragMoved.current = false;

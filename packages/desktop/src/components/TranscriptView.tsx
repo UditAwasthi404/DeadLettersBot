@@ -185,6 +185,11 @@ export function TranscriptView({
             </Fragment>
           );
         }
+        const streaming =
+          Boolean(activeRunId) &&
+          row.item.role === "assistant" &&
+          row.item.runId === activeRunId &&
+          row.item.endTurn !== true;
         return (
           <Fragment key={row.item.id}>
             {divider}
@@ -193,6 +198,7 @@ export function TranscriptView({
               index={start + index}
               botName={botName}
               heading={heading}
+              streaming={streaming}
               sources={sourcesFromToolMessages(toolsBeforeAnswer(items, row.item.id))}
               canOpenSteps={toolsBeforeAnswer(items, row.item.id).length > 0}
               onEdit={onEdit}

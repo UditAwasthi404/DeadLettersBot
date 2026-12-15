@@ -73,6 +73,7 @@ function rowToBot(row: typeof bots.$inferSelect): Bot {
     role: row.role,
     skills: row.skills,
     tools: row.tools,
+    hostMaster: row.hostMaster,
     memorySettings: row.memorySettings,
     approvalSettings: row.approvalSettings,
     createdAt: row.createdAt,

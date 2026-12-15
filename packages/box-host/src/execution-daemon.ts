@@ -24,8 +24,8 @@ function writeJson(
   response: {
     destroyed: boolean;
     writableEnded: boolean;
-    writeHead: (status: number, headers: Record<string, string>) => unknown;
-    end: (body: string) => unknown;
+    writeHead: (status: number, headers: Record<string, string>) => void;
+    end: (body: string) => void;
   },
   status: number,
   value: unknown,

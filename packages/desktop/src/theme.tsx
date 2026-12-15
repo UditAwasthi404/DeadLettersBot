@@ -25,6 +25,7 @@ import { LiquidLensDefs } from "./design/LiquidLens.tsx";
 import {
   applyBrandTheme,
   brandThemeById,
+  brandThemeLook,
   readStoredBrandTheme,
   STORAGE_BRAND_THEME,
   type BrandThemeId,
@@ -214,16 +215,22 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setBrandTheme = React.useCallback((next: BrandThemeId) => {
+    const look = brandThemeLook(next);
     setBrandThemeState(next);
     applyBrandTheme(next);
-    const theme = brandThemeById(next);
-    if (theme.darkOnly) {
-      setModeState("dark");
-      applyTheme("dark");
+    setPaletteState(look.palette);
+    setChatBackgroundState(look.chatBackground);
+    setCompanionMarkState(look.markId);
+    if (look.mode) {
+      setModeState(look.mode);
+      applyTheme(look.mode);
     }
     try {
       localStorage.setItem(STORAGE_BRAND_THEME, next);
-      if (theme.darkOnly) localStorage.setItem(STORAGE_KEY, "dark");
+      localStorage.setItem(STORAGE_PALETTE, look.palette);
+      localStorage.setItem(STORAGE_CHAT_BG, look.chatBackground);
+      localStorage.setItem(STORAGE_MARK, look.markId);
+      if (look.mode) localStorage.setItem(STORAGE_KEY, look.mode);
     } catch {
       // ignore
     }

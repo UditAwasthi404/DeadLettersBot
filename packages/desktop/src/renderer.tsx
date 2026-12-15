@@ -64,10 +64,13 @@ import {
 import { AppButton } from "./components/AppButton.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
 import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
-import type { ConversationListItem } from "./conversation-buckets.ts";
 import { EmptyState } from "./components/EmptyState.tsx";
+import { HostControlCard } from "./components/HostControlCard.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
+import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
+import { Skeleton } from "./components/Skeleton.tsx";
+import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
 import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
 import { ToastStack } from "./components/Toast.tsx";
@@ -82,7 +85,7 @@ import { TranscriptView } from "./components/TranscriptView.tsx";
 import { orderByIds, parseAgentOrder } from "./agent-order.ts";
 import { chatTitleFromPrompt, messageSearchText, searchSnippet } from "./chat-title.ts";
 import { historyPath, mergeSearchText } from "./history-query.ts";
-import type { ChatFileArtifact } from "./file-artifact.ts";
+import { isFileWriteTool, parseChatFileArtifact, type ChatFileArtifact } from "./file-artifact.ts";
 import {
   formatRunClock,
   hideInspector,
@@ -120,16 +123,15 @@ import {
   type ComposerSuggestion,
 } from "./composer-suggest.ts";
 import { Welcome } from "./components/Welcome.tsx";
-import { isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
-import { t } from "./i18n/index.ts";
-import { RawVncSession } from "./rfb.ts";
 import { GlassAppearance } from "./components/GlassAppearance.tsx";
-import { ThemeToggle } from "./components/ThemeToggle.tsx";
-import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
-import { ThemeController, useThemeMode } from "./theme.tsx";
-import { WindowTitlebar } from "./titlebar.tsx";
+import { t } from "./i18n/index.ts";
+import type { ConversationListItem } from "./conversation-buckets.ts";
+import type { HostLogUi, HostUiState } from "./host-ui.ts";
 import type { PetSettings } from "./pet/types.ts";
 import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
+import { RawVncSession } from "./rfb.ts";
+import { ThemeController, useThemeMode } from "./theme.tsx";
+import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
@@ -284,6 +286,7 @@ interface Bot {
   role: string;
   inferenceSettings?: { providerId?: string; model?: string };
   localMachineAccess?: LocalPolicy;
+  hostMaster?: boolean;
   retainData?: boolean;
   approvalSettings?: { autoReviewRules: AutoReviewRule[]; defaultLevel: PermissionLevel };
 }
@@ -478,7 +481,7 @@ function screenErrorMessage(raw: string): string {
   if (!message) return "The remote display is unavailable right now.";
   const lower = message.toLowerCase();
   if (lower.includes("econnrefused") || lower.includes("fetch failed"))
-    return "Can't reach the gateway. Make sure the local Kitty stack is running.";
+    return "Can't reach the gateway. Make sure the local DeadLetterBot stack is running.";
   if (lower.includes("timed out") || lower.includes("timeout"))
     return "Timed out while waiting for the agent screen. The VM may still be starting.";
   if (lower.includes("unauthorized") || lower.includes("401"))
@@ -701,6 +704,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [inspectorPreference]);
   const [petOpen, setPetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hostState, setHostState] = useState<HostUiState | null>(null);
+  const [hostLog, setHostLog] = useState<HostLogUi[]>([]);
+  const [botDraftMaster, setBotDraftMaster] = useState(false);
   const [petSettings, setPetSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
   const [petShortcutDraft, setPetShortcutDraft] = useState(DEFAULT_PET_SETTINGS.shortcut);
   useEffect(() => {
@@ -722,6 +728,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     });
     return () => { active = false; stopSettings(); stopOpen(); stopTask(); };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void window.agentOS.host.getState().then((next) => {
+      if (active) setHostState(next);
+    });
+    void window.agentOS.host.getLog().then((entries) => {
+      if (active) setHostLog(entries);
+    });
+    const stopStatus = window.agentOS.host.onStatus((next) => setHostState(next));
+    const stopLog = window.agentOS.host.onLog((entries) => setHostLog(entries));
+    return () => {
+      active = false;
+      stopStatus();
+      stopLog();
+    };
+  }, []);
   useEffect(() => {
     const onResize = () => {
       if (window.innerWidth < 800) setSidebarCollapsed(true);
@@ -734,6 +757,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [token, setToken] = useState("");
   const [status, setStatus] = useState("disconnected");
   const [bots, setBots] = useState<Bot[]>([]);
+  const masterBotId = bots.find((bot) => bot.hostMaster)?.id ?? "";
+  useEffect(() => {
+    if (!masterBotId && bots.length === 0) return;
+    void window.agentOS.host
+      .setMaster(masterBotId || null)
+      .then(setHostState)
+      .catch(() => undefined);
+  }, [masterBotId, bots.length]);
   const [botId, setBotId] = useState(() => {
     try {
       return localStorage.getItem("agentos:last-bot-id") ?? "";
@@ -948,6 +979,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [botDraftName, setBotDraftName] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
+  const [historyPending, setHistoryPending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerDockRef = useRef<HTMLDivElement>(null);
@@ -1380,7 +1412,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [baseUrl, botId, signedIn, token]);
 
   useEffect(() => {
-    if (!signedIn || !botId || !baseUrl || !token) return;
+    if (!signedIn || !botId || !baseUrl || !token) {
+      setHistoryPending(false);
+      return;
+    }
     let active = true;
     const targetId = conversationId;
     const cached = targetId ? conversationCacheRef.current.get(targetId) : undefined;
@@ -1390,6 +1425,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         const node = scrollRef.current;
         if (node && typeof cached.scrollTop === "number") node.scrollTop = cached.scrollTop;
       });
+    } else {
+      setHistoryPending(true);
     }
     void (async () => {
       try {
@@ -1460,6 +1497,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           setError(
             `Could not restore chat history: ${err instanceof Error ? err.message : String(err)}`,
           );
+      } finally {
+        if (active) setHistoryPending(false);
       }
     })();
     return () => {
@@ -1965,7 +2004,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function createBot(name: string): Promise<string> {
+  async function createBot(name: string, hostMaster = false): Promise<string> {
     const trimmed = name.trim();
     if (!trimmed) return "";
     try {
@@ -1974,7 +2013,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         token,
         path: "/v1/bots",
         method: "POST",
-        body: { name: trimmed },
+        body: { name: trimmed, ...(hostMaster ? { hostMaster: true } : {}) },
       });
       const roster = (await window.agentOS.apiRequest({
         baseUrl,
@@ -1987,6 +2026,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setBotId(id);
       setBotDraftOpen(false);
       setBotDraftName("");
+      setBotDraftMaster(false);
       showWorkspace("chat");
       return id;
     } catch (err) {
@@ -2049,6 +2089,42 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  async function setBotMaster(targetId: string, hostMaster: boolean) {
+    if (!token) return;
+    try {
+      await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/bots/${targetId}`,
+        method: "PATCH",
+        body: { hostMaster },
+      });
+      const roster = (await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: "/v1/bots",
+      })) as Bot[];
+      setBots(roster);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function setHostOptIn(enabled: boolean) {
+    if (enabled && hostState?.optedIn !== true) {
+      const agreed = window.confirm(
+        "The master bot will see this screen and move the real mouse and keyboard in any app. It stays off until you agree.\n\nStop it with Ctrl+Alt+Shift+K, by pressing Esc twice, or with Stop — even if DeadLetterBot is in the background. If you move the mouse or type, it pauses until you resume. Sending messages, payments, deleting files, passwords, terminal commands, and system settings ask first.\n\nTurn on control of this computer?",
+      );
+      if (!agreed) return;
+    }
+    void window.agentOS.host
+      .optIn(enabled)
+      .then(setHostState)
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+      });
   }
 
   async function deleteBot(targetId: string) {
@@ -2215,7 +2291,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   async function resetPetPosition() {
     try {
       await window.agentOS.pet.resetPosition();
-      setNotice("Nimbus Kitty returned to the bottom-right corner.");
+      setNotice("Companion returned to the bottom-right corner.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -3099,7 +3175,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (
       !(await requestConfirmation(
         `Disconnect ${service}?`,
-        "Kitty will remove the saved connection and ask the provider to revoke access.",
+        "DeadLetterBot will remove the saved connection and ask the provider to revoke access.",
         "Disconnect",
         true,
       ))
@@ -3829,7 +3905,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     : workspace === "model"
                       ? "Model & privacy"
                       : workspace === "pet"
-                        ? "Nimbus Kitty"
+                        ? "Companion"
                         : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
   const runPrompt = lastUserText(items);
@@ -3962,8 +4038,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     },
     {
       id: "pet",
-      label: "Nimbus Kitty",
-      tooltip: "Nimbus Kitty settings",
+      label: "Companion",
+      tooltip: "Companion settings",
       icon: <Cloud className="glyph" aria-hidden="true" />,
       disabled: false,
       onClick: () => showWorkspace("pet"),
@@ -4502,6 +4578,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         bots={bots.map((bot) => ({
           ...bot,
           running: Boolean(activeRun && bot.id === botId),
+          hostMaster: bot.hostMaster === true,
+          controlling:
+            bot.hostMaster === true &&
+            (hostState?.phase === "controlling" || hostState?.phase === "paused"),
         }))}
         selectedBotId={botId}
         botQuery={botQuery}
@@ -4677,8 +4757,33 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   {workspace === "chat" && activeRun && elapsedLabel ? (
                     <span className="chat-status">Working {elapsedLabel}</span>
                   ) : null}
+                  {selectedBot?.hostMaster && (
+                    <span
+                      className={`master-pill${
+                        hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
+                          ? " is-live"
+                          : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
+                            ? " is-paused"
+                            : ""
+                      }`}
+                    >
+                      {hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
+                        ? "Controlling this PC"
+                        : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
+                          ? "Paused"
+                          : "Master"}
+                    </span>
+                  )}
                 </div>
-              ) : null}
+              ) : (
+                <div className="workspace-crumb">
+                  <span>Library</span>
+                  <span className="workspace-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <strong>{headerTitle}</strong>
+                </div>
+              )}
             </div>
             <div className="header-actions">
               {workspace === "chat" && (
@@ -4712,6 +4817,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   Latest
                 </AppButton>
               )}
+              {hostState?.phase === "paused" && hostState.agentId === botId && (
+                <AppButton
+                  type="button"
+                  onClick={() => {
+                    void window.agentOS.host.resume().then(setHostState);
+                  }}
+                >
+                  Resume
+                </AppButton>
+              )}
               {activeRun && (
                 <AppButton
                   type="button"
@@ -4734,7 +4849,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 className="skill-editor"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void createBot(botDraftName);
+                  void createBot(botDraftName, botDraftMaster);
                 }}
               >
                 <label htmlFor="agentos-control-08">
@@ -4748,6 +4863,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     required
                     className="app-field"
                   />
+                </label>
+                <label className="skill-approval-toggle">
+                  <input
+                    type="checkbox"
+                    checked={botDraftMaster}
+                    onChange={(event) => setBotDraftMaster(event.target.checked)}
+                  />
+                  Master bot — controls this computer
                 </label>
                 <div className="memory-actions">
                   <Dialog.Close>
@@ -4768,9 +4891,63 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             <section className="messages memory-view settings-view kitty-panel-enter">
               <PanelHeader
                 title="Settings"
-                subtitle="Everyday preferences for Kitty. Deeper tools live under More in the library."
+                subtitle="Everyday preferences. Deeper tools live under More in the library."
               />
-              <article className="memory-entry settings-card">
+              <nav className="settings-jump" aria-label="Settings sections">
+                {(
+                  [
+                    ["settings-appearance", "Appearance"],
+                    ["settings-workspace", "Workspace"],
+                    ["settings-host", "This computer"],
+                    ["settings-companion", "Companion"],
+                    ["settings-quiet", "Quiet hours"],
+                    ["settings-more", "More"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-controls={id}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowRight" &&
+                        event.key !== "ArrowLeft" &&
+                        event.key !== "Home" &&
+                        event.key !== "End"
+                      ) {
+                        return;
+                      }
+                      const buttons = Array.from(
+                        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                          "button",
+                        ) ?? [],
+                      );
+                      const index = buttons.indexOf(event.currentTarget);
+                      if (index < 0) return;
+                      const nextIndex =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? buttons.length - 1
+                            : event.key === "ArrowRight"
+                              ? (index + 1) % buttons.length
+                              : (index - 1 + buttons.length) % buttons.length;
+                      event.preventDefault();
+                      buttons[nextIndex]?.focus();
+                    }}
+                    onClick={() => {
+                      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                      document.getElementById(id)?.scrollIntoView({
+                        block: "start",
+                        behavior: reduce ? "auto" : "smooth",
+                      });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              <article id="settings-appearance" className="memory-entry settings-card">
                 <h3>Appearance</h3>
                 <p className="settings-copy">
                   Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
@@ -4779,7 +4956,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <GlassAppearance />
                 <PersonalizationPickers />
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-workspace" className="memory-entry settings-card">
                 <h3>Workspace</h3>
                 <p className="settings-copy">
                   {status === "connected"
@@ -4819,7 +4996,29 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-              <article className="memory-entry settings-card">
+              <HostControlCard
+                bots={bots}
+                state={hostState}
+                log={hostLog}
+                busy={!token}
+                onOptIn={setHostOptIn}
+                onSpeed={(speed) => {
+                  void window.agentOS.host.setSpeed(speed).then(setHostState);
+                }}
+                onCategories={(categories) => {
+                  void window.agentOS.host.setCategories(categories).then(setHostState);
+                }}
+                onMaster={(targetId, enabled) => {
+                  void setBotMaster(targetId, enabled);
+                }}
+                onStop={() => {
+                  void window.agentOS.host.stop().then(setHostState);
+                }}
+                onResume={() => {
+                  void window.agentOS.host.resume().then(setHostState);
+                }}
+              />
+              <article id="settings-companion" className="memory-entry settings-card">
                 <h3>Companion</h3>
                 <label className="skill-approval-toggle">
                   <input
@@ -4827,7 +5026,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={petSettings.enabled}
                     onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
                   />
-                  Show Nimbus Kitty on the desktop
+                  Show the companion on the desktop
                 </label>
                 <label className="skill-approval-toggle">
                   <input
@@ -4835,7 +5034,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={petSettings.launchOnLogin}
                     onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })}
                   />
-                  Launch Kitty when I sign in to Windows
+                  Launch DeadLetterBot when I sign in to Windows
                 </label>
                 <label className="skill-approval-toggle">
                   <input
@@ -4851,7 +5050,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 </div>
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-quiet" className="memory-entry settings-card">
                 <h3>Quiet hours</h3>
                 <label className="skill-approval-toggle">
                   <input
@@ -4892,7 +5091,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </div>
                 )}
               </article>
-              <article className="memory-entry settings-card">
+              <article id="settings-more" className="memory-entry settings-card">
                 <h3>More controls</h3>
                 <p className="settings-copy">
                   Security, connectors, webhooks, and local computer access stay under More so the
@@ -4926,16 +5125,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           )}
           {workspace === "pet" && (
             <section className="messages memory-view kitty-panel-enter">
-              <PanelHeader title="Nimbus Kitty" subtitle="A small companion for quick tasks and agent updates." />
+              <PanelHeader title="Companion" subtitle="A small companion for quick tasks and agent updates." />
               <article className="memory-entry">
                 <h3>Companion</h3>
                 <label className="skill-approval-toggle">
                   <input type="checkbox" checked={petSettings.enabled} onChange={(event) => void savePetSettings({ enabled: event.target.checked })} />
-                  Show Nimbus Kitty when Kitty starts
+                  Show the companion when DeadLetterBot starts
                 </label>
                 <div className="form-field">
                   <span>Size</span>
-                  <AppSelect aria-label="Nimbus Kitty size" value={petSettings.size} onChange={(event) => void savePetSettings({ size: event.target.value as PetSettings["size"] })}>
+                  <AppSelect aria-label="Companion size" value={petSettings.size} onChange={(event) => void savePetSettings({ size: event.target.value as PetSettings["size"] })}>
                     <option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option>
                   </AppSelect>
                 </div>
@@ -4977,16 +5176,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyInput} onChange={(event) => void savePetSettings({ notifyInput: event.target.checked })} />Input requests and takeovers</label>
               </article>
               <article className="memory-entry">
-                <h3>Start with Kitty</h3>
+                <h3>Start with DeadLetterBot</h3>
                 <label className="skill-approval-toggle">
                   <input type="checkbox" checked={petSettings.launchOnLogin} onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })} />
-                  Launch Kitty when I sign in
+                  Launch DeadLetterBot when I sign in
                 </label>
               </article>
             </section>
           )}
           {workspace === "security" && (
-            <section className="messages memory-view security-view">
+            <section className="messages memory-view security-view kitty-panel-enter">
               <PanelHeader
                 title="Security & approvals"
                 subtitle="Choose how this bot handles tool permissions and exceptions."
@@ -5314,7 +5513,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     checked={retainData}
                     onChange={(event) => void saveRetainData(event.target.checked)}
                   />
-                  Allow Kitty to retain conversation data for product improvement
+                  Allow DeadLetterBot to retain conversation data for product improvement
                 </label>
                 <p>
                   Turning this off does not delete existing data. Open Memory → Export, then delete
@@ -5447,7 +5646,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {newWebhookSecret && (
                 <output className="routine-webhook-setup">
                   <strong>Save this signing secret now</strong>
-                  <p>Kitty stores only an encrypted copy and will not show it again.</p>
+                  <p>DeadLetterBot stores only an encrypted copy and will not show it again.</p>
                   <code>{newWebhookSecret}</code>
                   <AppButton type="button" onClick={() => setNewWebhookSecret("")}>
                     Done
@@ -5764,7 +5963,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {routineWebhookSetup && (
                 <output className="routine-webhook-setup">
                   <strong>Save this webhook secret now</strong>
-                  <p>Kitty stores only its hash, so it cannot be shown again.</p>
+                  <p>DeadLetterBot stores only its hash, so it cannot be shown again.</p>
                   <code>POST {routineWebhookSetup.url}</code>
                   <code>X-Routine-Secret: {routineWebhookSetup.secret}</code>
                   <AppButton type="button" onClick={() => setRoutineWebhookSetup(null)}>
@@ -6603,7 +6802,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ))}
             </section>
           ) : workspace === "memory" ? (
-            <section className="messages memory-view">
+            <section className="messages memory-view kitty-panel-enter">
               <PanelHeader title="Memory">
                 <AppButton type="button" onClick={() => void loadMemories()}>
                   Refresh
@@ -6731,7 +6930,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               }}
             >
               {signedIn && status !== "connected" ? <OfflineBanner /> : null}
-              {!items.length && (
+              {historyPending && !items.length ? (
+                <div className="chat-skeleton">
+                  <Skeleton lines={2} label="Loading conversation" />
+                  <Skeleton lines={4} label="Loading conversation" />
+                </div>
+              ) : !items.length ? (
                 <Welcome
                   botName={selectedBot?.name}
                   disabled={!botId}
@@ -6740,7 +6944,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     composerRef.current?.focus();
                   }}
                 />
-              )}
+              ) : null}
               <TranscriptView
                 items={items}
                 scrollRef={scrollRef}
@@ -7400,7 +7604,27 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               <X size={18} aria-hidden="true" />
             </button>
           </div>
-          <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+          <div className="sp-agent-identity">
+            <AgentAvatar name={selectedBot?.name ?? "Agent"} size="md" />
+            <div className="sp-agent-identity-copy">
+              <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+              <p className="sp-agent-kicker">
+                <span
+                  className={`sp-agent-presence${
+                    activeRun ? " is-live" : pausedRun ? " is-paused" : selectedBot ? " is-idle" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                {activeRun
+                  ? "Working"
+                  : pausedRun
+                    ? "Paused"
+                    : selectedBot
+                      ? selectedBot.role || "Ready"
+                      : "Pick an agent in the library"}
+              </p>
+            </div>
+          </div>
           <div className="sp-tabs" role="tablist" aria-label="Agent panel">
             <button
               type="button"
@@ -7670,7 +7894,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                             </button>
                           ))
                         ) : (
-                          <div className="sp-agent-row" style={{ cursor: "default" }}>
+                          <div className="sp-agent-row sp-agent-row--empty">
                             <span className="sp-agent-row-copy">
                               <span className="sp-agent-row-title">
                                 {groupIndex === 0
@@ -7932,7 +8156,7 @@ const isGallery =
 createRoot(rootElement).render(
   <React.StrictMode>
     <ThemeController>
-      <ErrorBoundary fallbackTitle="Kitty hit a display error">
+      <ErrorBoundary fallbackTitle="DeadLetterBot hit a display error">
         {isGallery ? (
           <GalleryRoot />
         ) : typeof window.agentOS?.onFrame === "function" ? (

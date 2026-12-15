@@ -2,6 +2,7 @@
  * PostgreSQL tables for Phase 1 Week 1: accounts, bots, turns, steps, audit_log.
  * Column shapes derived from TRD.md §5 + BUILD_PLAN audit_log fields.
  */
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -45,6 +46,7 @@ export const bots = pgTable(
       .$type<"never" | "always_confirm" | "always_allow">()
       .notNull()
       .default("always_confirm"),
+    hostMaster: boolean("host_master").notNull().default(false),
     retainData: boolean("retain_data").notNull().default(true),
     memorySettings: jsonb("memory_settings")
       .$type<{
@@ -67,7 +69,12 @@ export const bots = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index("bots_account_id_idx").on(t.accountId)],
+  (t) => [
+    index("bots_account_id_idx").on(t.accountId),
+    uniqueIndex("bots_one_host_master_per_account")
+      .on(t.accountId)
+      .where(sql`${t.hostMaster} = true`),
+  ],
 );
 
 export const conversations = pgTable(

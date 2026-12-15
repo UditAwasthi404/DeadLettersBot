@@ -54,19 +54,27 @@ import {
   turns,
 } from "@agentos/shared";
 import {
+  type ManagerState,
   X11_POINTER_SCRIPT,
+  assignNext,
+  checklistFrames,
   checklistFromMemory,
   compactOlderComputerResults,
-  detachImage,
-  presentToolResult,
   createManager,
-  assignNext,
+  detachImage,
   managerAfterWorker,
-  checklistFrames,
+  presentToolResult,
   readFile,
-  type ManagerState,
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
+import {
+  HOST_COMPUTER_OFF,
+  HOST_COMPUTER_RULES,
+  describeHostAction,
+  filterCatalogForHostMaster,
+  hostRoutingParagraph,
+  routeComputerSurface,
+} from "@agentos/tools/host";
 import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
@@ -76,8 +84,8 @@ import {
   guessMimeFromName,
 } from "./attachments.ts";
 import {
-  type ToolLogEntry,
   TRUNCATED_SNAPSHOT_NUDGE,
+  type ToolLogEntry,
   UNVERIFIED_TURN_NUDGE,
   browserFailureMessage,
   computerResultFlags,
@@ -899,6 +907,119 @@ async function sendLocalExecRequest(
   return { stdout: "", stderr: "local execution timed out", exitCode: 1 };
 }
 
+interface HostControlState {
+  enabled: boolean;
+  masterBotId: string | null;
+  machineId: string;
+}
+
+async function readHostControl(ctx: RunContext): Promise<HostControlState> {
+  const raw = await ctx.redis.get(`host-control:${ctx.accountId}`);
+  if (!raw) return { enabled: false, masterBotId: null, machineId: "" };
+  try {
+    const parsed = JSON.parse(raw) as {
+      enabled?: unknown;
+      masterBotId?: unknown;
+      machineId?: unknown;
+    };
+    return {
+      enabled: parsed.enabled === true,
+      masterBotId: typeof parsed.masterBotId === "string" ? parsed.masterBotId : null,
+      machineId: typeof parsed.machineId === "string" ? parsed.machineId : "",
+    };
+  } catch {
+    return { enabled: false, masterBotId: null, machineId: "" };
+  }
+}
+
+async function sendHostComputerRequest(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  machineId: string,
+): Promise<unknown> {
+  const first = await roundTripHostComputer(ctx, args, machineId, false);
+  if (!first || typeof first !== "object" || Array.isArray(first)) return first;
+  const row = first as {
+    needsConfirmation?: unknown;
+    pending?: unknown;
+    category?: unknown;
+    summary?: unknown;
+  };
+  if (row.needsConfirmation !== true || !row.pending || typeof row.pending !== "object")
+    return first;
+  const decision = await requestApproval(
+    ctx,
+    crypto.randomUUID(),
+    String(row.summary ?? "Confirm this action on your computer").slice(0, 240),
+    2,
+  );
+  if (decision !== "allow_once" && decision !== "always_allow") {
+    return {
+      ok: false,
+      error: "You declined this action on your computer.",
+      category: row.category,
+    };
+  }
+  return roundTripHostComputer(
+    ctx,
+    row.pending as Record<string, unknown>,
+    machineId,
+    true,
+    typeof row.category === "string" ? row.category : undefined,
+  );
+}
+
+async function roundTripHostComputer(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  machineId: string,
+  approved: boolean,
+  approvedCategory?: string,
+): Promise<unknown> {
+  const actionId = crypto.randomUUID();
+  const key = `host-computer-result:${ctx.runId}:${actionId}`;
+  await ctx.redis.del(key);
+  const action = typeof args.action === "string" ? args.action : "screenshot";
+  ctx.send({
+    type: "activity",
+    agentId: ctx.agentId,
+    runId: ctx.runId,
+    step: 0,
+    stepBudget: 0,
+    label: describeHostAction(action, args),
+  });
+  ctx.send({
+    type: "hostComputerRequest",
+    agentId: ctx.agentId,
+    runId: ctx.runId,
+    actionId,
+    machineId,
+    args,
+    ...(approved ? { approved: true, approvedCategory } : {}),
+  });
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline) {
+    if (await isCancelled(ctx.redis, ctx.runId)) {
+      return { ok: false, error: "Host control was stopped.", stopped: true };
+    }
+    const raw = await ctx.redis.get(key);
+    if (raw) {
+      await ctx.redis.del(key);
+      try {
+        return JSON.parse(raw) as unknown;
+      } catch {
+        return { ok: false, error: "host result was unreadable" };
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  return {
+    ok: false,
+    error:
+      "This computer did not respond. Turn on host control in the desktop app, or check that it is open.",
+  };
+}
+
 async function requestApproval(
   ctx: RunContext,
   actionId: string,
@@ -1102,6 +1223,18 @@ ${server.cachedTools
     }
     sections.memory = recalled.join("\n");
   }
+  const hostControl = await readHostControl(ctx);
+  const hostReady =
+    ctx.bot.role !== "subagent" &&
+    ctx.bot.hostMaster === true &&
+    hostControl.enabled &&
+    hostControl.masterBotId === ctx.botId;
+  if (ctx.bot.hostMaster === true && ctx.bot.role !== "subagent") {
+    sections.computer += `\n\n${hostReady ? HOST_COMPUTER_RULES : HOST_COMPUTER_OFF}`;
+    if (hostReady) {
+      sections.computer += `\n\n${hostRoutingParagraph(routeComputerSurface(String(turnRow?.input?.prompt ?? "")))}`;
+    }
+  }
   let systemPrompt = renderSystemPrompt(sections);
   const computerMode = isComputerModeTask(String(turnRow?.input?.prompt ?? ""));
   const catalogForRole =
@@ -1120,7 +1253,10 @@ ${server.cachedTools
         : catalogForRole.filter(
             (tool) => tool.name !== "GetDynamicTools" && tool.name !== "CallDynamicTool",
           );
-  const toolCatalog = filterCatalogForComputerMode(toolCatalogBase, computerMode);
+  const toolCatalog = filterCatalogForHostMaster(
+    filterCatalogForComputerMode(toolCatalogBase, computerMode),
+    hostReady,
+  );
   const activeToolCatalog = activeSkill
     ? toolCatalog
     : toolCatalog.filter((tool) => tool.name !== "CompleteSkillStep");
@@ -1147,6 +1283,7 @@ ${server.cachedTools
 
   await ctx.db.update(turns).set({ state: "running" }).where(eq(turns.id, ctx.turnId));
   await ctx.redis.set(`run:${ctx.runId}:state`, "running", "EX", 86400);
+  await ctx.redis.set(`agent:${ctx.agentId}:activeRun`, ctx.runId, "EX", 86400);
 
   let stepIndex = 0;
   let skillProgressIndex = 0;
@@ -1342,6 +1479,26 @@ ${server.cachedTools
             content: `[SubagentSteer]\nThe parent agent sent this guidance. Treat it as a task update.\n${steering.slice(0, 2000)}`,
           });
         }
+      }
+      const redirects: string[] = [];
+      for (let steerIndex = 0; steerIndex < 3; steerIndex += 1) {
+        const steered = await ctx.redis.lpop(`run:${ctx.runId}:steer`);
+        if (!steered?.trim()) break;
+        redirects.push(steered.trim().slice(0, 2000));
+      }
+      if (redirects.length) {
+        exchangeMessages.push({
+          role: "user",
+          content: `[UserSteer]\nThe user redirected you mid-task. Follow this instruction now and drop conflicting steps.\n${redirects.join("\n")}`,
+        });
+        ctx.send({
+          type: "activity",
+          agentId: ctx.agentId,
+          runId: ctx.runId,
+          step: stepIndex + 1,
+          stepBudget,
+          label: "Following a new instruction",
+        });
       }
 
       const skillStep = activeSkill?.steps[skillProgressIndex];
@@ -1942,8 +2099,11 @@ ${server.cachedTools
                                         browser: ctx.browser,
                                         computerMode,
                                         signal: executionAbortController.signal,
+                                        hostMaster: hostReady,
                                         localExec: (command, cwd) =>
                                           sendLocalExecRequest(ctx, command, cwd),
+                                        hostComputer: (args) =>
+                                          sendHostComputerRequest(ctx, args, hostControl.machineId),
                                       }),
                                       BROWSER_TOOLS.has(tc.name)
                                         ? ACTION_TIMEOUT_BROWSER_MS
@@ -1974,7 +2134,10 @@ ${server.cachedTools
                   browser: ctx.browser,
                   computerMode,
                   signal: executionAbortController.signal,
+                  hostMaster: hostReady,
                   localExec: (command, cwd) => sendLocalExecRequest(ctx, command, cwd),
+                  hostComputer: (args) =>
+                    sendHostComputerRequest(ctx, args, hostControl.machineId),
                 }),
                 ACTION_TIMEOUT_BROWSER_MS,
                 tc.id,
@@ -2075,7 +2238,8 @@ ${server.cachedTools
             askUser: row.askUser,
             blockedSignature: row.blockedSignature,
             injection: row.injection,
-            modelReply: row.verified === true ? "DONE" : row.verified === false ? "NOT_DONE" : undefined,
+            modelReply:
+              row.verified === true ? "DONE" : row.verified === false ? "NOT_DONE" : undefined,
           });
           managerState = nextManager;
           liveChecklist = checklistFrames(managerState);
@@ -2083,7 +2247,7 @@ ${server.cachedTools
           (tr.result as Record<string, unknown>).validatorReason = validation.reason;
         }
         const shots = toolImages(tr);
-        if (BROWSER_TOOLS.has(tc.name)) {
+        if (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer") {
           const thumb = shots?.[0]?.data;
           const modality = toolModality(tr.result);
           const nextHint = nextActionActivityLabel(tr.result);
@@ -2127,7 +2291,12 @@ ${server.cachedTools
           turnId: ctx.turnId,
           toolName: tc.name,
           paramsHash: createHash("sha256").update(JSON.stringify(tc.args)).digest("hex"),
-          machineId: tc.name === "RequestLocalExec" ? "local" : ctx.vmId,
+          machineId:
+            tc.name === "HostComputer"
+              ? "host"
+              : tc.name === "RequestLocalExec"
+                ? "local"
+                : ctx.vmId,
           approvalStatus,
           outcome: approvalDenied ? "denied" : tr.isError ? "error" : "success",
           errorMessage: tr.isError
@@ -2175,7 +2344,9 @@ ${server.cachedTools
           }
         }
 
-        if (!tr.isError && BROWSER_TOOLS.has(tc.name)) desktopUsedThisTurn = true;
+        if (!tr.isError && (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer")) {
+          desktopUsedThisTurn = true;
+        }
 
         const resultFlags = computerResultFlags(tc.args, tr.result);
         const askUserFlag =
@@ -2623,6 +2794,8 @@ ${server.cachedTools
     });
   } finally {
     clearInterval(cancellationPoll);
+    const active = await ctx.redis.get(`agent:${ctx.agentId}:activeRun`);
+    if (active === ctx.runId) await ctx.redis.del(`agent:${ctx.agentId}:activeRun`);
   }
 }
 

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { BrandThemeId } from "../design/brand-themes.ts";
 
 export function BrandMark({
@@ -7,6 +8,7 @@ export function BrandMark({
   theme?: BrandThemeId;
   size?: number;
 }) {
+  const lensId = `glass-lens-${useId().replace(/:/g, "")}`;
   if (theme === "kitty") {
     return (
       <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
@@ -27,13 +29,13 @@ export function BrandMark({
     return (
       <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
         <defs>
-          <linearGradient id="glass-lens" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={lensId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="#dcebff" stopOpacity="0.95" />
             <stop offset="45%" stopColor="#7eb6ff" stopOpacity="0.55" />
             <stop offset="100%" stopColor="#3a5f9a" stopOpacity="0.35" />
           </linearGradient>
         </defs>
-        <circle cx="16" cy="16" r="12" fill="url(#glass-lens)" stroke="#eef6ff" strokeOpacity="0.7" />
+        <circle cx="16" cy="16" r="12" fill={`url(#${lensId})`} stroke="#eef6ff" strokeOpacity="0.7" />
         <path
           d="M9.5 12.5c2.2-3.4 6.2-4.6 9.8-3.2"
           fill="none"

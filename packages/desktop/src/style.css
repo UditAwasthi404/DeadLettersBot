@@ -1106,6 +1106,138 @@ html[data-platform="win"] .chat-header {
   color: var(--text);
 }
 
+.master-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(12px);
+}
+
+.master-pill.is-live,
+.master-pill.is-paused {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.host-subhead {
+  margin: 18px 0 6px;
+  font-size: 14px;
+}
+
+.host-live-line {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.host-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.host-log li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface-glass, transparent);
+}
+
+.host-log img {
+  width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.host-log strong,
+.host-log small {
+  display: block;
+}
+
+.host-log small {
+  color: var(--text-muted);
+}
+
+.workspace-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.workspace-crumb strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-base);
+}
+
+.chat-skeleton {
+  display: grid;
+  gap: 18px;
+  width: min(560px, 100%);
+  margin: 28px auto;
+}
+
+.welcome-hint {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.welcome-hint kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--surface-glass, var(--bg-highlight));
+  color: var(--text-subdued);
+}
+
+.welcome.is-offline .welcome-eyebrow {
+  color: var(--text-base);
+  background: var(--warning-soft);
+  border-color: var(--warning);
+}
+
+.message.is-streaming .markdown-content > p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  vertical-align: text-bottom;
+  animation: stream-blink 1s steps(2, end) infinite;
+}
+
+@keyframes stream-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
 .chat-header span,
 .page-subtitle {
   color: var(--text-3);

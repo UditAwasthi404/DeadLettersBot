@@ -244,6 +244,7 @@ describe("Phase 1 e2e", () => {
       skills: [] as string[],
       tools: [] as string[],
       localMachineAccess: "always_confirm" as const,
+      hostMaster: false,
       retainData: true,
       memorySettings: { agentScope: true, userScope: true, projectScope: false },
       approvalSettings: {

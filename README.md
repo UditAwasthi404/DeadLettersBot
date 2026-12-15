@@ -203,12 +203,35 @@ Create a connected app, enable OAuth, turn on **Require Proof Key for Code Excha
 
 Restart Compose with the command above. In the desktop app, open **Connectors** and choose **Connect**. Approve the action when a bot calls `ConnectorCall`; sending mail, changing a calendar, and writing files ask for approval. A normal Drive upload may use `text/plain` or `text/plain; charset=utf-8`. Both are accepted.
 
+## Master bot
+
+One bot can be the **master**. It controls this computer: it sees the real screen and moves the real mouse and keyboard in any app. Every other bot keeps using its own browser VM. The master bot can still use that VM when a task is only a website.
+
+Host control is **off** until you turn it on. In Settings, open **This computer**, choose the master bot, and turn on **Control this computer**. The app explains what that allows before it starts. Marking a bot as master is also available when you create a bot. Only one bot on the account can be master; choosing another clears the previous one.
+
+The desktop app asks for permission when you turn this on:
+
+- **Windows:** no extra privacy toggle. The app captures the screen with Electron and sends input from the main process. A border stays on screen while the master bot is in control.
+- **macOS:** macOS asks for **Screen Recording** (so the bot can see the display) and **Accessibility** (so it can move the pointer and type). Grant both to DeadLetterBot. Window focus and launching apps also use System Events.
+- **Linux:** screen capture uses the desktop session. Typing and clicking use `xdotool` when it is installed; listing windows uses `wmctrl` when it is installed.
+
+Safety controls, all on by default:
+
+- **Kill switch.** `Ctrl+Alt+Shift+K` (on macOS, `⌘+Alt+Shift+K`) works even when DeadLetterBot is not focused. Pressing **Esc twice** while the bot is moving the pointer also stops it, and so does the **Stop** button on the overlay and in the chat. Stopping halts input immediately and ends that run.
+- **On-screen border.** A click-through border, the current action, and a marker where the pointer is about to click stay above other windows.
+- **You take over.** If you move the mouse or type, the bot pauses and does not resume until you press **Resume**.
+- **Confirmation.** Sending a message or email, paying, deleting files, typing into a password field, running a terminal command, and changing system settings ask first. Turn individual categories off under **Ask before**.
+- **Action log.** Every host action is stored with the time and a thumbnail when one was captured. It is listed under **This computer**.
+- The screen is not captured or sent while host control is off.
+
+Routing: a task that names this PC, a local app, or a local file uses the master bot's host tools. A web-only task stays on the VM browser. Apply the database migration (`pnpm db:migrate`) so the master flag can be saved.
+
 ## Workspace
 
 - `packages/box-host` — HTTP/WebSocket gateway, turn runner, queue worker, API routes.
 - `packages/agent-core` — prompt assembly, tool catalog, permissions and dispatch.
 - `packages/inference` — xAI, OpenAI, Anthropic, Gemini, OpenRouter, OpenAI-compatible, Ollama, mock, and fallback providers.
-- `packages/tools` — browser, web, file, shell and MCP client tools.
+- `packages/tools` — browser, web, file, shell, host computer, and MCP client tools.
 - `packages/shared` — protocol types, Drizzle schema, PostgreSQL, Redis and blob storage.
 - `packages/memory` — PostgreSQL memory store.
 - `packages/routines` — cron expression parser.

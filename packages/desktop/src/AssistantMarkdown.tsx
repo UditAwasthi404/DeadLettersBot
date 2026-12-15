@@ -1,6 +1,62 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Check, Copy } from "./design/icons/index.ts";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactElement,
+  type ReactNode,
+  isValidElement,
+  useState,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+
+function CodeFence({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="md-fence">
+      <div className="md-fence-bar">
+        <span>{language}</span>
+        <button
+          type="button"
+          className="md-fence-copy"
+          onClick={() => {
+            void navigator.clipboard.writeText(code).then(
+              () => {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1400);
+              },
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function fenceFromPre(children: ReactNode): { language: string; code: string } | null {
+  const nodes = Array.isArray(children) ? children : [children];
+  const codeNode = nodes.find((node) => isValidElement(node)) as
+    | ReactElement<{ className?: string; children?: ReactNode }>
+    | undefined;
+  if (!codeNode) return null;
+  const className = codeNode.props.className ?? "";
+  const language = /language-([\w+-]+)/.exec(className)?.[1] ?? "text";
+  const code = String(codeNode.props.children ?? "").replace(/\n$/, "");
+  return { language, code };
+}
+
+function MarkdownPre({ children }: { children?: ReactNode }) {
+  const fence = fenceFromPre(children);
+  if (!fence) return <pre>{children}</pre>;
+  return <CodeFence language={fence.language} code={fence.code} />;
+}
 
 function MarkdownBody({
   content,
@@ -21,6 +77,7 @@ function MarkdownBody({
       skipHtml
       remarkPlugins={[remarkGfm]}
       components={{
+        pre: MarkdownPre,
         a: ({ href, children }) => {
           const citation = href?.match(/^#source-(\d+)$/);
           if (citation) {

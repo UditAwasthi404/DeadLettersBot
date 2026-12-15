@@ -44,6 +44,8 @@ type ChatMessageProps = {
   botName: string;
   /** First assistant message in a run of replies. */
   heading?: boolean;
+  /** True while this reply is still being written for the active run. */
+  streaming?: boolean;
   onEdit?: (item: ChatMessageData) => void;
   onRetry?: () => void;
   onRoutine?: () => void;
@@ -95,6 +97,7 @@ function ChatMessageView({
   index,
   botName,
   heading = false,
+  streaming = false,
   onEdit,
   onRetry,
   onRoutine,
@@ -141,11 +144,14 @@ function ChatMessageView({
               <Wrench size={13} aria-hidden="true" />
             )}
             {item.toolName}
+            {awaitingApproval ? <span className="tool-approval-badge">Needs you</span> : null}
           </summary>
           {awaitingApproval && (
-            <p className="tool-approval-note">Review this request before the agent continues.</p>
+            <p className="tool-approval-note">
+              This agent is paused until you allow or deny the action.
+            </p>
           )}
-          <pre>{item.content}</pre>
+          <pre className="tool-payload">{item.content}</pre>
           {item.approval && (
             <div className="approval-actions">
               <Button
@@ -173,7 +179,7 @@ function ChatMessageView({
   return (
     <article
       data-message-id={item.id}
-      className={`message ${item.role}${heading ? " is-heading" : ""}`}
+      className={`message ${item.role}${heading ? " is-heading" : ""}${streaming ? " is-streaming" : ""}`}
       style={{ "--stagger": index } as React.CSSProperties}
     >
       {assistant && heading ? (

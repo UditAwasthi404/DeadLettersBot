@@ -1,5 +1,5 @@
 import { Dialog } from "@radix-ui/themes";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { type SearchableCommand, searchCommands } from "./command-search.ts";
 import { t } from "./i18n/index.ts";
 
@@ -36,8 +36,10 @@ export function CommandPalette({
       }}
     >
       <Dialog.Content className="command-content" aria-describedby="command-description">
-        <Dialog.Title>{t("commandTitle")}</Dialog.Title>
-        <Dialog.Description id="command-description">{t("commandDescription")}</Dialog.Description>
+        <Dialog.Title className="command-sr">{t("commandTitle")}</Dialog.Title>
+        <Dialog.Description id="command-description" className="command-sr">
+          {t("commandDescription")}
+        </Dialog.Description>
         <input
           className="command-input"
           aria-label={t("openSearch")}
@@ -65,30 +67,45 @@ export function CommandPalette({
           }}
         />
         <div className="command-list" id="command-options" aria-label={t("commandTitle")}>
-          {matches.map((command, itemIndex) => (
-            <button
-              key={command.id}
-              type="button"
-              id={`command-option-${itemIndex}`}
-              className="command-option"
-              aria-current={selected === itemIndex ? "true" : undefined}
-              tabIndex={-1}
-              onPointerMove={() => setIndex(itemIndex)}
-              onClick={() => choose(command)}
-            >
-              <span>
-                {command.label}
-                <small className="command-group"> · {command.group}</small>
-              </span>
-              {command.shortcut && <kbd>{command.shortcut}</kbd>}
-            </button>
-          ))}
+          {matches.map((command, itemIndex) => {
+            const showGroup = itemIndex === 0 || matches[itemIndex - 1]?.group !== command.group;
+            return (
+              <Fragment key={command.id}>
+                {showGroup ? (
+                  <div className="command-section" role="presentation">
+                    {command.group}
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  id={`command-option-${itemIndex}`}
+                  className="command-option"
+                  aria-current={selected === itemIndex ? "true" : undefined}
+                  tabIndex={-1}
+                  onPointerMove={() => setIndex(itemIndex)}
+                  onClick={() => choose(command)}
+                >
+                  <span>{command.label}</span>
+                  {command.shortcut ? <kbd>{command.shortcut}</kbd> : null}
+                </button>
+              </Fragment>
+            );
+          })}
         </div>
         {!matches.length && (
           <p className="command-empty" aria-live="polite">
             {t("commandEmpty")}
           </p>
         )}
+        <p className="command-hint">
+          <kbd>↑</kbd>
+          <kbd>↓</kbd>
+          <span>move</span>
+          <kbd>Enter</kbd>
+          <span>open</span>
+          <kbd>Esc</kbd>
+          <span>close</span>
+        </p>
       </Dialog.Content>
     </Dialog.Root>
   );

@@ -1,6 +1,7 @@
 import { Button } from "@radix-ui/themes";
 import { ArrowUpRight, Link2, ListChecks, Search, Sparkles } from "../design/icons/index.ts";
-import heroImage from "../assets/agent-desk.jpg";
+import { welcomeImageFor } from "../design/theme-rasters.ts";
+import { useOptionalThemeMode } from "../theme.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
 export const WELCOME_SUGGESTIONS = [
@@ -19,22 +20,36 @@ export function Welcome({
   disabled: boolean;
   onPick: (suggestion: string) => void;
 }) {
+  const theme = useOptionalThemeMode();
+  const hero = welcomeImageFor(theme?.brandTheme ?? "deadletter");
   return (
-    <div className="welcome">
+    <div className={`welcome${disabled ? " is-offline" : ""}`}>
       <div className="welcome-hero">
-        <img src={heroImage} alt="" />
+        <img className={hero.rendered ? "is-rendered" : undefined} src={hero.src} alt="" />
         <span className="welcome-hero-glow" aria-hidden="true" />
         <AgentAvatar name={botName ?? "Kitty"} size="xl" />
       </div>
       <span className="welcome-eyebrow">
         <span className="welcome-eyebrow-dot" aria-hidden="true" />
-        {botName ? `${botName} is ready` : "Let's go"}
+        {disabled ? "Workspace offline" : botName ? `${botName} is ready` : "Let's go"}
       </span>
-      <h1>{botName ? `Hey! Message ${botName}` : "What do you want to get done?"}</h1>
+      <h1>
+        {disabled
+          ? "Connect a workspace to begin"
+          : botName
+            ? `Hey! Message ${botName}`
+            : "What do you want to get done?"}
+      </h1>
       <p>
-        Pick a prompt or type your own. Your bot can browse, click, and handle the busywork —
-        then check in when it needs you.
+        {disabled
+          ? "Open the account menu at the bottom of the library and point this app at your gateway. Agents, chats, and the computer show up once that connection is live."
+          : "Pick a prompt or type your own. Your bot can browse, click, and handle the busywork — then check in when it needs you."}
       </p>
+      {disabled ? null : (
+        <p className="welcome-hint">
+          Jump anywhere from the title bar search, or press <kbd>Ctrl</kbd> <kbd>K</kbd>.
+        </p>
+      )}
       <div className="suggestion-row">
         {WELCOME_SUGGESTIONS.map(({ label, Icon }) => (
           <Button

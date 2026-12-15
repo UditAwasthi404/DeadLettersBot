@@ -33,7 +33,7 @@ export function ActivityGroup({
 
   return (
     <article
-      className={`message activity-row activity-summary-row${exiting ? " is-exiting" : ""}${open ? " is-open" : ""}`}
+      className={`message activity-row activity-summary-row is-${status}${exiting ? " is-exiting" : ""}${open ? " is-open" : ""}`}
     >
       <button
         type="button"
@@ -51,9 +51,14 @@ export function ActivityGroup({
               <li
                 key={step.id}
                 className={
-                  /"error"\s*:|did not finish|timed out|blocked/i.test(step.content)
-                    ? "is-failed"
-                    : undefined
+                  [
+                    step.role === "tool" ? "is-tool" : "is-note",
+                    /"error"\s*:|did not finish|timed out|blocked/i.test(step.content)
+                      ? "is-failed"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
                 }
               >
                 <span>

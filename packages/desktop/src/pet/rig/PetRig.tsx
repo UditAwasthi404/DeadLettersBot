@@ -1,9 +1,9 @@
 import type { DragEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import type { BrandThemeId } from "../../design/brand-themes.ts";
-import type { PetMood, PetSize } from "../types.ts";
 import { DeadletterSkin } from "../skins/deadletter.tsx";
 import { KittySkin } from "../skins/kitty.tsx";
 import { UltronSkin } from "../skins/ultron.tsx";
+import type { PetMood, PetSize } from "../types.ts";
 
 const SKINS = {
   kitty: KittySkin,
@@ -17,6 +17,7 @@ export function PetRig({
   size,
   queuedCount,
   skin,
+  dragging = false,
   onActivate,
   onPointerDown,
   onPointerMove,
@@ -29,6 +30,8 @@ export function PetRig({
   size: PetSize;
   queuedCount: number;
   skin: BrandThemeId;
+  /** True while the pet window is being carried. Swaps rendered skins to the drag pose. */
+  dragging?: boolean;
   onActivate: () => void;
   onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerMove: (event: PointerEvent<HTMLButtonElement>) => void;
@@ -65,7 +68,7 @@ export function PetRig({
         aria-hidden="true"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <Skin mood={mood} queuedCount={queuedCount} />
+        <Skin mood={mood} queuedCount={queuedCount} dragging={dragging} />
       </svg>
     </button>
   );
