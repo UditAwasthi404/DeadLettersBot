@@ -11,7 +11,8 @@ coverage/
 packages/desktop/test-results/
 *.tsbuildinfo
 .tmp/
-.tmp-vm-config.json
+.tmp-*
+bun.lock
 tmp/
 .qoder/
 .kiro/
