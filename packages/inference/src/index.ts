@@ -19,6 +19,7 @@ export {
 } from "./providers/compatible.ts";
 export { geminiProvider, googleProvider, GoogleSession } from "./providers/google.ts";
 export { mockProvider, MockSession } from "./providers/mock.ts";
+export { nvidiaProvider, NvidiaSession } from "./providers/nvidia.ts";
 export { ollamaProvider, OllamaSession } from "./providers/ollama.ts";
 export { openaiProvider, OpenAISession } from "./providers/openai.ts";
 export { openrouterProvider, OpenRouterSession } from "./providers/openrouter.ts";

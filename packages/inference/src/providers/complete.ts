@@ -41,16 +41,23 @@ export async function* streamProvider(
   // xAI, Gemini, OpenRouter, Ollama, and other compatible servers speak Chat Completions.
   // OpenAI's own default in this SDK is the Responses API.
   const model = spec.wire === "responses" ? client(spec.model) : client.chat(spec.model);
-  const cache =
-    options?.promptCacheKey && (spec.id === "openai" || spec.id === "xai")
-      ? { providerOptions: { openai: { promptCacheKey: options.promptCacheKey } } }
-      : {};
+  const openaiOptions: Record<string, string> = {};
+  if (options?.promptCacheKey && (spec.id === "openai" || spec.id === "xai")) {
+    openaiOptions.promptCacheKey = options.promptCacheKey;
+  }
+  if (spec.reasoningEffort) {
+    openaiOptions.reasoningEffort = spec.reasoningEffort;
+  }
   const result = streamText({
     model,
     allowSystemInMessages: true,
     messages: toCoreMessages(prepared),
     tools: spec.capabilities.tools ? toToolSet(tools) : undefined,
-    ...cache,
+    ...(spec.maxTokens !== undefined ? { maxOutputTokens: spec.maxTokens } : {}),
+    ...(spec.seed !== undefined ? { seed: spec.seed } : {}),
+    ...(Object.keys(openaiOptions).length > 0
+      ? { providerOptions: { openai: openaiOptions } }
+      : {}),
     stopWhen: stepCountIs(1),
   });
   yield* mapFullStream(result, spec.id);

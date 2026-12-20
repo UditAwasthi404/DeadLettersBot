@@ -51,7 +51,7 @@ import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { UpdateBanner } from "./UpdateBanner.tsx";
 import { appendAssistantDelta } from "./append-assistant-delta.ts";
-import { activityLabel } from "./chat-transcript.ts";
+import { activityLabel, deduplicateTranscriptItems } from "./chat-transcript.ts";
 import { CommandPalette } from "./command-palette.tsx";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import {
@@ -8070,16 +8070,16 @@ function parseConversationList(value: unknown): ConversationListItem[] {
 }
 
 function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
-  return items
-    .filter(
+  return deduplicateTranscriptItems(
+    items.filter(
       (item) =>
         item &&
         typeof item.id === "string" &&
         typeof item.runId === "string" &&
         (item.role === "user" || item.role === "assistant" || item.role === "tool") &&
         typeof item.content === "string",
-    )
-    .map((item) => {
+    ),
+  ).map((item) => {
       if (item.role !== "tool") return item;
       const fromField =
         item.file &&
@@ -8098,7 +8098,11 @@ function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
 }
 
 function mergeHistoryWithLive(history: ChatItem[], current: ChatItem[]): ChatItem[] {
-  const live = current.filter((item) => {
+  const seen = new Set(history.map((item) => `${item.id}:${item.role}`));
+  const live = deduplicateTranscriptItems(current).filter((item) => {
+    const key = `${item.id}:${item.role}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
     if (item.role === "tool" && !history.some((saved) => saved.id === item.id)) return true;
     if (item.nonce && history.some((saved) => saved.nonce === item.nonce)) return false;
     return !history.some(

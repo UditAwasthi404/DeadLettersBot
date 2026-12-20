@@ -52,6 +52,18 @@ export type WindowRange = {
   paddingBottom: number;
 };
 
+export function deduplicateTranscriptItems<T extends { id: string; role: string }>(
+  items: readonly T[],
+): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = `${item.id}:${item.role}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export type GroupTranscriptOptions = {
   /** When set, the open turn for this run stays live (no final bubble yet). */
   activeRunId?: string;
