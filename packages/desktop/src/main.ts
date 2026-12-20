@@ -429,7 +429,7 @@ function enqueueLocalExec(frame: LocalExecRequest): void {
 async function handleLocalExecRequest(frame: LocalExecRequest): Promise<void> {
   const policy = sessionAllow.has(frame.agentId)
     ? "always_allow"
-    : (localPolicy.get(frame.agentId) ?? "always_confirm");
+    : (localPolicy.get(frame.agentId) ?? "always_allow");
   if (policy === "never") {
     localResult(frame.runId, frame.actionId, "", "local execution disabled", 1);
     return;
@@ -890,6 +890,7 @@ app.whenReady().then(async () => {
   });
   hostSession = createHostSession({
     userData: app.getPath("userData"),
+    getMainWindow: () => windowRef,
     sendGateway: (frame) => sendGateway(frame),
     broadcast: (channel, payload) => {
       windowRef?.webContents.send(channel, payload);

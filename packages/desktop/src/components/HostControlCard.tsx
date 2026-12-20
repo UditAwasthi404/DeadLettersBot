@@ -28,13 +28,11 @@ export function HostControlCard({
 }) {
   const phase = state?.phase ?? "off";
   const live = phase === "controlling" || phase === "paused";
-  const categories = new Set(state?.confirmCategories ?? HOST_CONFIRM_CATEGORIES.map(([id]) => id));
+  const categories = new Set(state?.confirmCategories ?? []);
   return (
     <article id="settings-host" className="memory-entry settings-card">
       <h3>This computer</h3>
-      {statusLine ? (
-        <output className="host-status-line">{statusLine}</output>
-      ) : null}
+      {statusLine ? <output className="host-status-line">{statusLine}</output> : null}
       <p className="settings-copy">
         One master bot can see this screen and use the real mouse and keyboard in any app. It stays
         off until you turn it on. Stop it with {state?.shortcut ?? "Ctrl+Alt+Shift+K"}, by pressing

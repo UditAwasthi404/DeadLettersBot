@@ -4,13 +4,16 @@
  * The screen is never captured unless host control is on.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, unlink, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   BrowserWindow,
   desktopCapturer,
   globalShortcut,
   ipcMain,
+  nativeImage,
   screen,
   systemPreferences,
 } from "electron";
@@ -18,6 +21,7 @@ import {
   CONFIRM_CATEGORIES,
   type ConfirmCategory,
   DEFAULT_CONFIRM_CATEGORIES,
+  HOST_TAKEOVER_GRACE_MS,
   type HostDisplay,
   type HostExecState,
   type HostFrame,
@@ -25,21 +29,22 @@ import {
   type HostPhase,
   KILL_SHORTCUT,
   type MouseSpeed,
+  armHostGrace,
   buildHostLogEntry,
   describeHostAction,
-  HOST_TAKEOVER_GRACE_MS,
-  armHostGrace,
   detectUserClick,
   detectUserKey,
   detectUserMouse,
-  shouldAutoResumeHostPause,
   downscaleSize,
   executeHostRequest,
   frameSample,
   initialKillSwitch,
   reduceKillSwitch,
+  shouldAutoResumeHostPause,
 } from "./host-computer";
 import { createHostDriver } from "./host-driver";
+import { createIconDetector } from "./host-icons";
+import { type HostMarkBox, mergeMarks, paintMarks } from "./host-marks";
 
 export interface HostPublicState {
   optedIn: boolean;
@@ -124,12 +129,16 @@ export interface HostSession {
 
 export function createHostSession(options: {
   userData: string;
+  getMainWindow?: () => BrowserWindow | null;
   sendGateway: (frame: unknown) => boolean;
   broadcast: (channel: string, payload: unknown) => void;
 }): HostSession {
   const settingsPath = join(options.userData, "host-control.json");
   const settings = readSettings(settingsPath);
-  const driver = createHostDriver(join(options.userData, "host-helper"));
+  const driver = createHostDriver(join(options.userData, "host-helper"), process.pid);
+  const icons = createIconDetector(options.userData);
+  const markDir = join(options.userData, "host-marks");
+  let minimizedMainForRun = false;
   let phase: HostPhase = settings.optedIn ? "idle" : "off";
   let helper: HostPublicState["helper"] = settings.optedIn ? "unknown" : "off";
   let helperError = "";
@@ -140,6 +149,25 @@ export function createHostSession(options: {
   let runId = "";
   let agentId = "";
   let halted = false;
+  const recentClicks: { last: { x: number; y: number; at: number; name: string } | null } = {
+    last: null,
+  };
+  const screenMarks: { list: import("./host-computer").HostMark[] } = { list: [] };
+  let cachedElements: {
+    items: import("./host-computer").HostElement[];
+    at: number;
+  } | null = null;
+  const invalidateElementsCache = () => {
+    cachedElements = null;
+  };
+  const readElements = async () => {
+    if (cachedElements && Date.now() - cachedElements.at < 2_000) {
+      return cachedElements.items;
+    }
+    const items = await driver.elements();
+    cachedElements = { items, at: Date.now() };
+    return items;
+  };
   let pendingUser: "mouse" | "key" | null = null;
   let frame: HostFrame | null = null;
   let hash: string | null = null;
@@ -208,10 +236,16 @@ export function createHostSession(options: {
   }
 
   function setPhase(next: HostPhase): void {
-    if (next === "controlling" && phase !== "controlling") extendGrace();
+    const enteringControl = next === "controlling" && phase !== "controlling";
+    if (enteringControl) extendGrace();
     phase = next;
     killState = reduceKillSwitch(killState, { type: "session", session: next }).state;
     if (next === "controlling") {
+      const mainWin = options.getMainWindow?.() ?? null;
+      if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
+        mainWin.minimize();
+        minimizedMainForRun = true;
+      }
       registerEscape();
       startPoll();
       showChrome();
@@ -224,6 +258,14 @@ export function createHostSession(options: {
       stopPoll();
       hideChrome();
       action = "";
+      if (minimizedMainForRun) {
+        const mainWin = options.getMainWindow?.() ?? null;
+        if (mainWin && !mainWin.isDestroyed()) {
+          if (mainWin.isMinimized()) mainWin.restore();
+          mainWin.show();
+        }
+        minimizedMainForRun = false;
+      }
     }
     paintChip();
     emitStatus();
@@ -519,7 +561,158 @@ export function createHostSession(options: {
       jpeg = resized.toJPEG(quality);
     }
     const thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
-    return { jpeg, thumb, width: scaled.width, height: scaled.height };
+    let perception: Awaited<ReturnType<typeof labelScreen>> = { marks: [] };
+    try {
+      perception = await labelScreen(
+        display,
+        source.thumbnail,
+        resized,
+        scaled.width,
+        scaled.height,
+      );
+    } catch {
+      // A labeling failure must not undo a click that already happened.
+      perception = { marks: [] };
+    }
+    const marks = perception.marks;
+    let marked = jpeg;
+    if (marks.length) {
+      const bitmap = Buffer.from(resized.toBitmap());
+      paintMarks(bitmap, scaled.width, scaled.height, marks);
+      const painted = nativeImage.createFromBitmap(bitmap, {
+        width: scaled.width,
+        height: scaled.height,
+      });
+      marked = painted.toJPEG(Math.max(quality, 55));
+    }
+    return {
+      jpeg: marked,
+      thumb,
+      width: scaled.width,
+      height: scaled.height,
+      marks,
+      ...(perception.rawElements ? { rawElements: perception.rawElements } : {}),
+      ...(perception.frontWindow ? { frontWindow: perception.frontWindow } : {}),
+    };
+  }
+
+  async function labelScreen(
+    display: HostDisplay,
+    full: Electron.NativeImage,
+    shot: Electron.NativeImage,
+    width: number,
+    height: number,
+  ): Promise<{
+    marks: ReturnType<typeof mergeMarks>;
+    rawElements?: import("./host-computer").HostElement[];
+    frontWindow?: string;
+  }> {
+    if (process.platform !== "win32") return { marks: [] };
+    mkdirSync(markDir, { recursive: true });
+    // Unique names: the previous OCR or detector may still hold the last file open.
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const fullPath = join(markDir, `full-${stamp}.jpg`);
+    const shotPath = join(markDir, `shot-${stamp}.jpg`);
+    const fullSize = full.getSize();
+    try {
+      writeFileSync(fullPath, full.toJPEG(72));
+      writeFileSync(shotPath, shot.toJPEG(72));
+    } catch {
+      return { marks: [] };
+    }
+    const scaleX = fullSize.width > 0 ? width / fullSize.width : 1;
+    const scaleY = fullSize.height > 0 ? height / fullSize.height : 1;
+    const boxes: HostMarkBox[] = [];
+    let rawElements: import("./host-computer").HostElement[] | undefined;
+    let frontWindow: string | undefined;
+    try {
+      const [iconBoxes, perceived] = await Promise.all([
+        icons.detect(shotPath).catch(() => []),
+        driver.perceive(fullPath).catch(() => null),
+      ]);
+      if (perceived) {
+        rawElements = perceived.elements;
+        cachedElements = { items: perceived.elements, at: Date.now() };
+        if (perceived.front) frontWindow = perceived.front;
+        for (const element of perceived.elements) {
+          const left = (element.x - display.physicalX) * scaleX;
+          const top = (element.y - display.physicalY) * scaleY;
+          boxes.push({
+            name: element.name,
+            source: "uia",
+            role: element.role,
+            left,
+            top,
+            w: element.w * scaleX,
+            h: element.h * scaleY,
+          });
+        }
+        for (const line of perceived.lines) {
+          boxes.push({
+            name: line.text,
+            source: "ocr",
+            left: line.x * scaleX,
+            top: line.y * scaleY,
+            w: line.w * scaleX,
+            h: line.h * scaleY,
+          });
+        }
+      } else {
+        try {
+          const found = await driver.elements();
+          rawElements = found;
+          cachedElements = { items: found, at: Date.now() };
+          for (const element of found) {
+            const left = (element.x - display.physicalX) * scaleX;
+            const top = (element.y - display.physicalY) * scaleY;
+            boxes.push({
+              name: element.name,
+              source: "uia",
+              role: element.role,
+              left,
+              top,
+              w: element.w * scaleX,
+              h: element.h * scaleY,
+            });
+          }
+        } catch {
+          // Marks still come from OCR and the icon detector.
+        }
+        try {
+          const lines = await driver.ocr(fullPath);
+          for (const line of lines) {
+            boxes.push({
+              name: line.text,
+              source: "ocr",
+              left: line.x * scaleX,
+              top: line.y * scaleY,
+              w: line.w * scaleX,
+              h: line.h * scaleY,
+            });
+          }
+        } catch {
+          // OCR is optional.
+        }
+      }
+      for (const icon of iconBoxes) {
+        boxes.push({
+          name: "icon",
+          source: "icon",
+          left: icon.left,
+          top: icon.top,
+          w: icon.w,
+          h: icon.h,
+        });
+      }
+    } finally {
+      unlink(fullPath, () => undefined);
+      unlink(shotPath, () => undefined);
+    }
+    return {
+      marks: mergeMarks(boxes),
+      ...(rawElements ? { rawElements } : {}),
+      ...(frontWindow ? { frontWindow } : {}),
+    };
   }
 
   async function handle(request: HostComputerRequest): Promise<void> {
@@ -531,8 +724,12 @@ export function createHostSession(options: {
     runId = request.runId;
     agentId = request.agentId;
     if (phase === "idle" || phase === "off") pauseHeld = false;
+    const wasMinimizedBefore = minimizedMainForRun;
     if (settings.optedIn && phase !== "paused") setPhase("controlling");
     else emitStatus();
+    if (!wasMinimizedBefore && minimizedMainForRun) {
+      await sleep(160);
+    }
     options.sendGateway({
       type: "hostComputerProgress",
       agentId: request.agentId,
@@ -554,6 +751,8 @@ export function createHostSession(options: {
       displays: listDisplays(),
       frame,
       hash,
+      recent: recentClicks,
+      marks: screenMarks,
       halted: () => halted,
       pollUser: () => {
         const kind = pendingUser;
@@ -571,6 +770,9 @@ export function createHostSession(options: {
           width: shot.width,
           height: shot.height,
           hash: frameSample(shot.jpeg),
+          marks: shot.marks,
+          ...(shot.rawElements ? { rawElements: shot.rawElements } : {}),
+          ...(shot.frontWindow ? { frontWindow: shot.frontWindow } : {}),
         };
       },
       pointer: async () => {
@@ -589,12 +791,14 @@ export function createHostSession(options: {
         }
       },
       button: async (button, count) => {
+        invalidateElementsCache();
         const now = Date.now();
         botTypedAt = now;
         botClickedAt = now;
         await driver.button(button, count);
       },
       drag: async (path, delayMs) => {
+        invalidateElementsCache();
         for (const point of path) {
           commanded = { x: point.dipX, y: point.dipY };
           commandedAt = Date.now();
@@ -603,22 +807,53 @@ export function createHostSession(options: {
         await driver.drag(path.map((point) => ({ x: point.x, y: point.y })));
         if (delayMs) await sleep(Math.min(delayMs, 16));
       },
-      scroll: (dx, dy) => driver.scroll(dx, dy),
+      scroll: async (dx, dy) => {
+        invalidateElementsCache();
+        await driver.scroll(dx, dy);
+      },
       typeText: async (text) => {
+        invalidateElementsCache();
         botTypedAt = Date.now();
         await driver.typeText(text);
       },
       key: async (tokens) => {
+        invalidateElementsCache();
         botTypedAt = Date.now();
         await driver.key(tokens);
       },
       windows: () => driver.windows(),
       frontWindow: () => driver.frontWindow(),
-      focusWindow: (id) => driver.focusWindow(id),
-      launchApp: (target) => driver.launchApp(target),
+      focusWindow: async (id) => {
+        invalidateElementsCache();
+        await driver.focusWindow(id);
+      },
+      launchApp: async (target) => {
+        invalidateElementsCache();
+        return await driver.launchApp(target);
+      },
+      ...(process.platform === "win32"
+        ? {
+            elements: () => readElements(),
+            nameAt: (x: number, y: number) => driver.nameAt(x, y),
+            windowAt: (x: number, y: number) => driver.windowAt(x, y),
+          }
+        : {}),
+      runCommand: async (command, timeoutMs) => {
+        invalidateElementsCache();
+        return await runHostCommand(command, timeoutMs);
+      },
+      wait: (ms) => sleep(ms),
     });
     frame = result.frame;
     hash = result.hash;
+    if (result.needsConfirmation && minimizedMainForRun) {
+      const mainWin = options.getMainWindow?.() ?? null;
+      if (mainWin && !mainWin.isDestroyed()) {
+        if (mainWin.isMinimized()) mainWin.restore();
+        mainWin.show();
+      }
+      minimizedMainForRun = false;
+    }
     if (result.paused) {
       pendingUser = result.takeover ?? "mouse";
       if (phase === "controlling") setPhase("paused");
@@ -661,6 +896,13 @@ export function createHostSession(options: {
   }
 
   function start(): void {
+    try {
+      for (const name of readdirSync(markDir)) {
+        if (name.endsWith(".jpg")) unlink(join(markDir, name), () => undefined);
+      }
+    } catch {
+      // markDir may not exist yet.
+    }
     registerKillShortcut();
     ipcMain.handle("host:getState", () => state());
     ipcMain.handle("host:getLog", () => log.slice(0, 50));
@@ -670,13 +912,17 @@ export function createHostSession(options: {
       if (on) await promptPermissions();
       if (!on) {
         driver.stop();
+        icons.stop();
         helper = "off";
         helperError = "";
         setPhase("off");
       } else if (phase === "off") setPhase("idle");
       persist();
       registerKillShortcut();
-      if (on) await refreshHelper();
+      if (on) {
+        icons.warmup();
+        await refreshHelper();
+      }
       publishState();
       emitStatus();
       return state();
@@ -733,6 +979,7 @@ export function createHostSession(options: {
       if (phase === "controlling" || phase === "paused") showChrome();
     });
     if (settings.optedIn) {
+      icons.warmup();
       void refreshHelper().then(() => publishState());
     }
     heartbeat = setInterval(() => {
@@ -789,6 +1036,7 @@ export function createHostSession(options: {
       unregisterEscape();
       if (globalShortcut.isRegistered(KILL_SHORTCUT)) globalShortcut.unregister(KILL_SHORTCUT);
       driver.stop();
+      icons.stop();
       for (const win of overlays.values()) {
         if (!win.isDestroyed()) win.close();
       }
@@ -834,6 +1082,42 @@ async function promptPermissions(): Promise<void> {
   }
 }
 
+function runHostCommand(
+  command: string,
+  timeoutMs: number,
+): Promise<{ exitCode: number | null; output: string; timedOut: boolean }> {
+  const [file, args] =
+    process.platform === "win32"
+      ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command]]
+      : ["/bin/sh", ["-c", command]];
+  return new Promise((resolve) => {
+    const chunks: string[] = [];
+    let size = 0;
+    let timedOut = false;
+    const child = spawn(file, args, { cwd: homedir(), windowsHide: true });
+    const collect = (data: Buffer) => {
+      if (size > 200_000) return;
+      const text = data.toString("utf8");
+      size += text.length;
+      chunks.push(text);
+    };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ exitCode: null, output: error.message, timedOut: false });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ exitCode: code, output: chunks.join(""), timedOut });
+    });
+  });
+}
+
 function isCategory(value: unknown): value is ConfirmCategory {
   return typeof value === "string" && (CONFIRM_CATEGORIES as readonly string[]).includes(value);
 }
@@ -841,7 +1125,7 @@ function isCategory(value: unknown): value is ConfirmCategory {
 function readSettings(path: string): StoredSettings {
   const fallback: StoredSettings = {
     optedIn: false,
-    mouseSpeed: "fast",
+    mouseSpeed: "instant",
     confirmCategories: [...DEFAULT_CONFIRM_CATEGORIES],
     masterBotId: null,
     machineId: cryptoRandom(),
@@ -851,9 +1135,11 @@ function readSettings(path: string): StoredSettings {
     return {
       optedIn: parsed.optedIn === true,
       mouseSpeed:
-        parsed.mouseSpeed === "instant" || parsed.mouseSpeed === "visible"
+        parsed.mouseSpeed === "instant" ||
+        parsed.mouseSpeed === "fast" ||
+        parsed.mouseSpeed === "visible"
           ? parsed.mouseSpeed
-          : "fast",
+          : "instant",
       confirmCategories: Array.isArray(parsed.confirmCategories)
         ? parsed.confirmCategories.filter(isCategory)
         : [...DEFAULT_CONFIRM_CATEGORIES],

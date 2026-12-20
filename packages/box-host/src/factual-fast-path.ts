@@ -36,6 +36,8 @@ export function lookupMissed(tool: string, result: unknown, isError: boolean): b
   return typeof text !== "string" || text.trim().length === 0;
 }
 
+const REPEATABLE_HOST_POLL_ACTIONS = new Set(["wait", "screenshot", "elements", "windows"]);
+
 /** Consecutive identical tool call. The browser already blocks this; the turn loop should too. */
 export function sameToolSignature(
   name: string,
@@ -49,5 +51,11 @@ export function sameToolSignature(
     encoded = "";
   }
   const signature = `${name}:${encoded}`;
+  if (name === "HostComputer" && args && typeof args === "object" && !Array.isArray(args)) {
+    const action = String((args as Record<string, unknown>).action ?? "");
+    if (REPEATABLE_HOST_POLL_ACTIONS.has(action)) {
+      return { signature, repeated: false };
+    }
+  }
   return { signature, repeated: previous.length > 0 && signature === previous };
 }

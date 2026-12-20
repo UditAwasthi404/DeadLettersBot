@@ -41,6 +41,32 @@ const hostFields = {
   delta: z.number().min(1).max(2000).optional(),
   windowId: z.string().max(120).optional(),
   target: z.string().max(300).optional(),
+  element: z
+    .string()
+    .max(200)
+    .optional()
+    .describe(
+      'Visible name of the control to click or type into, e.g. "Start Recording". Found with UI Automation; preferred over x,y.',
+    ),
+  query: z.string().max(200).optional(),
+  mark: z
+    .number()
+    .int()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      'Numbered mark drawn on the latest screenshot. Pair with element:"<label>" for named marks (or omit element for unnamed icon marks). Preferred over guessed x,y.',
+    ),
+  command: z.string().max(4000).optional(),
+  submit: z.boolean().optional(),
+  again: z
+    .boolean()
+    .optional()
+    .describe(
+      "Click the same spot again on purpose. Never use it on a toggle such as Start/Stop Recording or Play/Pause.",
+    ),
+  ms: z.number().int().min(100).max(30000).optional(),
   intent: z.enum(CONFIRM_CATEGORIES).optional(),
   sensitive: z.boolean().optional(),
   button: z.enum(["left", "right"]).optional(),

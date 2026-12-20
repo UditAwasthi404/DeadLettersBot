@@ -41,5 +41,21 @@ describe("factual lookup", () => {
     expect(again.repeated).toBe(true);
     const changed = sameToolSignature("Computer", { action: "click", ref: "e2" }, first.signature);
     expect(changed.repeated).toBe(false);
+
+    const wait1 = sameToolSignature("HostComputer", { action: "wait", ms: 5000 }, "");
+    const wait2 = sameToolSignature("HostComputer", { action: "wait", ms: 5000 }, wait1.signature);
+    expect(wait2.repeated).toBe(false);
+
+    const hostClick1 = sameToolSignature(
+      "HostComputer",
+      { action: "click", mark: 12, element: "Start Recording" },
+      "",
+    );
+    const hostClick2 = sameToolSignature(
+      "HostComputer",
+      { action: "click", mark: 12, element: "Start Recording" },
+      hostClick1.signature,
+    );
+    expect(hostClick2.repeated).toBe(true);
   });
 });

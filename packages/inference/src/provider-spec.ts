@@ -91,8 +91,8 @@ interface ProviderDefaults {
 
 const DEFAULTS: Record<string, ProviderDefaults> = {
   xai: {
-    main: "grok-4",
-    summary: "grok-3-mini",
+    main: "grok-4.3",
+    summary: "grok-4-fast-non-reasoning",
     baseURL: "https://api.x.ai/v1",
     wire: "chat",
     keyEnv: ["XAI_API_KEY", "INFERENCE_API_KEY"],
@@ -295,12 +295,21 @@ export function resolveProviderSpec(
     [`${prefix}_MAX_TOKENS`, "INFERENCE_MAX_TOKENS"],
     id === "nvidia" ? 16384 : undefined,
   );
-  const seed = readOptionalInt(env, [`${prefix}_SEED`, "INFERENCE_SEED"], id === "nvidia" ? 0 : undefined);
-  const reasoningEffort = readReasoningEffort(
+  const seed = readOptionalInt(
     env,
-    [`${prefix}_REASONING_EFFORT`, "INFERENCE_REASONING_EFFORT"],
-    id === "nvidia" ? "low" : undefined,
+    [`${prefix}_SEED`, "INFERENCE_SEED"],
+    id === "nvidia" ? 0 : undefined,
   );
+  const lowerModel = model.toLowerCase();
+  const supportsReasoningEffort =
+    !lowerModel.includes("non-reasoning") && !/^grok-4\.20\b/.test(lowerModel);
+  const reasoningEffort = !supportsReasoningEffort
+    ? undefined
+    : readReasoningEffort(
+        env,
+        [`${prefix}_REASONING_EFFORT`, "INFERENCE_REASONING_EFFORT"],
+        id === "nvidia" ? "low" : undefined,
+      );
   const headers =
     id === "openrouter"
       ? { "HTTP-Referer": "https://agentos.local", "X-Title": "AgentOS" }

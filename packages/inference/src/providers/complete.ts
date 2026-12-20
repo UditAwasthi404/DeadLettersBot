@@ -51,7 +51,7 @@ export async function* streamProvider(
   const result = streamText({
     model,
     allowSystemInMessages: true,
-    messages: toCoreMessages(prepared),
+    messages: toCoreMessages(prepared, { wire: spec.wire }),
     tools: spec.capabilities.tools ? toToolSet(tools) : undefined,
     ...(spec.maxTokens !== undefined ? { maxOutputTokens: spec.maxTokens } : {}),
     ...(spec.seed !== undefined ? { seed: spec.seed } : {}),

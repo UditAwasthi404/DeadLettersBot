@@ -5,7 +5,12 @@ import {
   connectorCredentialService,
   decryptToken,
 } from "@agentos/connectors";
-import { type ProviderFactory, createFallbackSession } from "@agentos/inference";
+import {
+  type InferenceSession,
+  MissingApiKeyError,
+  type ProviderFactory,
+  createFallbackSession,
+} from "@agentos/inference";
 import {
   BUCKETS,
   type BlobStore,
@@ -37,6 +42,7 @@ import type { AccountFrameTransport } from "./account-frames.ts";
 import { isSubagentReadOnlyConnectorAction } from "./connector-availability.ts";
 import { accessTokenForConnection } from "./connector-token.ts";
 import { conversationTranscriptScope } from "./conversation-fork.ts";
+import { intentModels, verifierModels } from "./intent.ts";
 import { loggedError, logger } from "./logger.ts";
 import { peerHopBudgetExceeded } from "./peer-hops.ts";
 import { queueRoutine } from "./routine-queue.ts";
@@ -398,7 +404,9 @@ export async function processMemoryExtractionJobs(
           );
           const raw =
             (await deps.blob.get(BUCKETS.conversationBlobs, blobKey)) ??
-            (blobKey === legacyKey ? null : await deps.blob.get(BUCKETS.conversationBlobs, legacyKey));
+            (blobKey === legacyKey
+              ? null
+              : await deps.blob.get(BUCKETS.conversationBlobs, legacyKey));
           if (!raw) throw new Error("settled conversation blob is missing");
           const messages = JSON.parse(new TextDecoder().decode(raw)) as ModelMessage[];
           if (!Array.isArray(messages)) throw new Error("settled conversation blob is invalid");
@@ -1065,23 +1073,48 @@ export async function drainAgent(
             ...deps.providers.filter((provider) => provider.id !== inferenceSettings.providerId),
           ]
         : deps.providers;
-      const session = createFallbackSession(
-        "main",
-        orderedProviders,
-        {
-          ...(inferenceSettings.providerId && inferenceSettings.model
-            ? { [inferenceSettings.providerId]: inferenceSettings.model }
-            : {}),
-        },
-        {
-          promptCacheKey: createHash("sha256")
-            .update(`agentos:${item.payload.accountId}:${item.payload.botId}`)
-            .digest("hex")
-            .slice(0, 32),
-        },
-        // A bot that pins a provider should hear about a missing key, not silently switch.
-        !inferenceSettings.providerId,
-      );
+      let session: InferenceSession;
+      try {
+        session = createFallbackSession(
+          "main",
+          orderedProviders,
+          {
+            ...(inferenceSettings.providerId && inferenceSettings.model
+              ? { [inferenceSettings.providerId]: inferenceSettings.model }
+              : {}),
+          },
+          {
+            promptCacheKey: createHash("sha256")
+              .update(`agentos:${item.payload.accountId}:${item.payload.botId}`)
+              .digest("hex")
+              .slice(0, 32),
+          },
+          // A bot that pins a provider should hear about a missing key, not silently switch.
+          !inferenceSettings.providerId,
+        );
+      } catch (err) {
+        // Retrying cannot help until the provider is configured, so end the turn visibly.
+        const message = err instanceof Error ? err.message : String(err);
+        logger.warn(
+          { botId: agentId, turnId: item.payload.turnId, err: message },
+          "no inference provider for turn",
+        );
+        await deps.db
+          .update(turns)
+          .set({ state: "error" })
+          .where(eq(turns.id, item.payload.turnId));
+        accountSend({
+          type: "error",
+          agentId,
+          runId: item.payload.runId,
+          code: err instanceof MissingApiKeyError ? "provider_missing_key" : "provider_unavailable",
+          message,
+        });
+        activeRunId = null;
+        if (turnRow.input.subagentId)
+          await completeSubagent(deps, turnRow.input.subagentId, accountSend);
+        continue;
+      }
       await createTurnRunShell({
         turnId: item.payload.turnId,
         runId: item.payload.runId,
@@ -1093,7 +1126,11 @@ export async function drainAgent(
         redis: deps.redis,
         blob: deps.blob,
         session,
-        summarizationSession: createFallbackSession("summarization", deps.providers),
+        summarizationSession: createFallbackSession("summarization", deps.providers, {
+          xai: process.env.XAI_SUMMARY_MODEL || "grok-4-fast-non-reasoning",
+        }),
+        intentSession: createFallbackSession("summarization", deps.providers, intentModels()),
+        verifierSession: createFallbackSession("main", orderedProviders, verifierModels()),
         send: accountSend,
         vm: deps.vm,
         vmId,

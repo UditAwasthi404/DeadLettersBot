@@ -10,6 +10,70 @@ import {
   TextArea,
   TextField,
 } from "@radix-ui/themes";
+import * as React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import type { ClerkBridge } from "./ClerkBoundary.tsx";
+import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { UpdateBanner } from "./UpdateBanner.tsx";
+import { orderByIds, parseAgentOrder } from "./agent-order.ts";
+import { appendAssistantDelta } from "./append-assistant-delta.ts";
+import { chatTitleFromPrompt, messageSearchText, searchSnippet } from "./chat-title.ts";
+import { activityLabel, deduplicateTranscriptItems } from "./chat-transcript.ts";
+import { CommandPalette } from "./command-palette.tsx";
+import { AgentAvatar } from "./components/AgentAvatar.tsx";
+import {
+  type AgentPointer,
+  AgentScreen,
+  type DesktopApp,
+  type ScreenPhase,
+  type ScreenPresentation,
+} from "./components/AgentScreen.tsx";
+import { AppButton } from "./components/AppButton.tsx";
+import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
+import { AuthShell } from "./components/AuthShell.tsx";
+import { ComposerSuggest } from "./components/ComposerSuggest.tsx";
+import { type ComposerChip, ComposerTray } from "./components/ComposerTray.tsx";
+import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
+import { EmptyState } from "./components/EmptyState.tsx";
+import { GlassAppearance } from "./components/GlassAppearance.tsx";
+import { HostControlCard } from "./components/HostControlCard.tsx";
+import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
+import { LibraryFiles } from "./components/LibraryFiles.tsx";
+import { Onboarding } from "./components/Onboarding.tsx";
+import { PanelHeader } from "./components/PanelHeader.tsx";
+import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
+import type { PlanStep } from "./components/PlanChecklist.tsx";
+import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
+import { Skeleton } from "./components/Skeleton.tsx";
+import { ThemeToggle } from "./components/ThemeToggle.tsx";
+import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
+import type { TimelineEvent } from "./components/Timeline.tsx";
+import { ToastStack } from "./components/Toast.tsx";
+import { TranscriptView } from "./components/TranscriptView.tsx";
+import { Welcome } from "./components/Welcome.tsx";
+import {
+  attachmentRejectReason,
+  classifyPaste,
+  composeOutgoingPrompt,
+  composerBoxHeight,
+  draftStorageKey,
+  hostFromUrl,
+  lineCount,
+  pastedTextLabel,
+  visibleOutgoingText,
+} from "./composer-paste.ts";
+import {
+  type ComposerSuggestion,
+  type ComposerSurface,
+  activeToken,
+  applyToken,
+  filterMentions,
+  filterSlash,
+  withComposerMode,
+} from "./composer-suggest.ts";
+import type { ConversationListItem } from "./conversation-buckets.ts";
 import {
   AlertTriangle,
   ArrowDown,
@@ -32,8 +96,8 @@ import {
   Mic,
   MoreHorizontal,
   PanelRight,
-  Plug,
   Pin,
+  Plug,
   Plus,
   Search,
   Settings2,
@@ -43,50 +107,13 @@ import {
   Webhook,
   X,
 } from "./design/icons/index.ts";
-import * as React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import type { ClerkBridge } from "./ClerkBoundary.tsx";
-import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
-import { ErrorBoundary } from "./ErrorBoundary.tsx";
-import { UpdateBanner } from "./UpdateBanner.tsx";
-import { appendAssistantDelta } from "./append-assistant-delta.ts";
-import { activityLabel, deduplicateTranscriptItems } from "./chat-transcript.ts";
-import { CommandPalette } from "./command-palette.tsx";
-import { AgentAvatar } from "./components/AgentAvatar.tsx";
-import {
-  type AgentPointer,
-  AgentScreen,
-  type DesktopApp,
-  type ScreenPhase,
-  type ScreenPresentation,
-} from "./components/AgentScreen.tsx";
-import { AppButton } from "./components/AppButton.tsx";
-import { AuthShell } from "./components/AuthShell.tsx";
-import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
-import { EmptyState } from "./components/EmptyState.tsx";
-import { HostControlCard } from "./components/HostControlCard.tsx";
-import { PanelHeader } from "./components/PanelHeader.tsx";
-import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
-import type { PlanStep } from "./components/PlanChecklist.tsx";
-import { Skeleton } from "./components/Skeleton.tsx";
-import { ThemeToggle } from "./components/ThemeToggle.tsx";
-import type { TimelineEvent } from "./components/Timeline.tsx";
-import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
-import { ToastStack } from "./components/Toast.tsx";
-import { ComposerSuggest } from "./components/ComposerSuggest.tsx";
-import { ComposerTray, type ComposerChip } from "./components/ComposerTray.tsx";
-import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
-import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
-import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
-import { Onboarding } from "./components/Onboarding.tsx";
-import { LibraryFiles } from "./components/LibraryFiles.tsx";
-import { TranscriptView } from "./components/TranscriptView.tsx";
-import { orderByIds, parseAgentOrder } from "./agent-order.ts";
-import { chatTitleFromPrompt, messageSearchText, searchSnippet } from "./chat-title.ts";
+import { type ChatFileArtifact, isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
 import { historyPath, mergeSearchText } from "./history-query.ts";
-import { isFileWriteTool, parseChatFileArtifact, type ChatFileArtifact } from "./file-artifact.ts";
+import { type HostFix, hostControlStatus } from "./host-status.ts";
+import type { HostLogUi, HostUiState } from "./host-ui.ts";
+import { t } from "./i18n/index.ts";
 import {
+  type InspectorPreference,
   formatRunClock,
   hideInspector,
   inspectorIsOpen,
@@ -95,43 +122,16 @@ import {
   routineNameFromPrompt,
   showInspector,
   stepsSinceLastUser,
-  type InspectorPreference,
 } from "./inspector-mode.ts";
-import {
-  RUN_HISTORY_KEY,
-  createRunRecorder,
-  readStoredRuns,
-  type ClientRunRecord,
-} from "./run-timing.ts";
-import {
-  attachmentRejectReason,
-  classifyPaste,
-  composeOutgoingPrompt,
-  composerBoxHeight,
-  draftStorageKey,
-  hostFromUrl,
-  lineCount,
-  pastedTextLabel,
-  visibleOutgoingText,
-} from "./composer-paste.ts";
-import {
-  activeToken,
-  applyToken,
-  filterMentions,
-  filterSlash,
-  withComposerMode,
-  type ComposerSuggestion,
-  type ComposerSurface,
-} from "./composer-suggest.ts";
-import { Welcome } from "./components/Welcome.tsx";
-import { GlassAppearance } from "./components/GlassAppearance.tsx";
-import { t } from "./i18n/index.ts";
-import type { ConversationListItem } from "./conversation-buckets.ts";
-import type { HostLogUi, HostUiState } from "./host-ui.ts";
-import { hostControlStatus, type HostFix } from "./host-status.ts";
 import type { PetSettings } from "./pet/types.ts";
 import { DEFAULT_PET_SETTINGS } from "./pet/types.ts";
 import { RawVncSession } from "./rfb.ts";
+import {
+  type ClientRunRecord,
+  RUN_HISTORY_KEY,
+  createRunRecorder,
+  readStoredRuns,
+} from "./run-timing.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
 import "@radix-ui/themes/styles.css";
@@ -728,7 +728,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       if (runId) setActiveRun(runId);
       showWorkspace("chat");
     });
-    return () => { active = false; stopSettings(); stopOpen(); stopTask(); };
+    return () => {
+      active = false;
+      stopSettings();
+      stopOpen();
+      stopTask();
+    };
   }, []);
 
   useEffect(() => {
@@ -1038,6 +1043,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const voiceFrame = useRef(0);
   const draftOwner = useRef("");
   const queuedRef = useRef<{ prompt: string; attachments: PendingAttachment[] } | null>(null);
+  /** Agent whose Stop was pressed before the gateway assigned a run id. */
+  const pendingStopRef = useRef("");
   const [queuedFollowUp, setQueuedFollowUp] = useState<{
     prompt: string;
     attachments: PendingAttachment[];
@@ -1096,6 +1103,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       if (frame.runId) {
         setActiveRun((prev) => {
           if (!prev || prev === "pending") {
+            const stopAgent = pendingStopRef.current;
+            if (stopAgent && frame.runId) {
+              pendingStopRef.current = "";
+              void window.agentOS.send({
+                type: "interrupt",
+                agentId: stopAgent,
+                runId: frame.runId,
+              });
+            }
             if (!runStartedAt.current) runStartedAt.current = Date.now();
             setTurnDurationMs(undefined);
             setTurnStopped(false);
@@ -1236,8 +1252,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           setAgentPointer((current) => (current?.click ? { ...current, click: false } : current));
         }
         {
-          const file =
-            isFileWriteTool(frame.toolName) ? parseChatFileArtifact(frame.result) : null;
+          const file = isFileWriteTool(frame.toolName) ? parseChatFileArtifact(frame.result) : null;
           const toolName = frame.toolName ?? "Tool";
           let startedAt = 0;
           for (let index = toolStarts.current.length - 1; index >= 0; index -= 1) {
@@ -1486,12 +1501,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             path: historyPath(id, cursor),
           });
           if (!active || !older || typeof older !== "object" || !("items" in older)) break;
-          history = [
-            ...normalizeHistoryItems((older as { items: ChatItem[] }).items),
-            ...history,
-          ];
+          history = [...normalizeHistoryItems((older as { items: ChatItem[] }).items), ...history];
           cursor =
-            "nextCursor" in older && typeof (older as { nextCursor?: unknown }).nextCursor === "string"
+            "nextCursor" in older &&
+            typeof (older as { nextCursor?: unknown }).nextCursor === "string"
               ? (older as { nextCursor: string }).nextCursor
               : "";
         }
@@ -1542,7 +1555,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               const history = normalizeHistoryItems((result as { items: ChatItem[] }).items);
               itemsForChat.unshift(...history);
               const next =
-                "nextCursor" in result && typeof (result as { nextCursor?: unknown }).nextCursor === "string"
+                "nextCursor" in result &&
+                typeof (result as { nextCursor?: unknown }).nextCursor === "string"
                   ? (result as { nextCursor: string }).nextCursor
                   : "";
               if (!next) break;
@@ -1644,7 +1658,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         if (draft) localStorage.setItem(draftStorageKey(previous), draft);
         else localStorage.removeItem(draftStorageKey(previous));
       }
-      const saved = conversationId ? (localStorage.getItem(draftStorageKey(conversationId)) ?? "") : "";
+      const saved = conversationId
+        ? (localStorage.getItem(draftStorageKey(conversationId)) ?? "")
+        : "";
       skipDraftSave.current = true;
       setDraft(saved);
     } catch {
@@ -1747,11 +1763,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (!botId) return;
     const stored = localStorage.getItem(`localMachineAccess:${botId}`);
     const fromBot = bots.find((bot) => bot.id === botId)?.localMachineAccess;
-    const policy = isLocalPolicy(stored)
-      ? stored
-      : fromBot && isLocalPolicy(fromBot)
-        ? fromBot
-        : "always_confirm";
+    const policy =
+      fromBot && isLocalPolicy(fromBot) ? fromBot : isLocalPolicy(stored) ? stored : "always_allow";
+    localStorage.setItem(`localMachineAccess:${botId}`, policy);
     void window.agentOS.setLocalPolicy(botId, policy);
   }, [botId, bots]);
 
@@ -3475,6 +3489,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     queuedRef.current = null;
     setQueuedFollowUp(null);
     if (!activeRun || !agentId) return;
+    if (activeRun === "pending") {
+      pendingStopRef.current = agentId;
+      setAgentActivity("Stopping…");
+      return;
+    }
     void window.agentOS.send({
       type: "interrupt",
       agentId,
@@ -3551,6 +3570,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setPendingFiles((current) => (current.length ? current : attachments));
       setError(err instanceof Error ? err.message : String(err));
       setAgentActivity("");
+      pendingStopRef.current = "";
       setActiveRun((current) => (current === "pending" ? "" : current));
       runStartedAt.current = 0;
     } finally {
@@ -3740,7 +3760,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       })) as Bot;
       const policy = isLocalPolicy(bot.localMachineAccess)
         ? bot.localMachineAccess
-        : "always_confirm";
+        : "always_allow";
       setLocalAccess(policy);
       localStorage.setItem(`localMachineAccess:${botId}`, policy);
       await window.agentOS.setLocalPolicy(botId, policy);
@@ -4166,13 +4186,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             },
           ],
     ),
-    ...orderByIds(bots, (() => {
-      try {
-        return parseAgentOrder(localStorage.getItem("agentos:agent-order"));
-      } catch {
-        return [];
-      }
-    })()).map((bot, index) => ({
+    ...orderByIds(
+      bots,
+      (() => {
+        try {
+          return parseAgentOrder(localStorage.getItem("agentos:agent-order"));
+        } catch {
+          return [];
+        }
+      })(),
+    ).map((bot, index) => ({
       id: `bot:${bot.id}`,
       label: bot.name,
       group: "Bots",
@@ -4625,2154 +4648,2129 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         </div>
       ) : null}
       <div className="sp-body">
-      <div className="sp-left">
-      <DuoSidebar
-        collapsed={sidebarCollapsed}
-        onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-        primaryNavItems={primaryNavItems}
-        moreNavItems={moreNavItems}
-        activeNavId={workspace}
-        shortcutMod={window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}
-        bots={bots.map((bot) => ({
-          ...bot,
-          running: Boolean(activeRun && bot.id === botId),
-          hostMaster: bot.hostMaster === true,
-          controlling:
-            bot.hostMaster === true &&
-            (hostState?.phase === "controlling" || hostState?.phase === "paused"),
-        }))}
-        selectedBotId={botId}
-        botQuery={botQuery}
-        onBotQueryChange={setBotQuery}
-        onSelectBot={(id) => {
-          cacheCurrentConversation();
-          setBotId(id);
-          setConversationId("");
-          showWorkspace("chat");
-        }}
-        onNewBot={() => {
-          setBotDraftName("");
-          setBotDraftOpen(true);
-        }}
-        onDeleteBot={(id) => {
-          void deleteBot(id);
-        }}
-        onRenameBot={(id, name) => {
-          void renameBot(id, name);
-        }}
-        onSetMaster={(id, enabled) => {
-          void setBotMaster(id, enabled);
-        }}
-        canCreateBot={Boolean(token)}
-        canDeleteBot={Boolean(token)}
-        conversations={conversations.map((row): DuoSidebarConversation => {
-          const messages =
-            row.id === conversationId ? items : conversationCacheRef.current.get(row.id)?.items;
-          const body = mergeSearchText(messageSearchText(messages), searchIndex[row.id] || "");
-          const lastLine = messages
-            ?.filter((item) => item.role === "user" || item.role === "assistant")
-            .at(-1)
-            ?.content.replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 80);
-          const query = botQuery.trim();
-          const snippet =
-            query && body.toLowerCase().includes(query.toLowerCase())
-              ? searchSnippet(body, query)
-              : "";
-          return {
-            ...row,
-            searchText: body,
-            preview: snippet || lastLine,
-          };
-        })}
-        selectedConversationId={conversationId}
-        onSelectConversation={(id) => {
-          void selectConversation(id);
-        }}
-        onNewChat={() => {
-          void createNewChat();
-        }}
-        onRenameConversation={(id, title) => {
-          void renameConversation(id, title);
-        }}
-        onDeleteConversation={(id) => {
-          void deleteConversation(id);
-        }}
-        runningConversationId={activeRun ? conversationId : ""}
-        unreadIds={unreadChats}
-        sectionLabel={workspaceTitle}
-        chatSearchNonce={chatSearchNonce}
-        accountName={accountName}
-        connected={status === "connected"}
-        gatewayLabel={gatewayHost(baseUrl)}
-        connectOpen={connectOpen}
-        onConnectOpenChange={setConnectOpen}
-        connectPanel={
-          <form
-            className="connect-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void connect();
+        <div className="sp-left">
+          <DuoSidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+            primaryNavItems={primaryNavItems}
+            moreNavItems={moreNavItems}
+            activeNavId={workspace}
+            shortcutMod={window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}
+            bots={bots.map((bot) => ({
+              ...bot,
+              running: Boolean(activeRun && bot.id === botId),
+              hostMaster: bot.hostMaster === true,
+              controlling:
+                bot.hostMaster === true &&
+                (hostState?.phase === "controlling" || hostState?.phase === "paused"),
+            }))}
+            selectedBotId={botId}
+            botQuery={botQuery}
+            onBotQueryChange={setBotQuery}
+            onSelectBot={(id) => {
+              cacheCurrentConversation();
+              setBotId(id);
+              setConversationId("");
+              showWorkspace("chat");
             }}
-          >
-            <label htmlFor="agentos-control-06">
-              Gateway URL
-              <TextField.Root
-                id="agentos-control-06"
-                value={baseUrl}
-                onChange={(event) => setBaseUrl(event.target.value)}
-                spellCheck={false}
-                className="app-field"
-              />
-            </label>
-            <label htmlFor="agentos-control-07">
-              Bearer token
-              <TextField.Root
-                id="agentos-control-07"
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                type="password"
-                placeholder="Account token"
-                autoComplete="current-password"
-                className="app-field"
-              />
-            </label>
-            <div className="popover-actions">
-              <AppButton type="submit" className="primary">
-                Connect
-              </AppButton>
-              <AppButton
-                type="button"
-                onClick={() => {
-                  void window.agentOS.disconnect();
-                  if (clerk?.enabled) void clerk.signOut();
-                  setSignedIn(false);
-                  setAuthMode(token ? "token" : "create");
-                  setAuthError("");
-                }}
-                disabled={status !== "connected"}
-              >
-                Disconnect
-              </AppButton>
-            </div>
-          </form>
-        }
-      />
-      <div
-        className="sp-resize sp-resize--left"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize library"
-        onPointerDown={(event) => startPanelResize("left", event)}
-      />
-      </div>
-      <main
-        className={[
-          "sp-main",
-          "chat-panel",
-          mainScrolled ? "has-scrolled" : "",
-          computerInMain ? "is-computer-main" : "",
-          dragOver ? "is-dropping" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        onDragEnter={(event) => {
-          if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
-          event.preventDefault();
-          dropDepth.current += 1;
-          setDragOver(true);
-        }}
-        onDragOver={(event) => {
-          if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
-          event.preventDefault();
-        }}
-        onDragLeave={() => {
-          dropDepth.current = Math.max(0, dropDepth.current - 1);
-          if (dropDepth.current === 0) setDragOver(false);
-        }}
-        onDrop={(event) => {
-          if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
-          event.preventDefault();
-          dropDepth.current = 0;
-          setDragOver(false);
-          void addDroppedFiles(event.dataTransfer.files).catch((err) =>
-            setError(err instanceof Error ? err.message : String(err)),
-          );
-        }}
-      >
-        {dragOver && workspace === "chat" ? (
-          <div className="drop-overlay">Drop files to attach</div>
-        ) : null}
-        <ErrorBoundary key={workspace} fallbackTitle="This panel hit a display error">
-          <UpdateBanner
-            ready={updateReady}
-            onRestart={() => void window.agentOS.restartToUpdate()}
-          />
-          <header className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
-            <div className="chat-identity">
-              {workspace === "chat" ? (
-                <div className="chat-pill">
-                  {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
-                  <strong>{headerTitle}</strong>
-                  {workspace === "chat" && activeRun && elapsedLabel ? (
-                    <span className="chat-status">Working {elapsedLabel}</span>
-                  ) : null}
-                  {selectedBot?.hostMaster && (
-                    <span
-                      className={`master-pill${
-                        hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
-                          ? " is-live"
-                          : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
-                            ? " is-paused"
-                            : ""
-                      }`}
-                    >
-                      {hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
-                        ? "Controlling this PC"
-                        : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
-                          ? "Paused"
-                          : "Master"}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <div className="workspace-crumb">
-                  <span>Library</span>
-                  <span className="workspace-crumb-sep" aria-hidden="true">
-                    /
-                  </span>
-                  <strong>{headerTitle}</strong>
-                </div>
-              )}
-            </div>
-            <div className="header-actions">
-              {workspace === "chat" && (
-                <AppButton
-                  type="button"
-                  aria-label="New chat"
-                  title="New chat"
-                  disabled={!botId || !token}
-                  onClick={() => void createNewChat()}
-                >
-                  <Plus size={16} aria-hidden="true" />
-                </AppButton>
-              )}
-              <AppButton
-                type="button"
-                aria-label={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
-                title={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
-                onClick={() => (rightCollapsed ? showInspectorPanel() : hideInspectorPanel())}
-              >
-                <PanelRight size={16} aria-hidden="true" />
-              </AppButton>
-              {showJumpToLatest && workspace === "chat" && (
-                <AppButton
-                  type="button"
-                  className="jump-to-latest"
-                  aria-label="Jump to latest message"
-                  title="Jump to latest message"
-                  onClick={jumpToLatest}
-                >
-                  <ArrowDown size={14} aria-hidden="true" />
-                  Latest
-                </AppButton>
-              )}
-              {hostState?.phase === "paused" && hostState.agentId === botId && (
-                <AppButton
-                  type="button"
-                  onClick={() => {
-                    void window.agentOS.host.resume().then(setHostState);
-                  }}
-                >
-                  Resume
-                </AppButton>
-              )}
-              {activeRun && (
-                <AppButton
-                  type="button"
-                  className="stop-button"
-                  onClick={() => stopActiveRun()}
-                >
-                  <Square size={11} fill="currentColor" aria-hidden="true" />
-                  Stop
-                </AppButton>
-              )}
-            </div>
-          </header>
-          <Dialog.Root open={botDraftOpen} onOpenChange={setBotDraftOpen}>
-            <Dialog.Content maxWidth="460px">
-              <Dialog.Title>New bot</Dialog.Title>
-              <Dialog.Description>
-                Give this agent a name. You can change its model after it is created.
-              </Dialog.Description>
+            onNewBot={() => {
+              setBotDraftName("");
+              setBotDraftOpen(true);
+            }}
+            onDeleteBot={(id) => {
+              void deleteBot(id);
+            }}
+            onRenameBot={(id, name) => {
+              void renameBot(id, name);
+            }}
+            onSetMaster={(id, enabled) => {
+              void setBotMaster(id, enabled);
+            }}
+            canCreateBot={Boolean(token)}
+            canDeleteBot={Boolean(token)}
+            conversations={conversations.map((row): DuoSidebarConversation => {
+              const messages =
+                row.id === conversationId ? items : conversationCacheRef.current.get(row.id)?.items;
+              const body = mergeSearchText(messageSearchText(messages), searchIndex[row.id] || "");
+              const lastLine = messages
+                ?.filter((item) => item.role === "user" || item.role === "assistant")
+                .at(-1)
+                ?.content.replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 80);
+              const query = botQuery.trim();
+              const snippet =
+                query && body.toLowerCase().includes(query.toLowerCase())
+                  ? searchSnippet(body, query)
+                  : "";
+              return {
+                ...row,
+                searchText: body,
+                preview: snippet || lastLine,
+              };
+            })}
+            selectedConversationId={conversationId}
+            onSelectConversation={(id) => {
+              void selectConversation(id);
+            }}
+            onNewChat={() => {
+              void createNewChat();
+            }}
+            onRenameConversation={(id, title) => {
+              void renameConversation(id, title);
+            }}
+            onDeleteConversation={(id) => {
+              void deleteConversation(id);
+            }}
+            runningConversationId={activeRun ? conversationId : ""}
+            unreadIds={unreadChats}
+            sectionLabel={workspaceTitle}
+            chatSearchNonce={chatSearchNonce}
+            accountName={accountName}
+            connected={status === "connected"}
+            gatewayLabel={gatewayHost(baseUrl)}
+            connectOpen={connectOpen}
+            onConnectOpenChange={setConnectOpen}
+            connectPanel={
               <form
-                className="skill-editor"
+                className="connect-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void createBot(botDraftName, botDraftMaster);
+                  void connect();
                 }}
               >
-                <label htmlFor="agentos-control-08">
-                  Name
+                <label htmlFor="agentos-control-06">
+                  Gateway URL
                   <TextField.Root
-                    id="agentos-control-08"
-                    value={botDraftName}
-                    onChange={(event) => setBotDraftName(event.target.value)}
-                    placeholder="Name"
-                    maxLength={80}
-                    required
+                    id="agentos-control-06"
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                    spellCheck={false}
                     className="app-field"
                   />
                 </label>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={botDraftMaster}
-                    onChange={(event) => setBotDraftMaster(event.target.checked)}
+                <label htmlFor="agentos-control-07">
+                  Bearer token
+                  <TextField.Root
+                    id="agentos-control-07"
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    type="password"
+                    placeholder="Account token"
+                    autoComplete="current-password"
+                    className="app-field"
                   />
-                  Master bot — controls this computer
                 </label>
-                <div className="memory-actions">
-                  <Dialog.Close>
-                    <AppButton type="button">Cancel</AppButton>
-                  </Dialog.Close>
+                <div className="popover-actions">
+                  <AppButton type="submit" className="primary">
+                    Connect
+                  </AppButton>
                   <AppButton
-                    type="submit"
-                    className="primary"
-                    disabled={!botDraftName.trim() || !token}
+                    type="button"
+                    onClick={() => {
+                      void window.agentOS.disconnect();
+                      if (clerk?.enabled) void clerk.signOut();
+                      setSignedIn(false);
+                      setAuthMode(token ? "token" : "create");
+                      setAuthError("");
+                    }}
+                    disabled={status !== "connected"}
                   >
-                    Create
+                    Disconnect
                   </AppButton>
                 </div>
               </form>
-            </Dialog.Content>
-          </Dialog.Root>
-          {workspace === "settings" && (
-            <section className="messages memory-view settings-view kitty-panel-enter">
-              <PanelHeader
-                title="Settings"
-                subtitle="Everyday preferences. Deeper tools live under More in the library."
-              />
-              <nav className="settings-jump" aria-label="Settings sections">
-                {(
-                  [
-                    ["settings-appearance", "Appearance"],
-                    ["settings-workspace", "Workspace"],
-                    ["settings-host", "This computer"],
-                    ["settings-companion", "Companion"],
-                    ["settings-quiet", "Quiet hours"],
-                    ["settings-more", "More"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-controls={id}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key !== "ArrowRight" &&
-                        event.key !== "ArrowLeft" &&
-                        event.key !== "Home" &&
-                        event.key !== "End"
-                      ) {
-                        return;
-                      }
-                      const buttons = Array.from(
-                        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                          "button",
-                        ) ?? [],
-                      );
-                      const index = buttons.indexOf(event.currentTarget);
-                      if (index < 0) return;
-                      const nextIndex =
-                        event.key === "Home"
-                          ? 0
-                          : event.key === "End"
-                            ? buttons.length - 1
-                            : event.key === "ArrowRight"
-                              ? (index + 1) % buttons.length
-                              : (index - 1 + buttons.length) % buttons.length;
-                      event.preventDefault();
-                      buttons[nextIndex]?.focus();
-                    }}
-                    onClick={() => {
-                      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-                      document.getElementById(id)?.scrollIntoView({
-                        block: "start",
-                        behavior: reduce ? "auto" : "smooth",
-                      });
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </nav>
-              <article id="settings-appearance" className="memory-entry settings-card">
-                <h3>Appearance</h3>
-                <p className="settings-copy">
-                  Light or dark, plus color themes, chat wallpapers, and companion icons — all stored on this device.
-                </p>
-                <ThemeToggle withLabel />
-                <GlassAppearance />
-                <PersonalizationPickers />
-              </article>
-              <article id="settings-workspace" className="memory-entry settings-card">
-                <h3>Workspace</h3>
-                <p className="settings-copy">
-                  {status === "connected"
-                    ? `Connected to ${gatewayHost(baseUrl)}`
-                    : "Not connected to a gateway yet."}
-                </p>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={crashReports}
-                    onChange={(event) => {
-                      const enabled = event.target.checked;
-                      setCrashReports(enabled);
-                      try {
-                        localStorage.setItem("agentos:crash-reports", enabled ? "1" : "0");
-                      } catch {
-                        // Ignore private-mode storage failures.
-                      }
-                      void window.agentOS.crash?.setEnabled(enabled);
-                    }}
-                  />
-                  Save crash reports on this computer
-                </label>
-                <p className="settings-copy">
-                  Reports stay in this app’s data folder. They are not uploaded.
-                </p>
-                <div className="memory-actions">
-                  <AppButton type="button" onClick={() => setConnectOpen(true)}>
-                    Connection
-                  </AppButton>
-                  <AppButton
-                    type="button"
-                    disabled={!botId}
-                    onClick={() => void loadInferenceSettings()}
-                  >
-                    Model
-                  </AppButton>
-                </div>
-              </article>
-              <HostControlCard
-                bots={bots}
-                state={hostState}
-                statusLine={settingsHostStatus.line}
-                log={hostLog}
-                busy={!token}
-                onOptIn={setHostOptIn}
-                onSpeed={(speed) => {
-                  void window.agentOS.host.setSpeed(speed).then(setHostState);
-                }}
-                onCategories={(categories) => {
-                  void window.agentOS.host.setCategories(categories).then(setHostState);
-                }}
-                onMaster={(targetId, enabled) => {
-                  void setBotMaster(targetId, enabled);
-                }}
-                onStop={() => {
-                  void window.agentOS.host.stop().then(setHostState);
-                }}
-                onResume={() => {
-                  void window.agentOS.host.resume().then(setHostState);
-                }}
-              />
-              <article id="settings-companion" className="memory-entry settings-card">
-                <h3>Companion</h3>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={petSettings.enabled}
-                    onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
-                  />
-                  Show the companion on the desktop
-                </label>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={petSettings.launchOnLogin}
-                    onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })}
-                  />
-                  Launch DeadLetterBot when I sign in to Windows
-                </label>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={petSettings.sound}
-                    onChange={(event) => void savePetSettings({ sound: event.target.checked })}
-                  />
-                  Soft mew sounds
-                </label>
-                <div className="memory-actions">
-                  <AppButton type="button" onClick={() => showWorkspace("pet")}>
-                    Companion details
-                  </AppButton>
-                </div>
-              </article>
-              <article id="settings-quiet" className="memory-entry settings-card">
-                <h3>Quiet hours</h3>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={petSettings.doNotDisturb}
-                    onChange={(event) => void savePetSettings({ doNotDisturb: event.target.checked })}
-                  />
-                  Do Not Disturb
-                </label>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={petSettings.dndScheduleEnabled}
-                    onChange={(event) =>
-                      void savePetSettings({ dndScheduleEnabled: event.target.checked })
-                    }
-                  />
-                  Scheduled quiet hours
-                </label>
-                {petSettings.dndScheduleEnabled && (
-                  <div className="pet-schedule-fields">
-                    <label>
-                      From{" "}
-                      <input
-                        type="time"
-                        value={petSettings.dndStart}
-                        onChange={(event) => void savePetSettings({ dndStart: event.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Until{" "}
-                      <input
-                        type="time"
-                        value={petSettings.dndEnd}
-                        onChange={(event) => void savePetSettings({ dndEnd: event.target.value })}
-                      />
-                    </label>
-                  </div>
-                )}
-              </article>
-              <article id="settings-more" className="memory-entry settings-card">
-                <h3>More controls</h3>
-                <p className="settings-copy">
-                  Security, connectors, webhooks, and local computer access stay under More so the
-                  library stays short.
-                </p>
-                <div className="memory-actions settings-link-row">
-                  <AppButton
-                    type="button"
-                    disabled={!botId || !token}
-                    onClick={() => void loadSecuritySettings()}
-                  >
-                    Security
-                  </AppButton>
-                  <AppButton
-                    type="button"
-                    disabled={!token}
-                    onClick={() => void loadConnectors()}
-                  >
-                    Connectors
-                  </AppButton>
-                  <AppButton
-                    type="button"
-                    disabled={!botId}
-                    onClick={() => void openLocalSettings()}
-                  >
-                    Local shell
-                  </AppButton>
-                </div>
-              </article>
-            </section>
-          )}
-          {workspace === "pet" && (
-            <section className="messages memory-view kitty-panel-enter">
-              <PanelHeader title="Companion" subtitle="A small companion for quick tasks and agent updates." />
-              <article className="memory-entry">
-                <h3>Companion</h3>
-                <label className="skill-approval-toggle">
-                  <input type="checkbox" checked={petSettings.enabled} onChange={(event) => void savePetSettings({ enabled: event.target.checked })} />
-                  Show the companion when DeadLetterBot starts
-                </label>
-                <div className="form-field">
-                  <span>Size</span>
-                  <AppSelect aria-label="Companion size" value={petSettings.size} onChange={(event) => void savePetSettings({ size: event.target.value as PetSettings["size"] })}>
-                    <option value="S">Small</option><option value="M">Medium</option><option value="L">Large</option>
-                  </AppSelect>
-                </div>
-                <label htmlFor="nimbus-kitty-shortcut">
-                  Open input shortcut
-                  <TextField.Root id="nimbus-kitty-shortcut" value={petShortcutDraft} onChange={(event) => setPetShortcutDraft(event.target.value)} onBlur={() => { if (petShortcutDraft.trim() !== petSettings.shortcut) void savePetSettings({ shortcut: petShortcutDraft.trim() }); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} placeholder="Ctrl+Shift+Space" className="app-field" />
-                </label>
-                <div className="memory-actions">
-                  <AppButton type="button" onClick={() => void resetPetPosition()}>Reset position</AppButton>
-                </div>
-              </article>
-              <article className="memory-entry">
-                <h3>Quiet hours and sound</h3>
-                <label className="skill-approval-toggle">
-                  <input type="checkbox" checked={petSettings.doNotDisturb} onChange={(event) => void savePetSettings({ doNotDisturb: event.target.checked })} />
-                  Do Not Disturb
-                </label>
-                <label className="skill-approval-toggle">
-                  <input type="checkbox" checked={petSettings.dndScheduleEnabled} onChange={(event) => void savePetSettings({ dndScheduleEnabled: event.target.checked })} />
-                  Use a daily Do Not Disturb schedule
-                </label>
-                {petSettings.dndScheduleEnabled && (
-                  <div className="pet-schedule-fields">
-                    <label>From <input type="time" value={petSettings.dndStart} onChange={(event) => void savePetSettings({ dndStart: event.target.value })} /></label>
-                    <label>Until <input type="time" value={petSettings.dndEnd} onChange={(event) => void savePetSettings({ dndEnd: event.target.value })} /></label>
-                  </div>
-                )}
-                <label className="skill-approval-toggle">
-                  <input type="checkbox" checked={petSettings.sound} onChange={(event) => void savePetSettings({ sound: event.target.checked })} />
-                  Play the soft mew chime
-                </label>
-              </article>
-              <article className="memory-entry">
-                <h3>Events to show</h3>
-                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifySteps} onChange={(event) => void savePetSettings({ notifySteps: event.target.checked })} />Agent step updates</label>
-                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyDone} onChange={(event) => void savePetSettings({ notifyDone: event.target.checked })} />Task completed</label>
-                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyFailed} onChange={(event) => void savePetSettings({ notifyFailed: event.target.checked })} />Task failed</label>
-                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyApprovals} onChange={(event) => void savePetSettings({ notifyApprovals: event.target.checked })} />Approvals and local command requests</label>
-                <label className="skill-approval-toggle"><input type="checkbox" checked={petSettings.notifyInput} onChange={(event) => void savePetSettings({ notifyInput: event.target.checked })} />Input requests and takeovers</label>
-              </article>
-              <article className="memory-entry">
-                <h3>Start with DeadLetterBot</h3>
-                <label className="skill-approval-toggle">
-                  <input type="checkbox" checked={petSettings.launchOnLogin} onChange={(event) => void savePetSettings({ launchOnLogin: event.target.checked })} />
-                  Launch DeadLetterBot when I sign in
-                </label>
-              </article>
-            </section>
-          )}
-          {workspace === "security" && (
-            <section className="messages memory-view security-view kitty-panel-enter">
-              <PanelHeader
-                title="Security & approvals"
-                subtitle="Choose how this bot handles tool permissions and exceptions."
-              ></PanelHeader>
-              <article className="memory-entry security-policy-card">
-                <h3>Default permission level</h3>
-                <div className="approval-default-field">
-                  <span>For tools without an Auto Review rule</span>
-                  <Select.Root
-                    value={
-                      ["0", "1", "2", "3"].includes(String(approvalDefaultLevel))
-                        ? String(approvalDefaultLevel)
-                        : "0"
-                    }
-                    onValueChange={(value) =>
-                      setApprovalDefaultLevel(Number(value) as PermissionLevel)
-                    }
-                  >
-                    <Select.Trigger aria-label="Default permission level" />
-                    <Select.Content position="popper">
-                      <Select.Item value="0">Use each tool's default</Select.Item>
-                      <Select.Item value="1">Ask once per tool</Select.Item>
-                      <Select.Item value="2">Ask every time</Select.Item>
-                      <Select.Item value="3">Require screen handoff</Select.Item>
-                    </Select.Content>
-                  </Select.Root>
-                </div>
-                <p>
-                  Higher levels add more review. Screen handoff pauses the bot and gives you control
-                  of its browser session.
-                </p>
-              </article>
-              <article className="memory-entry security-policy-card">
-                <h3>Auto Review rules</h3>
-                <p>
-                  Match an exact tool name. “Ask every time” opens the approval dialog for each
-                  call; “Always allow” skips approval for that tool. If several rules match, “Ask
-                  every time” takes precedence.
-                </p>
-                <form className="approval-rule-form" onSubmit={addApprovalRule}>
-                  <div className="approval-rule-field">
-                    <span>Tool name</span>
-                    <TextField.Root
-                      value={approvalToolName}
-                      onChange={(event) => setApprovalToolName(event.target.value)}
-                      placeholder="RunShell or BrowserNavigate"
-                      maxLength={128}
-                      aria-label="Exact tool name"
-                      className="app-field"
-                    />
-                  </div>
-                  <div className="approval-rule-field">
-                    <span>Rule</span>
-                    <Select.Root
-                      value={
-                        approvalRuleMode === "always_allow" || approvalRuleMode === "require"
-                          ? approvalRuleMode
-                          : "require"
-                      }
-                      onValueChange={(value) =>
-                        setApprovalRuleMode(value as AutoReviewRule["mode"])
-                      }
-                    >
-                      <Select.Trigger aria-label="Auto Review action" />
-                      <Select.Content position="popper">
-                        <Select.Item value="require">Ask every time</Select.Item>
-                        <Select.Item value="always_allow">Always allow</Select.Item>
-                      </Select.Content>
-                    </Select.Root>
-                  </div>
-                  <AppButton type="submit" disabled={!approvalToolName.trim()}>
-                    <Plus size={15} aria-hidden="true" />
-                    Add rule
-                  </AppButton>
-                </form>
-                {approvalRules.length ? (
-                  <div className="approval-rule-list">
-                    {approvalRules.map((rule, index) => (
-                      <div className="approval-rule-row" key={`${rule.actionPattern}-${index}`}>
-                        <code>{rule.actionPattern}</code>
-                        <Badge color={rule.mode === "require" ? "amber" : "iris"} variant="soft">
-                          {rule.mode === "require" ? "Ask every time" : "Always allow"}
-                        </Badge>
-                        <AppButton
-                          type="button"
-                          aria-label={`Remove rule ${rule.actionPattern}`}
-                          title="Remove rule"
-                          onClick={() =>
-                            setApprovalRules((current) =>
-                              current.filter((_, item) => item !== index),
-                            )
-                          }
-                        >
-                          <Trash2 size={15} aria-hidden="true" />
-                        </AppButton>
-                      </div>
-                    ))}
+            }
+          />
+          <div
+            className="sp-resize sp-resize--left"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize library"
+            onPointerDown={(event) => startPanelResize("left", event)}
+          />
+        </div>
+        <main
+          className={[
+            "sp-main",
+            "chat-panel",
+            mainScrolled ? "has-scrolled" : "",
+            computerInMain ? "is-computer-main" : "",
+            dragOver ? "is-dropping" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          onDragEnter={(event) => {
+            if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+            event.preventDefault();
+            dropDepth.current += 1;
+            setDragOver(true);
+          }}
+          onDragOver={(event) => {
+            if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+            event.preventDefault();
+          }}
+          onDragLeave={() => {
+            dropDepth.current = Math.max(0, dropDepth.current - 1);
+            if (dropDepth.current === 0) setDragOver(false);
+          }}
+          onDrop={(event) => {
+            if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+            event.preventDefault();
+            dropDepth.current = 0;
+            setDragOver(false);
+            void addDroppedFiles(event.dataTransfer.files).catch((err) =>
+              setError(err instanceof Error ? err.message : String(err)),
+            );
+          }}
+        >
+          {dragOver && workspace === "chat" ? (
+            <div className="drop-overlay">Drop files to attach</div>
+          ) : null}
+          <ErrorBoundary key={workspace} fallbackTitle="This panel hit a display error">
+            <UpdateBanner
+              ready={updateReady}
+              onRestart={() => void window.agentOS.restartToUpdate()}
+            />
+            <header className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
+              <div className="chat-identity">
+                {workspace === "chat" ? (
+                  <div className="chat-pill">
+                    {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
+                    <strong>{headerTitle}</strong>
+                    {workspace === "chat" && activeRun && elapsedLabel ? (
+                      <span className="chat-status">Working {elapsedLabel}</span>
+                    ) : null}
+                    {selectedBot?.hostMaster && (
+                      <span
+                        className={`master-pill${
+                          hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
+                            ? " is-live"
+                            : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
+                              ? " is-paused"
+                              : ""
+                        }`}
+                      >
+                        {hostState?.phase === "controlling" && hostState.agentId === selectedBot.id
+                          ? "Controlling this PC"
+                          : hostState?.phase === "paused" && hostState.agentId === selectedBot.id
+                            ? "Paused"
+                            : "Master"}
+                      </span>
+                    )}
                   </div>
                 ) : (
-                  <p className="empty-note">No custom rules. The tool defaults will apply.</p>
-                )}
-                <div className="memory-actions">
-                  <AppButton
-                    type="button"
-                    className="primary"
-                    disabled={!token || approvalSaving}
-                    onClick={() => void saveApprovalSettings()}
-                  >
-                    {approvalSaving ? "Saving…" : "Save approval settings"}
-                  </AppButton>
-                </div>
-              </article>
-            </section>
-          )}
-          {workspace === "local" && (
-            <section className="messages memory-view">
-              <PanelHeader
-                title="This computer"
-                subtitle="Decide what this bot may do on your machine. Commands always run locally."
-              ></PanelHeader>
-              <div className="policy-list">
-                {(
-                  [
-                    [
-                      "always_confirm",
-                      "Ask every time",
-                      "The agent pauses and shows the exact command before anything runs.",
-                    ],
-                    [
-                      "always_allow",
-                      "Allow without asking",
-                      "Commands run as soon as the agent asks. Best for a trusted, dedicated setup.",
-                    ],
-                    [
-                      "never",
-                      "Never allow",
-                      "The agent cannot run anything on this computer. Nothing is executed.",
-                    ],
-                  ] as const
-                ).map(([value, label, description]) => (
-                  <label key={value} className="policy-card">
-                    <input
-                      type="radio"
-                      name="local-machine-access"
-                      checked={localAccess === value}
-                      onChange={() => void saveLocalAccess(value)}
-                    />
-                    <span>
-                      <strong>{label}</strong>
-                      <small>{description}</small>
+                  <div className="workspace-crumb">
+                    <span>Library</span>
+                    <span className="workspace-crumb-sep" aria-hidden="true">
+                      /
                     </span>
-                  </label>
-                ))}
-              </div>
-            </section>
-          )}
-          <Dialog.Root
-            open={pendingLocal !== null}
-            onOpenChange={(open) => {
-              // Keep the approval request visible until the user explicitly allows or blocks it.
-              if (open) return;
-            }}
-          >
-            {pendingLocal && (
-              <Dialog.Content
-                className="local-exec-dialog"
-                maxWidth="460px"
-                onEscapeKeyDown={(event) => event.preventDefault()}
-                onPointerDownOutside={(event) => event.preventDefault()}
-                onInteractOutside={(event) => event.preventDefault()}
-              >
-                <Dialog.Title>Run on this computer?</Dialog.Title>
-                <Dialog.Description>
-                  The agent is asking to run this command on your desktop. Review it before
-                  allowing.
-                </Dialog.Description>
-                <pre>{pendingLocal.command}</pre>
-                <p>{pendingLocal.cwd || "The desktop's default directory"}</p>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={allowLocalSession}
-                    onChange={(event) => setAllowLocalSession(event.target.checked)}
-                  />
-                  Always allow this session
-                </label>
-                <div className="approval-actions">
-                  <AppButton
-                    type="button"
-                    className="primary"
-                    onClick={() => void replyLocal(allowLocalSession ? "allow_session" : "allow")}
-                  >
-                    Run
-                  </AppButton>
-                  <AppButton type="button" className="deny" onClick={() => void replyLocal("deny")}>
-                    Block
-                  </AppButton>
-                </div>
-              </Dialog.Content>
-            )}
-          </Dialog.Root>
-          {computerInMain && screenMode && screenBotId && (
-            <AgentScreen
-              presentation="fullscreen"
-              mode={screenMode}
-              phase={screenPhase}
-              botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
-              modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
-              status={
-                agentActivity
-                  ? `${agentActivity}${stepProgress ? ` · step ${stepProgress.step}/${stepProgress.stepBudget}` : ""}`
-                  : screenStatus
-              }
-              error={screenError}
-              reason={handoff?.reason}
-              interactive={screenInteractive}
-              activeApp={desktopApp}
-              planSteps={livePlan}
-              stepProgress={stepProgress}
-              timeline={actionTimeline}
-              agentPointer={agentPointer}
-              stripCollapsed={stripCollapsed}
-              canvasRef={setScreenCanvas}
-              paused={pausedRun}
-              onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
-              onClose={() => {
-                setScreenMode("view");
-                setScreenPresentation("docked");
-              }}
-              onPresentationChange={(next) => {
-                setScreenPresentation(next);
-                if (next === "docked") setScreenMode("view");
-              }}
-              onToggleStrip={() => setStripCollapsed((value) => !value)}
-              onFocusApp={(app) => {
-                setDesktopApp(app);
-                if (!token || !baseUrl || !screenBotId) return;
-                void window.agentOS
-                  .apiRequest({
-                    baseUrl,
-                    token,
-                    path: `/v1/bots/${encodeURIComponent(screenBotId)}/desktop/focus`,
-                    method: "POST",
-                    body: { app },
-                  })
-                  .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-              }}
-              onSetMode={(mode) => {
-                setScreenMode(mode);
-                if (mode === "control") setScreenPresentation("fullscreen");
-                if (mode === "view") setScreenPresentation("docked");
-                if (!activeRun || !screenBotId) return;
-                const pause = mode === "control";
-                setPausedRun(pause);
-                void window.agentOS.send({
-                  type: pause ? "pause" : "resume",
-                  agentId: screenBotId,
-                  runId: activeRun,
-                });
-              }}
-              onReturnControl={() => void returnControl()}
-              onTogglePause={() => {
-                if (!activeRun || !screenBotId) return;
-                const next = !pausedRun;
-                setPausedRun(next);
-                void window.agentOS.send({
-                  type: next ? "pause" : "resume",
-                  agentId: screenBotId,
-                  runId: activeRun,
-                });
-              }}
-              canStop={Boolean(activeRun)}
-              onStop={() => stopActiveRun(screenBotId)}
-            />
-          )}
-          {workspace === "model" && (
-            <section className="messages memory-view">
-              <PanelHeader
-                title="Model & privacy"
-                subtitle={`How ${bots.find((bot) => bot.id === botId)?.name ?? "this bot"} thinks and what it keeps.`}
-              ></PanelHeader>
-              <article className="memory-entry">
-                <h3>Inference</h3>
-                <div className="form-field">
-                  <span>Primary provider</span>
-                  <AppSelect
-                    aria-label="Primary provider"
-                    value={inferenceProviderId}
-                    onChange={(event) => setInferenceProviderId(event.target.value)}
-                  >
-                    <option value="">Account default</option>
-                    {inferenceProviders.map((provider) => (
-                      <option key={provider} value={provider}>
-                        {providerLabel(provider)}
-                      </option>
-                    ))}
-                  </AppSelect>
-                </div>
-                <label htmlFor="agentos-control-10">
-                  Model override (optional)
-                  <TextField.Root
-                    id="agentos-control-10"
-                    value={inferenceModel}
-                    onChange={(event) => setInferenceModel(event.target.value)}
-                    placeholder="Use provider default"
-                    maxLength={200}
-                    className="app-field"
-                  />
-                </label>
-                <div className="memory-actions">
-                  <AppButton
-                    type="button"
-                    className="primary"
-                    onClick={() => void saveInferenceSettings()}
-                  >
-                    Save model settings
-                  </AppButton>
-                </div>
-              </article>
-              <article className="memory-entry">
-                <h3>Privacy</h3>
-                <label className="skill-approval-toggle">
-                  <input
-                    type="checkbox"
-                    checked={retainData}
-                    onChange={(event) => void saveRetainData(event.target.checked)}
-                  />
-                  Allow DeadLetterBot to retain conversation data for product improvement
-                </label>
-                <p>
-                  Turning this off does not delete existing data. Open Memory → Export, then delete
-                  entries to remove stored facts.
-                </p>
-              </article>
-            </section>
-          )}
-          {workspace === "subagents" ? (
-            <section className="messages memory-view">
-              <PanelHeader title="Subagents" subtitle="Background tasks started by your agents.">
-                <AppButton type="button" onClick={() => void loadSubagents(false)}>
-                  Refresh
-                </AppButton>
-              </PanelHeader>
-              {!subagentItems.length && (
-                <EmptyState
-                  icon={GitFork}
-                  title="No background tasks yet"
-                  description="When an agent delegates work to a subagent, progress and results appear here."
-                />
-              )}
-              {subagentItems.map((item) => {
-                const active = item.status === "queued" || item.status === "running";
-                return (
-                  <article className="memory-entry subagent-entry" key={item.id}>
-                    <div className="memory-toolbar">
-                      <div>
-                        <span className={`status-pill status-${item.status}`}>{item.status}</span>
-                        <small>Started {new Date(item.createdAt).toLocaleString()}</small>
-                      </div>
-                      <small>
-                        {item.lastProgressAt
-                          ? `Progress ${new Date(item.lastProgressAt).toLocaleString()}`
-                          : "Waiting for its first step"}
-                      </small>
-                    </div>
-                    <h3>Task</h3>
-                    <p>{item.taskDescription}</p>
-                    <small>
-                      Access: {subagentToolLabels(item.allowedTools).join(" · ") || "No tools"}
-                    </small>
-                    {item.stallCount > 0 && (
-                      <p className="empty-note">
-                        {item.stallCount} stall {item.stallCount === 1 ? "event" : "events"}
-                        {item.stallEvents.at(-1)?.reason
-                          ? ` · ${item.stallEvents.at(-1)?.reason}`
-                          : ""}
-                      </p>
-                    )}
-                    {item.usage && (
-                      <small>
-                        Tokens: {item.usage.totalTokens.toLocaleString()} total ·{" "}
-                        {item.usage.promptTokens.toLocaleString()} prompt ·{" "}
-                        {item.usage.completionTokens.toLocaleString()} completion
-                      </small>
-                    )}
-                    {item.result && (
-                      <details>
-                        <summary>Result</summary>
-                        <pre className="subagent-result">{item.result}</pre>
-                      </details>
-                    )}
-                    {active && (
-                      <>
-                        <form
-                          className="subagent-steer-form"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            void steerSubagent(item);
-                          }}
-                        >
-                          <label htmlFor={`subagent-steer-${item.id}`}>Send guidance</label>
-                          <TextArea
-                            id={`subagent-steer-${item.id}`}
-                            value={subagentSteering[item.id] ?? ""}
-                            onChange={(event) =>
-                              setSubagentSteering((current) => ({
-                                ...current,
-                                [item.id]: event.target.value,
-                              }))
-                            }
-                            maxLength={2000}
-                            rows={2}
-                            placeholder="Add context or redirect the task"
-                            className="app-textarea"
-                          />
-                          <div className="memory-actions">
-                            <AppButton type="submit" disabled={!subagentSteering[item.id]?.trim()}>
-                              Send guidance
-                            </AppButton>
-                            <AppButton
-                              type="button"
-                              className="deny"
-                              onClick={() => void cancelSubagent(item)}
-                            >
-                              Cancel task
-                            </AppButton>
-                          </div>
-                        </form>
-                        {item.steeringEvents.length > 0 && (
-                          <details>
-                            <summary>Guidance history ({item.steeringEvents.length})</summary>
-                            <ul>
-                              {item.steeringEvents.map((event, index) => (
-                                <li key={`${event.at}-${index}`}>
-                                  {new Date(event.at).toLocaleString()} · {event.message}
-                                </li>
-                              ))}
-                            </ul>
-                          </details>
-                        )}
-                      </>
-                    )}
-                  </article>
-                );
-              })}
-            </section>
-          ) : workspace === "webhooks" ? (
-            <section className="messages memory-view">
-              <PanelHeader title="Outbound webhooks">
-                <AppButton type="button" onClick={() => void loadWebhooks()}>
-                  Refresh
-                </AppButton>
-              </PanelHeader>
-              <p className="empty-note">
-                Deliveries are signed with HMAC-SHA256. Terminal delivery history is retained for 30
-                days by default.
-              </p>
-              {newWebhookSecret && (
-                <output className="routine-webhook-setup">
-                  <strong>Save this signing secret now</strong>
-                  <p>DeadLetterBot stores only an encrypted copy and will not show it again.</p>
-                  <code>{newWebhookSecret}</code>
-                  <AppButton type="button" onClick={() => setNewWebhookSecret("")}>
-                    Done
-                  </AppButton>
-                </output>
-              )}
-              <form
-                className="mcp-server-form webhook-form"
-                onSubmit={(event) => void createWebhook(event)}
-              >
-                <label className="form-field">
-                  Endpoint URL
-                  <TextField.Root
-                    aria-label="Webhook HTTPS URL"
-                    type="url"
-                    value={webhookUrl}
-                    onChange={(event) => setWebhookUrl(event.target.value)}
-                    placeholder="https://example.com/agentos-events"
-                    required
-                    className="app-field"
-                  />
-                </label>
-                <fieldset className="webhook-events">
-                  <legend>Events</legend>
-                  <div className="webhook-event-options">
-                    {(["turn.settled", "routine.completed", "approval.required"] as const).map(
-                      (eventName) => (
-                        <label key={eventName}>
-                          <input
-                            type="checkbox"
-                            checked={webhookEvents.includes(eventName)}
-                            onChange={(event) =>
-                              setWebhookEvents((current) =>
-                                event.target.checked
-                                  ? [...current, eventName]
-                                  : current.filter((item) => item !== eventName),
-                              )
-                            }
-                          />
-                          {eventName}
-                        </label>
-                      ),
-                    )}
+                    <strong>{headerTitle}</strong>
                   </div>
-                </fieldset>
+                )}
+              </div>
+              <div className="header-actions">
+                {workspace === "chat" && (
+                  <AppButton
+                    type="button"
+                    aria-label="New chat"
+                    title="New chat"
+                    disabled={!botId || !token}
+                    onClick={() => void createNewChat()}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                  </AppButton>
+                )}
                 <AppButton
-                  type="submit"
-                  className="primary"
-                  disabled={!token || webhookEvents.length === 0}
+                  type="button"
+                  aria-label={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
+                  title={rightCollapsed ? "Show agent panel" : "Hide agent panel"}
+                  onClick={() => (rightCollapsed ? showInspectorPanel() : hideInspectorPanel())}
                 >
-                  Create webhook
+                  <PanelRight size={16} aria-hidden="true" />
                 </AppButton>
-              </form>
-              <h3>Subscriptions</h3>
-              {!webhookSubscriptions.length && (
-                <EmptyState
-                  compact
-                  icon={Webhook}
-                  title="No subscriptions"
-                  description="Add an HTTPS endpoint above to start receiving signed events."
-                />
-              )}
-              {webhookSubscriptions.map((subscription) => (
-                <article className="memory-entry" key={subscription.id}>
-                  <div>
-                    <strong>{subscription.url}</strong>
-                    <small>Created {new Date(subscription.createdAt).toLocaleString()}</small>
-                  </div>
-                  <p>Events: {subscription.events.join(", ")}</p>
+                {showJumpToLatest && workspace === "chat" && (
                   <AppButton
                     type="button"
-                    className="danger-quiet"
-                    onClick={() => void removeWebhook(subscription)}
+                    className="jump-to-latest"
+                    aria-label="Jump to latest message"
+                    title="Jump to latest message"
+                    onClick={jumpToLatest}
                   >
-                    Delete subscription
+                    <ArrowDown size={14} aria-hidden="true" />
+                    Latest
                   </AppButton>
-                </article>
-              ))}
-              <h3>Recent deliveries</h3>
-              {!webhookDeliveries.length && (
-                <EmptyState
-                  compact
-                  icon={Webhook}
-                  title="No deliveries yet"
-                  description="Delivery attempts and responses will be listed here."
-                />
-              )}
-              {webhookDeliveries.map((delivery) => (
-                <article className="memory-entry" key={delivery.id}>
-                  <div>
-                    <strong>
-                      {delivery.event} · {delivery.status}
-                    </strong>
-                    <small>
-                      {new Date(delivery.createdAt).toLocaleString()} · attempt{" "}
-                      {delivery.attemptCount}
-                    </small>
-                  </div>
-                  <p>
-                    {delivery.lastStatusCode
-                      ? `HTTP ${delivery.lastStatusCode}`
-                      : "No HTTP response"}
-                    {delivery.lastError ? ` · ${delivery.lastError}` : ""}
-                  </p>
-                  {delivery.status === "failed" && (
-                    <AppButton type="button" onClick={() => void retryWebhookDelivery(delivery)}>
-                      Retry delivery
-                    </AppButton>
-                  )}
-                </article>
-              ))}
-            </section>
-          ) : workspace === "connectors" ? (
-            <section className="messages memory-view">
-              <PanelHeader title="Connectors">
-                <AppButton type="button" onClick={() => void loadConnectors()}>
-                  Refresh
-                </AppButton>
-              </PanelHeader>
-              <div className="connector-grid">
-                {CONNECTOR_CARDS.map((card) => {
-                  const connected = connectorItems.some(
-                    (item) =>
-                      item.service === card.id ||
-                      (card.oauth === "microsoft" && item.service === "microsoft"),
-                  );
-                  return (
-                    <article
-                      className={`memory-entry connector-card connector-card--${card.id} ${connected ? "is-on" : ""}`}
-                      key={card.id}
-                    >
-                      <div className="connector-card-head">
-                        <ConnectorBrandIcon service={card.id} size={28} title={card.label} />
-                        <div>
-                          <strong>{card.label}</strong>
-                          <small>{connected ? "Connected" : "Not connected"}</small>
-                        </div>
-                      </div>
-                      {card.oauth === "microsoft" && (
-                        <p>OneDrive, Outlook, Teams, and SharePoint share one Microsoft sign-in.</p>
-                      )}
-                      <div className="memory-actions">
-                        {connected ? (
-                          <AppButton
-                            type="button"
-                            onClick={() => void disconnectService(card.oauth)}
-                          >
-                            Disconnect
-                          </AppButton>
-                        ) : (
-                          <AppButton type="button" onClick={() => void connectService(card.oauth)}>
-                            Connect
-                          </AppButton>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
+                )}
+                {hostState?.phase === "paused" && hostState.agentId === botId && (
+                  <AppButton
+                    type="button"
+                    onClick={() => {
+                      void window.agentOS.host.resume().then(setHostState);
+                    }}
+                  >
+                    Resume
+                  </AppButton>
+                )}
+                {activeRun && (
+                  <AppButton type="button" className="stop-button" onClick={() => stopActiveRun()}>
+                    <Square size={11} fill="currentColor" aria-hidden="true" />
+                    Stop
+                  </AppButton>
+                )}
               </div>
-              {connectorItems.length > 0 && <h3>Connected accounts</h3>}
-              {connectorItems.map((connector) => (
-                <article className="memory-entry connector-connected-row" key={connector.service}>
-                  <div className="connector-card-head">
-                    <ConnectorBrandIcon service={connector.service} size={24} />
-                    <div>
-                      <strong>{connectorServiceLabel(connector.service)}</strong>
-                      <small>Connected {new Date(connector.connectedAt).toLocaleString()}</small>
-                    </div>
-                  </div>
-                  <p>Scopes: {connector.scopes.join(", ") || "provider defaults"}</p>
-                  <div className="memory-actions">
-                    <AppButton
-                      type="button"
-                      onClick={() => void disconnectService(connector.service)}
-                    >
-                      Disconnect
-                    </AppButton>
-                  </div>
-                </article>
-              ))}
-              <h3>MCP servers</h3>
-              <p className="empty-note">
-                Connect an HTTPS MCP endpoint with a public hostname. API keys are encrypted before
-                storage.
-              </p>
-              <form className="mcp-server-form" onSubmit={(event) => void addMcpServer(event)}>
-                <TextField.Root
-                  aria-label="MCP server name"
-                  value={mcpName}
-                  onChange={(event) => setMcpName(event.target.value)}
-                  placeholder="Server name"
-                  required
-                  maxLength={120}
-                  className="app-field"
-                />
-                <TextField.Root
-                  aria-label="MCP server URL"
-                  type="url"
-                  value={mcpUrl}
-                  onChange={(event) => setMcpUrl(event.target.value)}
-                  placeholder="https://mcp.example.com"
-                  required
-                  className="app-field"
-                />
-                <TextField.Root
-                  aria-label="MCP API key"
-                  type="password"
-                  autoComplete="new-password"
-                  value={mcpApiKey}
-                  onChange={(event) => setMcpApiKey(event.target.value)}
-                  placeholder="Bearer API key (optional)"
-                  className="app-field"
-                />
-                <AppButton type="submit" disabled={!token}>
-                  Add MCP server
-                </AppButton>
-              </form>
-              {!mcpItems.length && (
-                <EmptyState
-                  compact
-                  icon={Plug}
-                  title="No MCP servers"
-                  description="Connect an HTTPS MCP endpoint above to discover its tools."
-                />
-              )}
-              {mcpItems.map((server) => (
-                <article className="memory-entry" key={server.id}>
-                  <div>
-                    <strong>{server.name}</strong>
-                    <small>
-                      {server.lastHealth} ·{" "}
-                      {server.lastCheckedAt
-                        ? `checked ${new Date(server.lastCheckedAt).toLocaleString()}`
-                        : "not checked"}
-                    </small>
-                  </div>
-                  <p>{server.url}</p>
-                  {server.lastError && <output>{server.lastError}</output>}
-                  <p>{server.cachedTools?.length ?? 0} discovered tools</p>
-                  <div className="memory-actions">
-                    <AppButton
-                      type="button"
-                      className="danger-quiet"
-                      onClick={() => void removeMcpServer(server)}
-                    >
-                      Remove
-                    </AppButton>
-                  </div>
-                </article>
-              ))}
-            </section>
-          ) : workspace === "automation" ? (
-            <section className="messages memory-view">
-              <PanelHeader
-                title="Skills & routines"
-                subtitle="Procedures this workspace can run on a schedule or an event."
-              >
-                <div className="toolbar-actions">
-                  <AppButton type="button" onClick={() => void toggleRecording()} disabled={!botId}>
-                    {recording ? "Stop recording" : "Record browser task"}
-                  </AppButton>
-                  <AppButton type="button" className="primary" onClick={openSkillCreate}>
-                    New skill
-                  </AppButton>
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger>
-                      <Button type="button" variant="ghost" aria-label="Create a routine">
-                        New routine
-                      </Button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content
-                      align="end"
-                      sideOffset={6}
-                      className="routine-menu-content"
-                    >
-                      <DropdownMenu.Item
-                        disabled={!botId || !skillItems.length}
-                        onSelect={() => openRoutineCreate("cron")}
-                      >
-                        On a schedule
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        disabled={!botId || !skillItems.length}
-                        onSelect={() => openRoutineCreate("webhook")}
-                      >
-                        From a webhook
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        disabled={
-                          !botId ||
-                          !skillItems.length ||
-                          bots.filter((bot) => bot.id !== botId).length === 0
-                        }
-                        onSelect={() => openRoutineCreate("inter_bot_message")}
-                      >
-                        When another bot messages
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        disabled={!botId || !skillItems.length}
-                        onSelect={() => openRoutineCreate("file_change")}
-                      >
-                        When a file changes
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        disabled={!botId || !skillItems.length}
-                        onSelect={() => beginConnectorRoutine()}
-                      >
-                        When a Gmail or Calendar event arrives
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
-                </div>
-              </PanelHeader>
-              {routineWebhookSetup && (
-                <output className="routine-webhook-setup">
-                  <strong>Save this webhook secret now</strong>
-                  <p>DeadLetterBot stores only its hash, so it cannot be shown again.</p>
-                  <code>POST {routineWebhookSetup.url}</code>
-                  <code>X-Routine-Secret: {routineWebhookSetup.secret}</code>
-                  <AppButton type="button" onClick={() => setRoutineWebhookSetup(null)}>
-                    Done
-                  </AppButton>
-                </output>
-              )}
-              {newConnectorRoutineOpen && (
-                <form
-                  className="skill-editor"
-                  onSubmit={(event) => void saveConnectorRoutine(event)}
-                >
-                  <h3>New connector routine</h3>
-                  <label htmlFor="agentos-control-11">
-                    Routine name
-                    <TextField.Root
-                      id="agentos-control-11"
-                      value={routineDraftName}
-                      onChange={(event) => setRoutineDraftName(event.target.value)}
-                      maxLength={120}
-                      required
-                      className="app-field"
-                    />
-                  </label>
-                  <div className="form-field">
-                    <span>Bot</span>
-                    <AppSelect
-                      aria-label="Bot"
-                      value={routineDraftBotId}
-                      onChange={(event) => {
-                        const nextBotId = event.target.value;
-                        setRoutineDraftBotId(nextBotId);
-                        const compatibleSkills = skillItems.filter(
-                          (skill) => !skill.ownerBotId || skill.ownerBotId === nextBotId,
-                        );
-                        setRoutineDraftSkillId(compatibleSkills[0]?.id ?? "");
-                      }}
-                    >
-                      {bots
-                        .filter((bot) => bot.role !== "subagent")
-                        .map((bot) => (
-                          <option key={bot.id} value={bot.id}>
-                            {bot.name}
-                          </option>
-                        ))}
-                    </AppSelect>
-                  </div>
-                  <div className="form-field">
-                    <span>Skill</span>
-                    <AppSelect
-                      aria-label="Skill"
-                      value={routineDraftSkillId}
-                      onChange={(event) => setRoutineDraftSkillId(event.target.value)}
-                    >
-                      {skillItems
-                        .filter(
-                          (skill) => !skill.ownerBotId || skill.ownerBotId === routineDraftBotId,
-                        )
-                        .map((skill) => (
-                          <option key={skill.id} value={skill.id}>
-                            {skill.name}
-                          </option>
-                        ))}
-                    </AppSelect>
-                  </div>
-                  <div className="form-field form-field--connector">
-                    <span>Connector</span>
-                    <div className="connector-select-row">
-                      <AppSelect
-                        aria-label="Connector"
-                        value={routineDraftConnectorService}
-                        onChange={(event) =>
-                          setRoutineDraftConnectorService(
-                            event.target.value as "gmail" | "google-calendar",
-                          )
-                        }
-                      >
-                        <option value="gmail">Gmail</option>
-                        <option value="google-calendar">Google Calendar</option>
-                      </AppSelect>
-                      <ConnectorBrandIcon
-                        service={routineDraftConnectorService}
-                        size={20}
-                        className="connector-brand-icon connector-brand-icon--inline"
-                      />
-                    </div>
-                  </div>
-                  {routineDraftConnectorService === "gmail" && (
-                    <label htmlFor="agentos-control-15">
-                      Sender email (optional)
-                      <TextField.Root
-                        id="agentos-control-15"
-                        type="email"
-                        value={routineDraftConnectorSender}
-                        onChange={(event) => setRoutineDraftConnectorSender(event.target.value)}
-                        maxLength={200}
-                        placeholder="name@example.com"
-                        className="app-field"
-                      />
-                    </label>
-                  )}
-                  <label htmlFor="agentos-control-16">
-                    {routineDraftConnectorService === "gmail"
-                      ? "Subject contains (optional)"
-                      : "Event title contains"}
-                    <TextField.Root
-                      id="agentos-control-16"
-                      value={routineDraftConnectorSubject}
-                      onChange={(event) => setRoutineDraftConnectorSubject(event.target.value)}
-                      maxLength={200}
-                      placeholder="Project update"
-                      className="app-field"
-                    />
-                  </label>
-                  {routineDraftConnectorService === "gmail" ? (
-                    <label htmlFor="agentos-control-17">
-                      Gmail search query (optional)
-                      <TextField.Root
-                        id="agentos-control-17"
-                        value={routineDraftConnectorQuery}
-                        onChange={(event) => setRoutineDraftConnectorQuery(event.target.value)}
-                        maxLength={200}
-                        placeholder="has:attachment"
-                        className="app-field"
-                      />
-                    </label>
-                  ) : (
-                    <label htmlFor="agentos-control-18">
-                      Calendar ID
-                      <TextField.Root
-                        id="agentos-control-18"
-                        value={routineDraftCalendarId}
-                        onChange={(event) => setRoutineDraftCalendarId(event.target.value)}
-                        maxLength={200}
-                        placeholder="primary"
-                        className="app-field"
-                      />
-                    </label>
-                  )}
-                  <div className="form-field">
-                    <span>When a run fails</span>
-                    <AppSelect
-                      aria-label="When a run fails"
-                      value={routineDraftOnError}
-                      onChange={(event) =>
-                        setRoutineDraftOnError(
-                          event.target.value as "notify_user" | "retry" | "pause",
-                        )
-                      }
-                    >
-                      <option value="pause">Pause the routine</option>
-                      <option value="notify_user">Notify you</option>
-                      <option value="retry">Retry</option>
-                    </AppSelect>
-                  </div>
-                  <p>
-                    Connect the selected Google service first. The initial poll records a baseline;
-                    only new matching events trigger runs.
-                  </p>
-                  <div className="memory-actions">
-                    <AppButton type="submit" className="primary">
-                      Create routine
-                    </AppButton>
-                    <AppButton type="button" onClick={() => setNewConnectorRoutineOpen(false)}>
-                      Cancel
-                    </AppButton>
-                  </div>
-                </form>
-              )}
-              {taughtDraft && (
+            </header>
+            <Dialog.Root open={botDraftOpen} onOpenChange={setBotDraftOpen}>
+              <Dialog.Content maxWidth="460px">
+                <Dialog.Title>New bot</Dialog.Title>
+                <Dialog.Description>
+                  Give this agent a name. You can change its model after it is created.
+                </Dialog.Description>
                 <form
                   className="skill-editor"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    void saveTaughtDraft();
+                    void createBot(botDraftName, botDraftMaster);
                   }}
                 >
-                  <strong>Review skill draft</strong>
-                  <label htmlFor="agentos-control-20">
+                  <label htmlFor="agentos-control-08">
                     Name
                     <TextField.Root
-                      id="agentos-control-20"
-                      value={taughtDraft.name}
-                      onChange={(event) =>
-                        setTaughtDraft({ ...taughtDraft, name: event.target.value })
-                      }
-                      maxLength={120}
+                      id="agentos-control-08"
+                      value={botDraftName}
+                      onChange={(event) => setBotDraftName(event.target.value)}
+                      placeholder="Name"
+                      maxLength={80}
+                      required
                       className="app-field"
                     />
                   </label>
-                  <label htmlFor="agentos-control-21">
-                    Description
-                    <TextArea
-                      id="agentos-control-21"
-                      value={taughtDraft.description}
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={botDraftMaster}
+                      onChange={(event) => setBotDraftMaster(event.target.checked)}
+                    />
+                    Master bot — controls this computer
+                  </label>
+                  <div className="memory-actions">
+                    <Dialog.Close>
+                      <AppButton type="button">Cancel</AppButton>
+                    </Dialog.Close>
+                    <AppButton
+                      type="submit"
+                      className="primary"
+                      disabled={!botDraftName.trim() || !token}
+                    >
+                      Create
+                    </AppButton>
+                  </div>
+                </form>
+              </Dialog.Content>
+            </Dialog.Root>
+            {workspace === "settings" && (
+              <section className="messages memory-view settings-view kitty-panel-enter">
+                <PanelHeader
+                  title="Settings"
+                  subtitle="Everyday preferences. Deeper tools live under More in the library."
+                />
+                <nav className="settings-jump" aria-label="Settings sections">
+                  {(
+                    [
+                      ["settings-appearance", "Appearance"],
+                      ["settings-workspace", "Workspace"],
+                      ["settings-host", "This computer"],
+                      ["settings-companion", "Companion"],
+                      ["settings-quiet", "Quiet hours"],
+                      ["settings-more", "More"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-controls={id}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key !== "ArrowRight" &&
+                          event.key !== "ArrowLeft" &&
+                          event.key !== "Home" &&
+                          event.key !== "End"
+                        ) {
+                          return;
+                        }
+                        const buttons = Array.from(
+                          event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                            "button",
+                          ) ?? [],
+                        );
+                        const index = buttons.indexOf(event.currentTarget);
+                        if (index < 0) return;
+                        const nextIndex =
+                          event.key === "Home"
+                            ? 0
+                            : event.key === "End"
+                              ? buttons.length - 1
+                              : event.key === "ArrowRight"
+                                ? (index + 1) % buttons.length
+                                : (index - 1 + buttons.length) % buttons.length;
+                        event.preventDefault();
+                        buttons[nextIndex]?.focus();
+                      }}
+                      onClick={() => {
+                        const reduce = window.matchMedia(
+                          "(prefers-reduced-motion: reduce)",
+                        ).matches;
+                        document.getElementById(id)?.scrollIntoView({
+                          block: "start",
+                          behavior: reduce ? "auto" : "smooth",
+                        });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                <article id="settings-appearance" className="memory-entry settings-card">
+                  <h3>Appearance</h3>
+                  <p className="settings-copy">
+                    Light or dark, plus color themes, chat wallpapers, and companion icons — all
+                    stored on this device.
+                  </p>
+                  <ThemeToggle withLabel />
+                  <GlassAppearance />
+                  <PersonalizationPickers />
+                </article>
+                <article id="settings-workspace" className="memory-entry settings-card">
+                  <h3>Workspace</h3>
+                  <p className="settings-copy">
+                    {status === "connected"
+                      ? `Connected to ${gatewayHost(baseUrl)}`
+                      : "Not connected to a gateway yet."}
+                  </p>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={crashReports}
+                      onChange={(event) => {
+                        const enabled = event.target.checked;
+                        setCrashReports(enabled);
+                        try {
+                          localStorage.setItem("agentos:crash-reports", enabled ? "1" : "0");
+                        } catch {
+                          // Ignore private-mode storage failures.
+                        }
+                        void window.agentOS.crash?.setEnabled(enabled);
+                      }}
+                    />
+                    Save crash reports on this computer
+                  </label>
+                  <p className="settings-copy">
+                    Reports stay in this app’s data folder. They are not uploaded.
+                  </p>
+                  <div className="memory-actions">
+                    <AppButton type="button" onClick={() => setConnectOpen(true)}>
+                      Connection
+                    </AppButton>
+                    <AppButton
+                      type="button"
+                      disabled={!botId}
+                      onClick={() => void loadInferenceSettings()}
+                    >
+                      Model
+                    </AppButton>
+                  </div>
+                </article>
+                <HostControlCard
+                  bots={bots}
+                  state={hostState}
+                  statusLine={settingsHostStatus.line}
+                  log={hostLog}
+                  busy={!token}
+                  onOptIn={setHostOptIn}
+                  onSpeed={(speed) => {
+                    void window.agentOS.host.setSpeed(speed).then(setHostState);
+                  }}
+                  onCategories={(categories) => {
+                    void window.agentOS.host.setCategories(categories).then(setHostState);
+                  }}
+                  onMaster={(targetId, enabled) => {
+                    void setBotMaster(targetId, enabled);
+                  }}
+                  onStop={() => {
+                    void window.agentOS.host.stop().then(setHostState);
+                  }}
+                  onResume={() => {
+                    void window.agentOS.host.resume().then(setHostState);
+                  }}
+                />
+                <article id="settings-companion" className="memory-entry settings-card">
+                  <h3>Companion</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.enabled}
+                      onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
+                    />
+                    Show the companion on the desktop
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.launchOnLogin}
                       onChange={(event) =>
-                        setTaughtDraft({ ...taughtDraft, description: event.target.value })
+                        void savePetSettings({ launchOnLogin: event.target.checked })
                       }
-                      rows={2}
-                      maxLength={2000}
-                      className="app-textarea"
+                    />
+                    Launch DeadLetterBot when I sign in to Windows
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.sound}
+                      onChange={(event) => void savePetSettings({ sound: event.target.checked })}
+                    />
+                    Soft mew sounds
+                  </label>
+                  <div className="memory-actions">
+                    <AppButton type="button" onClick={() => showWorkspace("pet")}>
+                      Companion details
+                    </AppButton>
+                  </div>
+                </article>
+                <article id="settings-quiet" className="memory-entry settings-card">
+                  <h3>Quiet hours</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.doNotDisturb}
+                      onChange={(event) =>
+                        void savePetSettings({ doNotDisturb: event.target.checked })
+                      }
+                    />
+                    Do Not Disturb
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.dndScheduleEnabled}
+                      onChange={(event) =>
+                        void savePetSettings({ dndScheduleEnabled: event.target.checked })
+                      }
+                    />
+                    Scheduled quiet hours
+                  </label>
+                  {petSettings.dndScheduleEnabled && (
+                    <div className="pet-schedule-fields">
+                      <label>
+                        From{" "}
+                        <input
+                          type="time"
+                          value={petSettings.dndStart}
+                          onChange={(event) =>
+                            void savePetSettings({ dndStart: event.target.value })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Until{" "}
+                        <input
+                          type="time"
+                          value={petSettings.dndEnd}
+                          onChange={(event) => void savePetSettings({ dndEnd: event.target.value })}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </article>
+                <article id="settings-more" className="memory-entry settings-card">
+                  <h3>More controls</h3>
+                  <p className="settings-copy">
+                    Security, connectors, webhooks, and local computer access stay under More so the
+                    library stays short.
+                  </p>
+                  <div className="memory-actions settings-link-row">
+                    <AppButton
+                      type="button"
+                      disabled={!botId || !token}
+                      onClick={() => void loadSecuritySettings()}
+                    >
+                      Security
+                    </AppButton>
+                    <AppButton
+                      type="button"
+                      disabled={!token}
+                      onClick={() => void loadConnectors()}
+                    >
+                      Connectors
+                    </AppButton>
+                    <AppButton
+                      type="button"
+                      disabled={!botId}
+                      onClick={() => void openLocalSettings()}
+                    >
+                      Local shell
+                    </AppButton>
+                  </div>
+                </article>
+              </section>
+            )}
+            {workspace === "pet" && (
+              <section className="messages memory-view kitty-panel-enter">
+                <PanelHeader
+                  title="Companion"
+                  subtitle="A small companion for quick tasks and agent updates."
+                />
+                <article className="memory-entry">
+                  <h3>Companion</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.enabled}
+                      onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
+                    />
+                    Show the companion when DeadLetterBot starts
+                  </label>
+                  <div className="form-field">
+                    <span>Size</span>
+                    <AppSelect
+                      aria-label="Companion size"
+                      value={petSettings.size}
+                      onChange={(event) =>
+                        void savePetSettings({ size: event.target.value as PetSettings["size"] })
+                      }
+                    >
+                      <option value="S">Small</option>
+                      <option value="M">Medium</option>
+                      <option value="L">Large</option>
+                    </AppSelect>
+                  </div>
+                  <label htmlFor="nimbus-kitty-shortcut">
+                    Open input shortcut
+                    <TextField.Root
+                      id="nimbus-kitty-shortcut"
+                      value={petShortcutDraft}
+                      onChange={(event) => setPetShortcutDraft(event.target.value)}
+                      onBlur={() => {
+                        if (petShortcutDraft.trim() !== petSettings.shortcut)
+                          void savePetSettings({ shortcut: petShortcutDraft.trim() });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                      placeholder="Ctrl+Shift+Space"
+                      className="app-field"
                     />
                   </label>
-                  {taughtDraft.steps.map((step, index) => (
-                    <div className="skill-step-editor" key={step.id}>
-                      <label htmlFor="agentos-control-22">
-                        Step {index + 1}
-                        <TextArea
-                          id="agentos-control-22"
-                          value={step.instruction}
-                          onChange={(event) => {
-                            const steps = taughtDraft.steps.slice();
-                            const current = steps[index];
-                            if (!current) return;
-                            steps[index] = { ...current, instruction: event.target.value };
-                            setTaughtDraft({ ...taughtDraft, steps });
-                          }}
-                          rows={2}
-                          maxLength={4000}
-                          className="app-textarea"
-                        />
-                      </label>
-                      <label className="skill-approval-toggle">
+                  <div className="memory-actions">
+                    <AppButton type="button" onClick={() => void resetPetPosition()}>
+                      Reset position
+                    </AppButton>
+                  </div>
+                </article>
+                <article className="memory-entry">
+                  <h3>Quiet hours and sound</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.doNotDisturb}
+                      onChange={(event) =>
+                        void savePetSettings({ doNotDisturb: event.target.checked })
+                      }
+                    />
+                    Do Not Disturb
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.dndScheduleEnabled}
+                      onChange={(event) =>
+                        void savePetSettings({ dndScheduleEnabled: event.target.checked })
+                      }
+                    />
+                    Use a daily Do Not Disturb schedule
+                  </label>
+                  {petSettings.dndScheduleEnabled && (
+                    <div className="pet-schedule-fields">
+                      <label>
+                        From{" "}
                         <input
-                          type="checkbox"
-                          checked={step.approvalRequired}
-                          onChange={(event) => {
-                            const steps = taughtDraft.steps.slice();
-                            const current = steps[index];
-                            if (!current) return;
-                            steps[index] = { ...current, approvalRequired: event.target.checked };
-                            setTaughtDraft({ ...taughtDraft, steps });
-                          }}
+                          type="time"
+                          value={petSettings.dndStart}
+                          onChange={(event) =>
+                            void savePetSettings({ dndStart: event.target.value })
+                          }
                         />
-                        Require approval before this step
                       </label>
+                      <label>
+                        Until{" "}
+                        <input
+                          type="time"
+                          value={petSettings.dndEnd}
+                          onChange={(event) => void savePetSettings({ dndEnd: event.target.value })}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.sound}
+                      onChange={(event) => void savePetSettings({ sound: event.target.checked })}
+                    />
+                    Play the soft mew chime
+                  </label>
+                </article>
+                <article className="memory-entry">
+                  <h3>Events to show</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.notifySteps}
+                      onChange={(event) =>
+                        void savePetSettings({ notifySteps: event.target.checked })
+                      }
+                    />
+                    Agent step updates
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.notifyDone}
+                      onChange={(event) =>
+                        void savePetSettings({ notifyDone: event.target.checked })
+                      }
+                    />
+                    Task completed
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.notifyFailed}
+                      onChange={(event) =>
+                        void savePetSettings({ notifyFailed: event.target.checked })
+                      }
+                    />
+                    Task failed
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.notifyApprovals}
+                      onChange={(event) =>
+                        void savePetSettings({ notifyApprovals: event.target.checked })
+                      }
+                    />
+                    Approvals and local command requests
+                  </label>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.notifyInput}
+                      onChange={(event) =>
+                        void savePetSettings({ notifyInput: event.target.checked })
+                      }
+                    />
+                    Input requests and takeovers
+                  </label>
+                </article>
+                <article className="memory-entry">
+                  <h3>Start with DeadLetterBot</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={petSettings.launchOnLogin}
+                      onChange={(event) =>
+                        void savePetSettings({ launchOnLogin: event.target.checked })
+                      }
+                    />
+                    Launch DeadLetterBot when I sign in
+                  </label>
+                </article>
+              </section>
+            )}
+            {workspace === "security" && (
+              <section className="messages memory-view security-view kitty-panel-enter">
+                <PanelHeader
+                  title="Security & approvals"
+                  subtitle="Choose how this bot handles tool permissions and exceptions."
+                ></PanelHeader>
+                <article className="memory-entry security-policy-card">
+                  <h3>Default permission level</h3>
+                  <div className="approval-default-field">
+                    <span>For tools without an Auto Review rule</span>
+                    <Select.Root
+                      value={
+                        ["0", "1", "2", "3"].includes(String(approvalDefaultLevel))
+                          ? String(approvalDefaultLevel)
+                          : "0"
+                      }
+                      onValueChange={(value) =>
+                        setApprovalDefaultLevel(Number(value) as PermissionLevel)
+                      }
+                    >
+                      <Select.Trigger aria-label="Default permission level" />
+                      <Select.Content position="popper">
+                        <Select.Item value="0">Use each tool's default</Select.Item>
+                        <Select.Item value="1">Ask once per tool</Select.Item>
+                        <Select.Item value="2">Ask every time</Select.Item>
+                        <Select.Item value="3">Require screen handoff</Select.Item>
+                      </Select.Content>
+                    </Select.Root>
+                  </div>
+                  <p>
+                    Higher levels add more review. Screen handoff pauses the bot and gives you
+                    control of its browser session.
+                  </p>
+                </article>
+                <article className="memory-entry security-policy-card">
+                  <h3>Auto Review rules</h3>
+                  <p>
+                    Match an exact tool name. “Ask every time” opens the approval dialog for each
+                    call; “Always allow” skips approval for that tool. If several rules match, “Ask
+                    every time” takes precedence.
+                  </p>
+                  <form className="approval-rule-form" onSubmit={addApprovalRule}>
+                    <div className="approval-rule-field">
+                      <span>Tool name</span>
+                      <TextField.Root
+                        value={approvalToolName}
+                        onChange={(event) => setApprovalToolName(event.target.value)}
+                        placeholder="RunShell or BrowserNavigate"
+                        maxLength={128}
+                        aria-label="Exact tool name"
+                        className="app-field"
+                      />
+                    </div>
+                    <div className="approval-rule-field">
+                      <span>Rule</span>
+                      <Select.Root
+                        value={
+                          approvalRuleMode === "always_allow" || approvalRuleMode === "require"
+                            ? approvalRuleMode
+                            : "require"
+                        }
+                        onValueChange={(value) =>
+                          setApprovalRuleMode(value as AutoReviewRule["mode"])
+                        }
+                      >
+                        <Select.Trigger aria-label="Auto Review action" />
+                        <Select.Content position="popper">
+                          <Select.Item value="require">Ask every time</Select.Item>
+                          <Select.Item value="always_allow">Always allow</Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    </div>
+                    <AppButton type="submit" disabled={!approvalToolName.trim()}>
+                      <Plus size={15} aria-hidden="true" />
+                      Add rule
+                    </AppButton>
+                  </form>
+                  {approvalRules.length ? (
+                    <div className="approval-rule-list">
+                      {approvalRules.map((rule, index) => (
+                        <div className="approval-rule-row" key={`${rule.actionPattern}-${index}`}>
+                          <code>{rule.actionPattern}</code>
+                          <Badge color={rule.mode === "require" ? "amber" : "iris"} variant="soft">
+                            {rule.mode === "require" ? "Ask every time" : "Always allow"}
+                          </Badge>
+                          <AppButton
+                            type="button"
+                            aria-label={`Remove rule ${rule.actionPattern}`}
+                            title="Remove rule"
+                            onClick={() =>
+                              setApprovalRules((current) =>
+                                current.filter((_, item) => item !== index),
+                              )
+                            }
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </AppButton>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="empty-note">No custom rules. The tool defaults will apply.</p>
+                  )}
+                  <div className="memory-actions">
+                    <AppButton
+                      type="button"
+                      className="primary"
+                      disabled={!token || approvalSaving}
+                      onClick={() => void saveApprovalSettings()}
+                    >
+                      {approvalSaving ? "Saving…" : "Save approval settings"}
+                    </AppButton>
+                  </div>
+                </article>
+              </section>
+            )}
+            {workspace === "local" && (
+              <section className="messages memory-view">
+                <PanelHeader
+                  title="This computer"
+                  subtitle="Decide what this bot may do on your machine. Commands always run locally."
+                ></PanelHeader>
+                <div className="policy-list">
+                  {(
+                    [
+                      [
+                        "always_confirm",
+                        "Ask every time",
+                        "The agent pauses and shows the exact command before anything runs.",
+                      ],
+                      [
+                        "always_allow",
+                        "Allow without asking",
+                        "Commands run as soon as the agent asks. Best for a trusted, dedicated setup.",
+                      ],
+                      [
+                        "never",
+                        "Never allow",
+                        "The agent cannot run anything on this computer. Nothing is executed.",
+                      ],
+                    ] as const
+                  ).map(([value, label, description]) => (
+                    <label key={value} className="policy-card">
+                      <input
+                        type="radio"
+                        name="local-machine-access"
+                        checked={localAccess === value}
+                        onChange={() => void saveLocalAccess(value)}
+                      />
+                      <span>
+                        <strong>{label}</strong>
+                        <small>{description}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+            )}
+            <Dialog.Root
+              open={pendingLocal !== null}
+              onOpenChange={(open) => {
+                // Keep the approval request visible until the user explicitly allows or blocks it.
+                if (open) return;
+              }}
+            >
+              {pendingLocal && (
+                <Dialog.Content
+                  className="local-exec-dialog"
+                  maxWidth="460px"
+                  onEscapeKeyDown={(event) => event.preventDefault()}
+                  onPointerDownOutside={(event) => event.preventDefault()}
+                  onInteractOutside={(event) => event.preventDefault()}
+                >
+                  <Dialog.Title>Run on this computer?</Dialog.Title>
+                  <Dialog.Description>
+                    The agent is asking to run this command on your desktop. Review it before
+                    allowing.
+                  </Dialog.Description>
+                  <pre>{pendingLocal.command}</pre>
+                  <p>{pendingLocal.cwd || "The desktop's default directory"}</p>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={allowLocalSession}
+                      onChange={(event) => setAllowLocalSession(event.target.checked)}
+                    />
+                    Always allow this session
+                  </label>
+                  <div className="approval-actions">
+                    <AppButton
+                      type="button"
+                      className="primary"
+                      onClick={() => void replyLocal(allowLocalSession ? "allow_session" : "allow")}
+                    >
+                      Run
+                    </AppButton>
+                    <AppButton
+                      type="button"
+                      className="deny"
+                      onClick={() => void replyLocal("deny")}
+                    >
+                      Block
+                    </AppButton>
+                  </div>
+                </Dialog.Content>
+              )}
+            </Dialog.Root>
+            {computerInMain && screenMode && screenBotId && (
+              <AgentScreen
+                presentation="fullscreen"
+                mode={screenMode}
+                phase={screenPhase}
+                botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
+                modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
+                status={
+                  agentActivity
+                    ? `${agentActivity}${stepProgress ? ` · step ${stepProgress.step}/${stepProgress.stepBudget}` : ""}`
+                    : screenStatus
+                }
+                error={screenError}
+                reason={handoff?.reason}
+                interactive={screenInteractive}
+                activeApp={desktopApp}
+                planSteps={livePlan}
+                stepProgress={stepProgress}
+                timeline={actionTimeline}
+                agentPointer={agentPointer}
+                stripCollapsed={stripCollapsed}
+                canvasRef={setScreenCanvas}
+                paused={pausedRun}
+                onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
+                onClose={() => {
+                  setScreenMode("view");
+                  setScreenPresentation("docked");
+                }}
+                onPresentationChange={(next) => {
+                  setScreenPresentation(next);
+                  if (next === "docked") setScreenMode("view");
+                }}
+                onToggleStrip={() => setStripCollapsed((value) => !value)}
+                onFocusApp={(app) => {
+                  setDesktopApp(app);
+                  if (!token || !baseUrl || !screenBotId) return;
+                  void window.agentOS
+                    .apiRequest({
+                      baseUrl,
+                      token,
+                      path: `/v1/bots/${encodeURIComponent(screenBotId)}/desktop/focus`,
+                      method: "POST",
+                      body: { app },
+                    })
+                    .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                }}
+                onSetMode={(mode) => {
+                  setScreenMode(mode);
+                  if (mode === "control") setScreenPresentation("fullscreen");
+                  if (mode === "view") setScreenPresentation("docked");
+                  if (!activeRun || !screenBotId) return;
+                  const pause = mode === "control";
+                  setPausedRun(pause);
+                  void window.agentOS.send({
+                    type: pause ? "pause" : "resume",
+                    agentId: screenBotId,
+                    runId: activeRun,
+                  });
+                }}
+                onReturnControl={() => void returnControl()}
+                onTogglePause={() => {
+                  if (!activeRun || !screenBotId) return;
+                  const next = !pausedRun;
+                  setPausedRun(next);
+                  void window.agentOS.send({
+                    type: next ? "pause" : "resume",
+                    agentId: screenBotId,
+                    runId: activeRun,
+                  });
+                }}
+                canStop={Boolean(activeRun)}
+                onStop={() => stopActiveRun(screenBotId)}
+              />
+            )}
+            {workspace === "model" && (
+              <section className="messages memory-view">
+                <PanelHeader
+                  title="Model & privacy"
+                  subtitle={`How ${bots.find((bot) => bot.id === botId)?.name ?? "this bot"} thinks and what it keeps.`}
+                ></PanelHeader>
+                <article className="memory-entry">
+                  <h3>Inference</h3>
+                  <div className="form-field">
+                    <span>Primary provider</span>
+                    <AppSelect
+                      aria-label="Primary provider"
+                      value={inferenceProviderId}
+                      onChange={(event) => setInferenceProviderId(event.target.value)}
+                    >
+                      <option value="">Account default</option>
+                      {inferenceProviders.map((provider) => (
+                        <option key={provider} value={provider}>
+                          {providerLabel(provider)}
+                        </option>
+                      ))}
+                    </AppSelect>
+                  </div>
+                  <label htmlFor="agentos-control-10">
+                    Model override (optional)
+                    <TextField.Root
+                      id="agentos-control-10"
+                      value={inferenceModel}
+                      onChange={(event) => setInferenceModel(event.target.value)}
+                      placeholder="Use provider default"
+                      maxLength={200}
+                      className="app-field"
+                    />
+                  </label>
+                  <div className="memory-actions">
+                    <AppButton
+                      type="button"
+                      className="primary"
+                      onClick={() => void saveInferenceSettings()}
+                    >
+                      Save model settings
+                    </AppButton>
+                  </div>
+                </article>
+                <article className="memory-entry">
+                  <h3>Privacy</h3>
+                  <label className="skill-approval-toggle">
+                    <input
+                      type="checkbox"
+                      checked={retainData}
+                      onChange={(event) => void saveRetainData(event.target.checked)}
+                    />
+                    Allow DeadLetterBot to retain conversation data for product improvement
+                  </label>
+                  <p>
+                    Turning this off does not delete existing data. Open Memory → Export, then
+                    delete entries to remove stored facts.
+                  </p>
+                </article>
+              </section>
+            )}
+            {workspace === "subagents" ? (
+              <section className="messages memory-view">
+                <PanelHeader title="Subagents" subtitle="Background tasks started by your agents.">
+                  <AppButton type="button" onClick={() => void loadSubagents(false)}>
+                    Refresh
+                  </AppButton>
+                </PanelHeader>
+                {!subagentItems.length && (
+                  <EmptyState
+                    icon={GitFork}
+                    title="No background tasks yet"
+                    description="When an agent delegates work to a subagent, progress and results appear here."
+                  />
+                )}
+                {subagentItems.map((item) => {
+                  const active = item.status === "queued" || item.status === "running";
+                  return (
+                    <article className="memory-entry subagent-entry" key={item.id}>
+                      <div className="memory-toolbar">
+                        <div>
+                          <span className={`status-pill status-${item.status}`}>{item.status}</span>
+                          <small>Started {new Date(item.createdAt).toLocaleString()}</small>
+                        </div>
+                        <small>
+                          {item.lastProgressAt
+                            ? `Progress ${new Date(item.lastProgressAt).toLocaleString()}`
+                            : "Waiting for its first step"}
+                        </small>
+                      </div>
+                      <h3>Task</h3>
+                      <p>{item.taskDescription}</p>
+                      <small>
+                        Access: {subagentToolLabels(item.allowedTools).join(" · ") || "No tools"}
+                      </small>
+                      {item.stallCount > 0 && (
+                        <p className="empty-note">
+                          {item.stallCount} stall {item.stallCount === 1 ? "event" : "events"}
+                          {item.stallEvents.at(-1)?.reason
+                            ? ` · ${item.stallEvents.at(-1)?.reason}`
+                            : ""}
+                        </p>
+                      )}
+                      {item.usage && (
+                        <small>
+                          Tokens: {item.usage.totalTokens.toLocaleString()} total ·{" "}
+                          {item.usage.promptTokens.toLocaleString()} prompt ·{" "}
+                          {item.usage.completionTokens.toLocaleString()} completion
+                        </small>
+                      )}
+                      {item.result && (
+                        <details>
+                          <summary>Result</summary>
+                          <pre className="subagent-result">{item.result}</pre>
+                        </details>
+                      )}
+                      {active && (
+                        <>
+                          <form
+                            className="subagent-steer-form"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void steerSubagent(item);
+                            }}
+                          >
+                            <label htmlFor={`subagent-steer-${item.id}`}>Send guidance</label>
+                            <TextArea
+                              id={`subagent-steer-${item.id}`}
+                              value={subagentSteering[item.id] ?? ""}
+                              onChange={(event) =>
+                                setSubagentSteering((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.value,
+                                }))
+                              }
+                              maxLength={2000}
+                              rows={2}
+                              placeholder="Add context or redirect the task"
+                              className="app-textarea"
+                            />
+                            <div className="memory-actions">
+                              <AppButton
+                                type="submit"
+                                disabled={!subagentSteering[item.id]?.trim()}
+                              >
+                                Send guidance
+                              </AppButton>
+                              <AppButton
+                                type="button"
+                                className="deny"
+                                onClick={() => void cancelSubagent(item)}
+                              >
+                                Cancel task
+                              </AppButton>
+                            </div>
+                          </form>
+                          {item.steeringEvents.length > 0 && (
+                            <details>
+                              <summary>Guidance history ({item.steeringEvents.length})</summary>
+                              <ul>
+                                {item.steeringEvents.map((event, index) => (
+                                  <li key={`${event.at}-${index}`}>
+                                    {new Date(event.at).toLocaleString()} · {event.message}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </>
+                      )}
+                    </article>
+                  );
+                })}
+              </section>
+            ) : workspace === "webhooks" ? (
+              <section className="messages memory-view">
+                <PanelHeader title="Outbound webhooks">
+                  <AppButton type="button" onClick={() => void loadWebhooks()}>
+                    Refresh
+                  </AppButton>
+                </PanelHeader>
+                <p className="empty-note">
+                  Deliveries are signed with HMAC-SHA256. Terminal delivery history is retained for
+                  30 days by default.
+                </p>
+                {newWebhookSecret && (
+                  <output className="routine-webhook-setup">
+                    <strong>Save this signing secret now</strong>
+                    <p>DeadLetterBot stores only an encrypted copy and will not show it again.</p>
+                    <code>{newWebhookSecret}</code>
+                    <AppButton type="button" onClick={() => setNewWebhookSecret("")}>
+                      Done
+                    </AppButton>
+                  </output>
+                )}
+                <form
+                  className="mcp-server-form webhook-form"
+                  onSubmit={(event) => void createWebhook(event)}
+                >
+                  <label className="form-field">
+                    Endpoint URL
+                    <TextField.Root
+                      aria-label="Webhook HTTPS URL"
+                      type="url"
+                      value={webhookUrl}
+                      onChange={(event) => setWebhookUrl(event.target.value)}
+                      placeholder="https://example.com/agentos-events"
+                      required
+                      className="app-field"
+                    />
+                  </label>
+                  <fieldset className="webhook-events">
+                    <legend>Events</legend>
+                    <div className="webhook-event-options">
+                      {(["turn.settled", "routine.completed", "approval.required"] as const).map(
+                        (eventName) => (
+                          <label key={eventName}>
+                            <input
+                              type="checkbox"
+                              checked={webhookEvents.includes(eventName)}
+                              onChange={(event) =>
+                                setWebhookEvents((current) =>
+                                  event.target.checked
+                                    ? [...current, eventName]
+                                    : current.filter((item) => item !== eventName),
+                                )
+                              }
+                            />
+                            {eventName}
+                          </label>
+                        ),
+                      )}
+                    </div>
+                  </fieldset>
+                  <AppButton
+                    type="submit"
+                    className="primary"
+                    disabled={!token || webhookEvents.length === 0}
+                  >
+                    Create webhook
+                  </AppButton>
+                </form>
+                <h3>Subscriptions</h3>
+                {!webhookSubscriptions.length && (
+                  <EmptyState
+                    compact
+                    icon={Webhook}
+                    title="No subscriptions"
+                    description="Add an HTTPS endpoint above to start receiving signed events."
+                  />
+                )}
+                {webhookSubscriptions.map((subscription) => (
+                  <article className="memory-entry" key={subscription.id}>
+                    <div>
+                      <strong>{subscription.url}</strong>
+                      <small>Created {new Date(subscription.createdAt).toLocaleString()}</small>
+                    </div>
+                    <p>Events: {subscription.events.join(", ")}</p>
+                    <AppButton
+                      type="button"
+                      className="danger-quiet"
+                      onClick={() => void removeWebhook(subscription)}
+                    >
+                      Delete subscription
+                    </AppButton>
+                  </article>
+                ))}
+                <h3>Recent deliveries</h3>
+                {!webhookDeliveries.length && (
+                  <EmptyState
+                    compact
+                    icon={Webhook}
+                    title="No deliveries yet"
+                    description="Delivery attempts and responses will be listed here."
+                  />
+                )}
+                {webhookDeliveries.map((delivery) => (
+                  <article className="memory-entry" key={delivery.id}>
+                    <div>
+                      <strong>
+                        {delivery.event} · {delivery.status}
+                      </strong>
+                      <small>
+                        {new Date(delivery.createdAt).toLocaleString()} · attempt{" "}
+                        {delivery.attemptCount}
+                      </small>
+                    </div>
+                    <p>
+                      {delivery.lastStatusCode
+                        ? `HTTP ${delivery.lastStatusCode}`
+                        : "No HTTP response"}
+                      {delivery.lastError ? ` · ${delivery.lastError}` : ""}
+                    </p>
+                    {delivery.status === "failed" && (
+                      <AppButton type="button" onClick={() => void retryWebhookDelivery(delivery)}>
+                        Retry delivery
+                      </AppButton>
+                    )}
+                  </article>
+                ))}
+              </section>
+            ) : workspace === "connectors" ? (
+              <section className="messages memory-view">
+                <PanelHeader title="Connectors">
+                  <AppButton type="button" onClick={() => void loadConnectors()}>
+                    Refresh
+                  </AppButton>
+                </PanelHeader>
+                <div className="connector-grid">
+                  {CONNECTOR_CARDS.map((card) => {
+                    const connected = connectorItems.some(
+                      (item) =>
+                        item.service === card.id ||
+                        (card.oauth === "microsoft" && item.service === "microsoft"),
+                    );
+                    return (
+                      <article
+                        className={`memory-entry connector-card connector-card--${card.id} ${connected ? "is-on" : ""}`}
+                        key={card.id}
+                      >
+                        <div className="connector-card-head">
+                          <ConnectorBrandIcon service={card.id} size={28} title={card.label} />
+                          <div>
+                            <strong>{card.label}</strong>
+                            <small>{connected ? "Connected" : "Not connected"}</small>
+                          </div>
+                        </div>
+                        {card.oauth === "microsoft" && (
+                          <p>
+                            OneDrive, Outlook, Teams, and SharePoint share one Microsoft sign-in.
+                          </p>
+                        )}
+                        <div className="memory-actions">
+                          {connected ? (
+                            <AppButton
+                              type="button"
+                              onClick={() => void disconnectService(card.oauth)}
+                            >
+                              Disconnect
+                            </AppButton>
+                          ) : (
+                            <AppButton
+                              type="button"
+                              onClick={() => void connectService(card.oauth)}
+                            >
+                              Connect
+                            </AppButton>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {connectorItems.length > 0 && <h3>Connected accounts</h3>}
+                {connectorItems.map((connector) => (
+                  <article className="memory-entry connector-connected-row" key={connector.service}>
+                    <div className="connector-card-head">
+                      <ConnectorBrandIcon service={connector.service} size={24} />
+                      <div>
+                        <strong>{connectorServiceLabel(connector.service)}</strong>
+                        <small>Connected {new Date(connector.connectedAt).toLocaleString()}</small>
+                      </div>
+                    </div>
+                    <p>Scopes: {connector.scopes.join(", ") || "provider defaults"}</p>
+                    <div className="memory-actions">
+                      <AppButton
+                        type="button"
+                        onClick={() => void disconnectService(connector.service)}
+                      >
+                        Disconnect
+                      </AppButton>
+                    </div>
+                  </article>
+                ))}
+                <h3>MCP servers</h3>
+                <p className="empty-note">
+                  Connect an HTTPS MCP endpoint with a public hostname. API keys are encrypted
+                  before storage.
+                </p>
+                <form className="mcp-server-form" onSubmit={(event) => void addMcpServer(event)}>
+                  <TextField.Root
+                    aria-label="MCP server name"
+                    value={mcpName}
+                    onChange={(event) => setMcpName(event.target.value)}
+                    placeholder="Server name"
+                    required
+                    maxLength={120}
+                    className="app-field"
+                  />
+                  <TextField.Root
+                    aria-label="MCP server URL"
+                    type="url"
+                    value={mcpUrl}
+                    onChange={(event) => setMcpUrl(event.target.value)}
+                    placeholder="https://mcp.example.com"
+                    required
+                    className="app-field"
+                  />
+                  <TextField.Root
+                    aria-label="MCP API key"
+                    type="password"
+                    autoComplete="new-password"
+                    value={mcpApiKey}
+                    onChange={(event) => setMcpApiKey(event.target.value)}
+                    placeholder="Bearer API key (optional)"
+                    className="app-field"
+                  />
+                  <AppButton type="submit" disabled={!token}>
+                    Add MCP server
+                  </AppButton>
+                </form>
+                {!mcpItems.length && (
+                  <EmptyState
+                    compact
+                    icon={Plug}
+                    title="No MCP servers"
+                    description="Connect an HTTPS MCP endpoint above to discover its tools."
+                  />
+                )}
+                {mcpItems.map((server) => (
+                  <article className="memory-entry" key={server.id}>
+                    <div>
+                      <strong>{server.name}</strong>
+                      <small>
+                        {server.lastHealth} ·{" "}
+                        {server.lastCheckedAt
+                          ? `checked ${new Date(server.lastCheckedAt).toLocaleString()}`
+                          : "not checked"}
+                      </small>
+                    </div>
+                    <p>{server.url}</p>
+                    {server.lastError && <output>{server.lastError}</output>}
+                    <p>{server.cachedTools?.length ?? 0} discovered tools</p>
+                    <div className="memory-actions">
+                      <AppButton
+                        type="button"
+                        className="danger-quiet"
+                        onClick={() => void removeMcpServer(server)}
+                      >
+                        Remove
+                      </AppButton>
+                    </div>
+                  </article>
+                ))}
+              </section>
+            ) : workspace === "automation" ? (
+              <section className="messages memory-view">
+                <PanelHeader
+                  title="Skills & routines"
+                  subtitle="Procedures this workspace can run on a schedule or an event."
+                >
+                  <div className="toolbar-actions">
+                    <AppButton
+                      type="button"
+                      onClick={() => void toggleRecording()}
+                      disabled={!botId}
+                    >
+                      {recording ? "Stop recording" : "Record browser task"}
+                    </AppButton>
+                    <AppButton type="button" className="primary" onClick={openSkillCreate}>
+                      New skill
+                    </AppButton>
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger>
+                        <Button type="button" variant="ghost" aria-label="Create a routine">
+                          New routine
+                        </Button>
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Content
+                        align="end"
+                        sideOffset={6}
+                        className="routine-menu-content"
+                      >
+                        <DropdownMenu.Item
+                          disabled={!botId || !skillItems.length}
+                          onSelect={() => openRoutineCreate("cron")}
+                        >
+                          On a schedule
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          disabled={!botId || !skillItems.length}
+                          onSelect={() => openRoutineCreate("webhook")}
+                        >
+                          From a webhook
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          disabled={
+                            !botId ||
+                            !skillItems.length ||
+                            bots.filter((bot) => bot.id !== botId).length === 0
+                          }
+                          onSelect={() => openRoutineCreate("inter_bot_message")}
+                        >
+                          When another bot messages
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          disabled={!botId || !skillItems.length}
+                          onSelect={() => openRoutineCreate("file_change")}
+                        >
+                          When a file changes
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          disabled={!botId || !skillItems.length}
+                          onSelect={() => beginConnectorRoutine()}
+                        >
+                          When a Gmail or Calendar event arrives
+                        </DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Root>
+                  </div>
+                </PanelHeader>
+                {routineWebhookSetup && (
+                  <output className="routine-webhook-setup">
+                    <strong>Save this webhook secret now</strong>
+                    <p>DeadLetterBot stores only its hash, so it cannot be shown again.</p>
+                    <code>POST {routineWebhookSetup.url}</code>
+                    <code>X-Routine-Secret: {routineWebhookSetup.secret}</code>
+                    <AppButton type="button" onClick={() => setRoutineWebhookSetup(null)}>
+                      Done
+                    </AppButton>
+                  </output>
+                )}
+                {newConnectorRoutineOpen && (
+                  <form
+                    className="skill-editor"
+                    onSubmit={(event) => void saveConnectorRoutine(event)}
+                  >
+                    <h3>New connector routine</h3>
+                    <label htmlFor="agentos-control-11">
+                      Routine name
+                      <TextField.Root
+                        id="agentos-control-11"
+                        value={routineDraftName}
+                        onChange={(event) => setRoutineDraftName(event.target.value)}
+                        maxLength={120}
+                        required
+                        className="app-field"
+                      />
+                    </label>
+                    <div className="form-field">
+                      <span>Bot</span>
+                      <AppSelect
+                        aria-label="Bot"
+                        value={routineDraftBotId}
+                        onChange={(event) => {
+                          const nextBotId = event.target.value;
+                          setRoutineDraftBotId(nextBotId);
+                          const compatibleSkills = skillItems.filter(
+                            (skill) => !skill.ownerBotId || skill.ownerBotId === nextBotId,
+                          );
+                          setRoutineDraftSkillId(compatibleSkills[0]?.id ?? "");
+                        }}
+                      >
+                        {bots
+                          .filter((bot) => bot.role !== "subagent")
+                          .map((bot) => (
+                            <option key={bot.id} value={bot.id}>
+                              {bot.name}
+                            </option>
+                          ))}
+                      </AppSelect>
+                    </div>
+                    <div className="form-field">
+                      <span>Skill</span>
+                      <AppSelect
+                        aria-label="Skill"
+                        value={routineDraftSkillId}
+                        onChange={(event) => setRoutineDraftSkillId(event.target.value)}
+                      >
+                        {skillItems
+                          .filter(
+                            (skill) => !skill.ownerBotId || skill.ownerBotId === routineDraftBotId,
+                          )
+                          .map((skill) => (
+                            <option key={skill.id} value={skill.id}>
+                              {skill.name}
+                            </option>
+                          ))}
+                      </AppSelect>
+                    </div>
+                    <div className="form-field form-field--connector">
+                      <span>Connector</span>
+                      <div className="connector-select-row">
+                        <AppSelect
+                          aria-label="Connector"
+                          value={routineDraftConnectorService}
+                          onChange={(event) =>
+                            setRoutineDraftConnectorService(
+                              event.target.value as "gmail" | "google-calendar",
+                            )
+                          }
+                        >
+                          <option value="gmail">Gmail</option>
+                          <option value="google-calendar">Google Calendar</option>
+                        </AppSelect>
+                        <ConnectorBrandIcon
+                          service={routineDraftConnectorService}
+                          size={20}
+                          className="connector-brand-icon connector-brand-icon--inline"
+                        />
+                      </div>
+                    </div>
+                    {routineDraftConnectorService === "gmail" && (
+                      <label htmlFor="agentos-control-15">
+                        Sender email (optional)
+                        <TextField.Root
+                          id="agentos-control-15"
+                          type="email"
+                          value={routineDraftConnectorSender}
+                          onChange={(event) => setRoutineDraftConnectorSender(event.target.value)}
+                          maxLength={200}
+                          placeholder="name@example.com"
+                          className="app-field"
+                        />
+                      </label>
+                    )}
+                    <label htmlFor="agentos-control-16">
+                      {routineDraftConnectorService === "gmail"
+                        ? "Subject contains (optional)"
+                        : "Event title contains"}
+                      <TextField.Root
+                        id="agentos-control-16"
+                        value={routineDraftConnectorSubject}
+                        onChange={(event) => setRoutineDraftConnectorSubject(event.target.value)}
+                        maxLength={200}
+                        placeholder="Project update"
+                        className="app-field"
+                      />
+                    </label>
+                    {routineDraftConnectorService === "gmail" ? (
+                      <label htmlFor="agentos-control-17">
+                        Gmail search query (optional)
+                        <TextField.Root
+                          id="agentos-control-17"
+                          value={routineDraftConnectorQuery}
+                          onChange={(event) => setRoutineDraftConnectorQuery(event.target.value)}
+                          maxLength={200}
+                          placeholder="has:attachment"
+                          className="app-field"
+                        />
+                      </label>
+                    ) : (
+                      <label htmlFor="agentos-control-18">
+                        Calendar ID
+                        <TextField.Root
+                          id="agentos-control-18"
+                          value={routineDraftCalendarId}
+                          onChange={(event) => setRoutineDraftCalendarId(event.target.value)}
+                          maxLength={200}
+                          placeholder="primary"
+                          className="app-field"
+                        />
+                      </label>
+                    )}
+                    <div className="form-field">
+                      <span>When a run fails</span>
+                      <AppSelect
+                        aria-label="When a run fails"
+                        value={routineDraftOnError}
+                        onChange={(event) =>
+                          setRoutineDraftOnError(
+                            event.target.value as "notify_user" | "retry" | "pause",
+                          )
+                        }
+                      >
+                        <option value="pause">Pause the routine</option>
+                        <option value="notify_user">Notify you</option>
+                        <option value="retry">Retry</option>
+                      </AppSelect>
+                    </div>
+                    <p>
+                      Connect the selected Google service first. The initial poll records a
+                      baseline; only new matching events trigger runs.
+                    </p>
+                    <div className="memory-actions">
+                      <AppButton type="submit" className="primary">
+                        Create routine
+                      </AppButton>
+                      <AppButton type="button" onClick={() => setNewConnectorRoutineOpen(false)}>
+                        Cancel
+                      </AppButton>
+                    </div>
+                  </form>
+                )}
+                {taughtDraft && (
+                  <form
+                    className="skill-editor"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void saveTaughtDraft();
+                    }}
+                  >
+                    <strong>Review skill draft</strong>
+                    <label htmlFor="agentos-control-20">
+                      Name
+                      <TextField.Root
+                        id="agentos-control-20"
+                        value={taughtDraft.name}
+                        onChange={(event) =>
+                          setTaughtDraft({ ...taughtDraft, name: event.target.value })
+                        }
+                        maxLength={120}
+                        className="app-field"
+                      />
+                    </label>
+                    <label htmlFor="agentos-control-21">
+                      Description
+                      <TextArea
+                        id="agentos-control-21"
+                        value={taughtDraft.description}
+                        onChange={(event) =>
+                          setTaughtDraft({ ...taughtDraft, description: event.target.value })
+                        }
+                        rows={2}
+                        maxLength={2000}
+                        className="app-textarea"
+                      />
+                    </label>
+                    {taughtDraft.steps.map((step, index) => (
+                      <div className="skill-step-editor" key={step.id}>
+                        <label htmlFor="agentos-control-22">
+                          Step {index + 1}
+                          <TextArea
+                            id="agentos-control-22"
+                            value={step.instruction}
+                            onChange={(event) => {
+                              const steps = taughtDraft.steps.slice();
+                              const current = steps[index];
+                              if (!current) return;
+                              steps[index] = { ...current, instruction: event.target.value };
+                              setTaughtDraft({ ...taughtDraft, steps });
+                            }}
+                            rows={2}
+                            maxLength={4000}
+                            className="app-textarea"
+                          />
+                        </label>
+                        <label className="skill-approval-toggle">
+                          <input
+                            type="checkbox"
+                            checked={step.approvalRequired}
+                            onChange={(event) => {
+                              const steps = taughtDraft.steps.slice();
+                              const current = steps[index];
+                              if (!current) return;
+                              steps[index] = { ...current, approvalRequired: event.target.checked };
+                              setTaughtDraft({ ...taughtDraft, steps });
+                            }}
+                          />
+                          Require approval before this step
+                        </label>
+                        <AppButton
+                          type="button"
+                          onClick={() =>
+                            setTaughtDraft({
+                              ...taughtDraft,
+                              steps: taughtDraft.steps.filter(
+                                (_, stepIndex) => stepIndex !== index,
+                              ),
+                            })
+                          }
+                          disabled={taughtDraft.steps.length < 2}
+                        >
+                          Remove step
+                        </AppButton>
+                      </div>
+                    ))}
+                    <div className="memory-actions">
                       <AppButton
                         type="button"
                         onClick={() =>
                           setTaughtDraft({
                             ...taughtDraft,
-                            steps: taughtDraft.steps.filter((_, stepIndex) => stepIndex !== index),
-                          })
-                        }
-                        disabled={taughtDraft.steps.length < 2}
-                      >
-                        Remove step
-                      </AppButton>
-                    </div>
-                  ))}
-                  <div className="memory-actions">
-                    <AppButton
-                      type="button"
-                      onClick={() =>
-                        setTaughtDraft({
-                          ...taughtDraft,
-                          steps: [
-                            ...taughtDraft.steps,
-                            {
-                              id: crypto.randomUUID(),
-                              instruction: "",
-                              approvalRequired: false,
-                              onError: "stop",
-                              maxAttempts: 3,
-                              customPrompt: "",
-                            },
-                          ],
-                        })
-                      }
-                      disabled={taughtDraft.steps.length >= 20}
-                    >
-                      Add step
-                    </AppButton>
-                    <AppButton type="submit">Save skill</AppButton>
-                    <AppButton type="button" onClick={() => setTaughtDraft(null)}>
-                      Discard draft
-                    </AppButton>
-                  </div>
-                </form>
-              )}
-              <h3>Skills</h3>
-              {!skillItems.length && (
-                <EmptyState
-                  compact
-                  icon={ListChecks}
-                  title="No skills yet"
-                  description="Create a skill or record a browser task to automate repeatable work."
-                />
-              )}
-              {skillItems.map((skill) => (
-                <article className="memory-entry" key={skill.id}>
-                  <strong>{skill.name}</strong>
-                  <p>
-                    Version {skill.version ?? 1} · {skill.steps.length} steps
-                    {skill.description ? ` · ${skill.description}` : ""}
-                  </p>
-                  {editingSkillId === skill.id && (
-                    <div className="skill-editor">
-                      <label htmlFor="agentos-control-23">
-                        Name
-                        <TextField.Root
-                          id="agentos-control-23"
-                          value={skillDraftName}
-                          onChange={(event) => setSkillDraftName(event.target.value)}
-                          maxLength={120}
-                          className="app-field"
-                        />
-                      </label>
-                      <label htmlFor="agentos-control-24">
-                        Description
-                        <TextArea
-                          id="agentos-control-24"
-                          value={skillDraftDescription}
-                          onChange={(event) => setSkillDraftDescription(event.target.value)}
-                          rows={2}
-                          className="app-textarea"
-                        />
-                      </label>
-                      <strong>Steps</strong>
-                      {skillDraftSteps.map((step, index) => (
-                        <div
-                          className="skill-step-editor"
-                          key={`${skill.id}-step-${index}`}
-                          draggable
-                          onDragStart={() => setSkillDragIndex(index)}
-                          onDragOver={(event) => event.preventDefault()}
-                          onDrop={() => {
-                            if (skillDragIndex === null || skillDragIndex === index) return;
-                            setSkillDraftSteps((previous) => {
-                              const next = previous.slice();
-                              const [moved] = next.splice(skillDragIndex, 1);
-                              if (!moved) return previous;
-                              next.splice(index, 0, moved);
-                              return next;
-                            });
-                            setSkillDragIndex(null);
-                          }}
-                        >
-                          <label htmlFor="agentos-control-25">
-                            Step {index + 1}
-                            <TextArea
-                              id="agentos-control-25"
-                              value={step.instruction}
-                              onChange={(event) =>
-                                setSkillDraftSteps((previous) =>
-                                  previous.map((item, itemIndex) =>
-                                    itemIndex === index
-                                      ? { ...item, instruction: event.target.value }
-                                      : item,
-                                  ),
-                                )
-                              }
-                              rows={3}
-                              required
-                              className="app-textarea"
-                            />
-                          </label>
-                          <div>
-                            <div className="form-field">
-                              <span>Error handling</span>
-                              <AppSelect
-                                aria-label="Error handling"
-                                value={step.onError}
-                                onChange={(event) =>
-                                  setSkillDraftSteps((previous) =>
-                                    previous.map((item, itemIndex) =>
-                                      itemIndex === index
-                                        ? {
-                                            ...item,
-                                            onError: event.target
-                                              .value as SkillStepDraft["onError"],
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              >
-                                <option value="stop">Stop</option>
-                                <option value="retry">Retry up to 3 times</option>
-                                <option value="skip">Skip step</option>
-                                <option value="notify_user">Notify user</option>
-                                <option value="custom_prompt">Use recovery prompt</option>
-                              </AppSelect>
-                            </div>
-                            {step.onError === "custom_prompt" && (
-                              <label htmlFor="agentos-control-27">
-                                Recovery prompt
-                                <TextArea
-                                  id="agentos-control-27"
-                                  value={step.customPrompt}
-                                  onChange={(event) =>
-                                    setSkillDraftSteps((previous) =>
-                                      previous.map((item, itemIndex) =>
-                                        itemIndex === index
-                                          ? { ...item, customPrompt: event.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  rows={3}
-                                  maxLength={2000}
-                                  required
-                                  className="app-textarea"
-                                />
-                              </label>
-                            )}
-                            {(step.onError === "retry" || step.onError === "custom_prompt") && (
-                              <label htmlFor="agentos-control-28">
-                                Maximum failed actions (1–10)
-                                <TextField.Root
-                                  id="agentos-control-28"
-                                  type="number"
-                                  min={1}
-                                  max={10}
-                                  step={1}
-                                  value={step.maxAttempts}
-                                  onChange={(event) =>
-                                    setSkillDraftSteps((previous) =>
-                                      previous.map((item, itemIndex) =>
-                                        itemIndex === index
-                                          ? { ...item, maxAttempts: Number(event.target.value) }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  className="app-field"
-                                />
-                              </label>
-                            )}
-                            <label className="skill-approval-toggle">
-                              <input
-                                type="checkbox"
-                                checked={step.approvalRequired}
-                                onChange={(event) =>
-                                  setSkillDraftSteps((previous) =>
-                                    previous.map((item, itemIndex) =>
-                                      itemIndex === index
-                                        ? { ...item, approvalRequired: event.target.checked }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              />
-                              Require approval before this step
-                            </label>
-                          </div>
-                          <AppButton
-                            type="button"
-                            onClick={() =>
-                              setSkillDraftSteps((previous) =>
-                                previous.filter((_, itemIndex) => itemIndex !== index),
-                              )
-                            }
-                            disabled={skillDraftSteps.length < 2}
-                          >
-                            Remove step
-                          </AppButton>
-                        </div>
-                      ))}
-                      <div className="memory-actions">
-                        <AppButton
-                          type="button"
-                          onClick={() =>
-                            setSkillDraftSteps((previous) => [
-                              ...previous,
+                            steps: [
+                              ...taughtDraft.steps,
                               {
+                                id: crypto.randomUUID(),
                                 instruction: "",
                                 approvalRequired: false,
                                 onError: "stop",
                                 maxAttempts: 3,
                                 customPrompt: "",
                               },
-                            ])
-                          }
-                        >
-                          Add step
-                        </AppButton>
-                        <AppButton type="button" onClick={() => void saveSkill()}>
-                          Save version
-                        </AppButton>
-                        <AppButton type="button" onClick={() => setEditingSkillId("")}>
-                          Cancel
-                        </AppButton>
-                      </div>
-                    </div>
-                  )}
-                  <div className="memory-actions">
-                    <AppButton
-                      type="button"
-                      onClick={() =>
-                        editingSkillId === skill.id ? setEditingSkillId("") : editSkill(skill)
-                      }
-                    >
-                      {editingSkillId === skill.id ? "Close editor" : "Edit"}
-                    </AppButton>
-                    <AppButton type="button" onClick={() => void testSkill(skill)}>
-                      Test skill
-                    </AppButton>
-                    {skillTests[skill.id] && (
-                      <AppButton type="button" onClick={() => void refreshSkillTest(skill)}>
-                        Test {skillTests[skill.id]?.status}
+                            ],
+                          })
+                        }
+                        disabled={taughtDraft.steps.length >= 20}
+                      >
+                        Add step
                       </AppButton>
-                    )}
-                    <DropdownMenu.Root>
-                      <DropdownMenu.Trigger>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="icon-button action-more"
-                          aria-label={`More actions for ${skill.name}`}
-                          title="More actions"
-                        >
-                          <MoreHorizontal size={16} aria-hidden="true" />
-                        </Button>
-                      </DropdownMenu.Trigger>
-                      <DropdownMenu.Content align="end" sideOffset={6}>
-                        <DropdownMenu.Label>Copy to</DropdownMenu.Label>
-                        {bots
-                          .filter((bot) => bot.id !== skill.ownerBotId)
-                          .map((bot) => (
-                            <DropdownMenu.Item
-                              key={bot.id}
-                              onSelect={() => void assignSkill(skill, bot.id)}
-                            >
-                              {bot.name}
-                            </DropdownMenu.Item>
-                          ))}
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Item color="red" onSelect={() => void deleteSkill(skill)}>
-                          Delete skill
-                        </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Root>
-                  </div>
-                </article>
-              ))}
-              <h3>Routines</h3>
-              {!routineItems.length && <p className="empty-note">No routines configured.</p>}
-              {routineItems.map((routine) => (
-                <article className="memory-entry" key={routine.id}>
-                  <div>
-                    <strong>{routine.name}</strong>
-                    <small>
-                      {routineTriggerLabel(routine.trigger, bots)} ·{" "}
-                      {routine.enabled ? "enabled" : "paused"}
-                    </small>
-                  </div>
-                  <p>
-                    Bot: {bots.find((bot) => bot.id === routine.botId)?.name ?? "Unknown"} · Skill:{" "}
-                    {skillItems.find((skill) => skill.id === routine.skillId)?.name ?? "Unknown"}
-                  </p>
-                  {editingRoutineId === routine.id && (
-                    <div className="skill-editor">
-                      <label htmlFor="agentos-control-29">
-                        Routine name
-                        <TextField.Root
-                          id="agentos-control-29"
-                          value={routineDraftName}
-                          onChange={(event) => setRoutineDraftName(event.target.value)}
-                          maxLength={120}
-                          className="app-field"
-                        />
-                      </label>
-                      <div className="form-field">
-                        <span>Bot</span>
-                        <AppSelect
-                          aria-label="Bot"
-                          value={routineDraftBotId}
-                          onChange={(event) => {
-                            const nextBotId = event.target.value;
-                            setRoutineDraftBotId(nextBotId);
-                            const compatibleSkills = skillItems.filter(
-                              (skill) => !skill.ownerBotId || skill.ownerBotId === nextBotId,
-                            );
-                            if (!compatibleSkills.some((skill) => skill.id === routineDraftSkillId))
-                              setRoutineDraftSkillId(compatibleSkills[0]?.id ?? "");
-                          }}
-                        >
-                          {bots
-                            .filter((bot) => bot.role !== "subagent")
-                            .map((bot) => (
-                              <option key={bot.id} value={bot.id}>
-                                {bot.name}
-                              </option>
-                            ))}
-                        </AppSelect>
-                      </div>
-                      <div className="form-field">
-                        <span>Skill</span>
-                        <AppSelect
-                          aria-label="Skill"
-                          value={routineDraftSkillId}
-                          onChange={(event) => setRoutineDraftSkillId(event.target.value)}
-                        >
-                          {skillItems
-                            .filter(
-                              (skill) =>
-                                !skill.ownerBotId || skill.ownerBotId === routineDraftBotId,
-                            )
-                            .map((skill) => (
-                              <option key={skill.id} value={skill.id}>
-                                {skill.name}
-                              </option>
-                            ))}
-                        </AppSelect>
-                      </div>
-                      {routine.trigger.type === "cron" && (
-                        <>
-                          <label htmlFor="agentos-control-32">
-                            Five-field cron schedule
-                            <TextField.Root
-                              id="agentos-control-32"
-                              value={routineDraftSchedule}
-                              onChange={(event) => setRoutineDraftSchedule(event.target.value)}
-                              placeholder="0 9 * * *"
-                              className="app-field"
-                            />
-                          </label>
-                          <p>{cronPreview(routineDraftSchedule)}</p>
-                        </>
-                      )}
-                      {routine.trigger.type === "file_change" && (
-                        <label htmlFor="agentos-control-33">
-                          Workspace path
+                      <AppButton type="submit">Save skill</AppButton>
+                      <AppButton type="button" onClick={() => setTaughtDraft(null)}>
+                        Discard draft
+                      </AppButton>
+                    </div>
+                  </form>
+                )}
+                <h3>Skills</h3>
+                {!skillItems.length && (
+                  <EmptyState
+                    compact
+                    icon={ListChecks}
+                    title="No skills yet"
+                    description="Create a skill or record a browser task to automate repeatable work."
+                  />
+                )}
+                {skillItems.map((skill) => (
+                  <article className="memory-entry" key={skill.id}>
+                    <strong>{skill.name}</strong>
+                    <p>
+                      Version {skill.version ?? 1} · {skill.steps.length} steps
+                      {skill.description ? ` · ${skill.description}` : ""}
+                    </p>
+                    {editingSkillId === skill.id && (
+                      <div className="skill-editor">
+                        <label htmlFor="agentos-control-23">
+                          Name
                           <TextField.Root
-                            id="agentos-control-33"
-                            value={routineDraftPath}
-                            onChange={(event) => setRoutineDraftPath(event.target.value)}
-                            placeholder="/home/agent"
+                            id="agentos-control-23"
+                            value={skillDraftName}
+                            onChange={(event) => setSkillDraftName(event.target.value)}
+                            maxLength={120}
                             className="app-field"
                           />
                         </label>
-                      )}
-                      {routine.trigger.type === "connector_event" && (
-                        <>
-                          <div className="form-field form-field--connector">
-                            <span>Connector</span>
-                            <div className="connector-select-row">
-                              <AppSelect
-                                aria-label="Connector"
-                                value={routineDraftConnectorService}
+                        <label htmlFor="agentos-control-24">
+                          Description
+                          <TextArea
+                            id="agentos-control-24"
+                            value={skillDraftDescription}
+                            onChange={(event) => setSkillDraftDescription(event.target.value)}
+                            rows={2}
+                            className="app-textarea"
+                          />
+                        </label>
+                        <strong>Steps</strong>
+                        {skillDraftSteps.map((step, index) => (
+                          <div
+                            className="skill-step-editor"
+                            key={`${skill.id}-step-${index}`}
+                            draggable
+                            onDragStart={() => setSkillDragIndex(index)}
+                            onDragOver={(event) => event.preventDefault()}
+                            onDrop={() => {
+                              if (skillDragIndex === null || skillDragIndex === index) return;
+                              setSkillDraftSteps((previous) => {
+                                const next = previous.slice();
+                                const [moved] = next.splice(skillDragIndex, 1);
+                                if (!moved) return previous;
+                                next.splice(index, 0, moved);
+                                return next;
+                              });
+                              setSkillDragIndex(null);
+                            }}
+                          >
+                            <label htmlFor="agentos-control-25">
+                              Step {index + 1}
+                              <TextArea
+                                id="agentos-control-25"
+                                value={step.instruction}
                                 onChange={(event) =>
-                                  setRoutineDraftConnectorService(
-                                    event.target.value as "gmail" | "google-calendar",
+                                  setSkillDraftSteps((previous) =>
+                                    previous.map((item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, instruction: event.target.value }
+                                        : item,
+                                    ),
                                   )
                                 }
-                              >
-                                <option value="gmail">Gmail</option>
-                                <option value="google-calendar">Google Calendar</option>
-                              </AppSelect>
-                              <ConnectorBrandIcon
-                                service={routineDraftConnectorService}
-                                size={20}
-                                className="connector-brand-icon connector-brand-icon--inline"
+                                rows={3}
+                                required
+                                className="app-textarea"
                               />
+                            </label>
+                            <div>
+                              <div className="form-field">
+                                <span>Error handling</span>
+                                <AppSelect
+                                  aria-label="Error handling"
+                                  value={step.onError}
+                                  onChange={(event) =>
+                                    setSkillDraftSteps((previous) =>
+                                      previous.map((item, itemIndex) =>
+                                        itemIndex === index
+                                          ? {
+                                              ...item,
+                                              onError: event.target
+                                                .value as SkillStepDraft["onError"],
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <option value="stop">Stop</option>
+                                  <option value="retry">Retry up to 3 times</option>
+                                  <option value="skip">Skip step</option>
+                                  <option value="notify_user">Notify user</option>
+                                  <option value="custom_prompt">Use recovery prompt</option>
+                                </AppSelect>
+                              </div>
+                              {step.onError === "custom_prompt" && (
+                                <label htmlFor="agentos-control-27">
+                                  Recovery prompt
+                                  <TextArea
+                                    id="agentos-control-27"
+                                    value={step.customPrompt}
+                                    onChange={(event) =>
+                                      setSkillDraftSteps((previous) =>
+                                        previous.map((item, itemIndex) =>
+                                          itemIndex === index
+                                            ? { ...item, customPrompt: event.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    rows={3}
+                                    maxLength={2000}
+                                    required
+                                    className="app-textarea"
+                                  />
+                                </label>
+                              )}
+                              {(step.onError === "retry" || step.onError === "custom_prompt") && (
+                                <label htmlFor="agentos-control-28">
+                                  Maximum failed actions (1–10)
+                                  <TextField.Root
+                                    id="agentos-control-28"
+                                    type="number"
+                                    min={1}
+                                    max={10}
+                                    step={1}
+                                    value={step.maxAttempts}
+                                    onChange={(event) =>
+                                      setSkillDraftSteps((previous) =>
+                                        previous.map((item, itemIndex) =>
+                                          itemIndex === index
+                                            ? { ...item, maxAttempts: Number(event.target.value) }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    className="app-field"
+                                  />
+                                </label>
+                              )}
+                              <label className="skill-approval-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={step.approvalRequired}
+                                  onChange={(event) =>
+                                    setSkillDraftSteps((previous) =>
+                                      previous.map((item, itemIndex) =>
+                                        itemIndex === index
+                                          ? { ...item, approvalRequired: event.target.checked }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                                Require approval before this step
+                              </label>
                             </div>
-                          </div>
-                          {routineDraftConnectorService === "gmail" && (
-                            <label htmlFor="agentos-control-35">
-                              Sender email (optional)
-                              <TextField.Root
-                                id="agentos-control-35"
-                                type="email"
-                                value={routineDraftConnectorSender}
-                                onChange={(event) =>
-                                  setRoutineDraftConnectorSender(event.target.value)
-                                }
-                                maxLength={200}
-                                placeholder="name@example.com"
-                                className="app-field"
-                              />
-                            </label>
-                          )}
-                          <label htmlFor="agentos-control-36">
-                            {routineDraftConnectorService === "gmail"
-                              ? "Subject contains (optional)"
-                              : "Event title contains"}
-                            <TextField.Root
-                              id="agentos-control-36"
-                              value={routineDraftConnectorSubject}
-                              onChange={(event) =>
-                                setRoutineDraftConnectorSubject(event.target.value)
+                            <AppButton
+                              type="button"
+                              onClick={() =>
+                                setSkillDraftSteps((previous) =>
+                                  previous.filter((_, itemIndex) => itemIndex !== index),
+                                )
                               }
-                              maxLength={200}
-                              placeholder="Project update"
-                              className="app-field"
-                            />
-                          </label>
-                          {routineDraftConnectorService === "gmail" ? (
-                            <label htmlFor="agentos-control-37">
-                              Gmail search query (optional)
-                              <TextField.Root
-                                id="agentos-control-37"
-                                value={routineDraftConnectorQuery}
-                                onChange={(event) =>
-                                  setRoutineDraftConnectorQuery(event.target.value)
-                                }
-                                maxLength={200}
-                                placeholder="has:attachment"
-                                className="app-field"
-                              />
-                            </label>
-                          ) : (
-                            <label htmlFor="agentos-control-38">
-                              Calendar ID
-                              <TextField.Root
-                                id="agentos-control-38"
-                                value={routineDraftCalendarId}
-                                onChange={(event) => setRoutineDraftCalendarId(event.target.value)}
-                                maxLength={200}
-                                placeholder="primary"
-                                className="app-field"
-                              />
-                            </label>
-                          )}
-                          <p>Choose a filter so the routine only runs for matching events.</p>
-                        </>
-                      )}
-                      <div className="form-field">
-                        <span>When a run fails</span>
-                        <AppSelect
-                          aria-label="When a run fails"
-                          value={routineDraftOnError}
-                          onChange={(event) =>
-                            setRoutineDraftOnError(
-                              event.target.value as "notify_user" | "retry" | "pause",
-                            )
-                          }
-                        >
-                          <option value="pause">Pause the routine</option>
-                          <option value="notify_user">Notify you</option>
-                          <option value="retry">Retry</option>
-                        </AppSelect>
-                      </div>
-                      {routine.trigger.type === "inter_bot_message" && (
-                        <div className="form-field">
-                          <span>Sender bot filter</span>
-                          <AppSelect
-                            aria-label="Sender bot filter"
-                            value={routineDraftSenderBotId}
-                            onChange={(event) => setRoutineDraftSenderBotId(event.target.value)}
+                              disabled={skillDraftSteps.length < 2}
+                            >
+                              Remove step
+                            </AppButton>
+                          </div>
+                        ))}
+                        <div className="memory-actions">
+                          <AppButton
+                            type="button"
+                            onClick={() =>
+                              setSkillDraftSteps((previous) => [
+                                ...previous,
+                                {
+                                  instruction: "",
+                                  approvalRequired: false,
+                                  onError: "stop",
+                                  maxAttempts: 3,
+                                  customPrompt: "",
+                                },
+                              ])
+                            }
                           >
-                            <option value="">Any bot</option>
-                            {bots
-                              .filter(
-                                (bot) => bot.id !== routineDraftBotId && bot.role !== "subagent",
+                            Add step
+                          </AppButton>
+                          <AppButton type="button" onClick={() => void saveSkill()}>
+                            Save version
+                          </AppButton>
+                          <AppButton type="button" onClick={() => setEditingSkillId("")}>
+                            Cancel
+                          </AppButton>
+                        </div>
+                      </div>
+                    )}
+                    <div className="memory-actions">
+                      <AppButton
+                        type="button"
+                        onClick={() =>
+                          editingSkillId === skill.id ? setEditingSkillId("") : editSkill(skill)
+                        }
+                      >
+                        {editingSkillId === skill.id ? "Close editor" : "Edit"}
+                      </AppButton>
+                      <AppButton type="button" onClick={() => void testSkill(skill)}>
+                        Test skill
+                      </AppButton>
+                      {skillTests[skill.id] && (
+                        <AppButton type="button" onClick={() => void refreshSkillTest(skill)}>
+                          Test {skillTests[skill.id]?.status}
+                        </AppButton>
+                      )}
+                      <DropdownMenu.Root>
+                        <DropdownMenu.Trigger>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="icon-button action-more"
+                            aria-label={`More actions for ${skill.name}`}
+                            title="More actions"
+                          >
+                            <MoreHorizontal size={16} aria-hidden="true" />
+                          </Button>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Content align="end" sideOffset={6}>
+                          <DropdownMenu.Label>Copy to</DropdownMenu.Label>
+                          {bots
+                            .filter((bot) => bot.id !== skill.ownerBotId)
+                            .map((bot) => (
+                              <DropdownMenu.Item
+                                key={bot.id}
+                                onSelect={() => void assignSkill(skill, bot.id)}
+                              >
+                                {bot.name}
+                              </DropdownMenu.Item>
+                            ))}
+                          <DropdownMenu.Separator />
+                          <DropdownMenu.Item color="red" onSelect={() => void deleteSkill(skill)}>
+                            Delete skill
+                          </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Root>
+                    </div>
+                  </article>
+                ))}
+                <h3>Routines</h3>
+                {!routineItems.length && <p className="empty-note">No routines configured.</p>}
+                {routineItems.map((routine) => (
+                  <article className="memory-entry" key={routine.id}>
+                    <div>
+                      <strong>{routine.name}</strong>
+                      <small>
+                        {routineTriggerLabel(routine.trigger, bots)} ·{" "}
+                        {routine.enabled ? "enabled" : "paused"}
+                      </small>
+                    </div>
+                    <p>
+                      Bot: {bots.find((bot) => bot.id === routine.botId)?.name ?? "Unknown"} ·
+                      Skill:{" "}
+                      {skillItems.find((skill) => skill.id === routine.skillId)?.name ?? "Unknown"}
+                    </p>
+                    {editingRoutineId === routine.id && (
+                      <div className="skill-editor">
+                        <label htmlFor="agentos-control-29">
+                          Routine name
+                          <TextField.Root
+                            id="agentos-control-29"
+                            value={routineDraftName}
+                            onChange={(event) => setRoutineDraftName(event.target.value)}
+                            maxLength={120}
+                            className="app-field"
+                          />
+                        </label>
+                        <div className="form-field">
+                          <span>Bot</span>
+                          <AppSelect
+                            aria-label="Bot"
+                            value={routineDraftBotId}
+                            onChange={(event) => {
+                              const nextBotId = event.target.value;
+                              setRoutineDraftBotId(nextBotId);
+                              const compatibleSkills = skillItems.filter(
+                                (skill) => !skill.ownerBotId || skill.ownerBotId === nextBotId,
+                              );
+                              if (
+                                !compatibleSkills.some((skill) => skill.id === routineDraftSkillId)
                               )
+                                setRoutineDraftSkillId(compatibleSkills[0]?.id ?? "");
+                            }}
+                          >
+                            {bots
+                              .filter((bot) => bot.role !== "subagent")
                               .map((bot) => (
                                 <option key={bot.id} value={bot.id}>
                                   {bot.name}
@@ -6780,1254 +6778,1444 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                               ))}
                           </AppSelect>
                         </div>
-                      )}
-                      <div className="memory-actions">
-                        <AppButton type="button" onClick={() => void saveRoutineEdit(routine)}>
-                          Save routine
-                        </AppButton>
-                        <AppButton type="button" onClick={() => setEditingRoutineId("")}>
-                          Cancel
-                        </AppButton>
-                      </div>
-                    </div>
-                  )}
-                  <p>
-                    Last run:{" "}
-                    {routine.lastTriggeredAt
-                      ? new Date(routine.lastTriggeredAt).toLocaleString()
-                      : "never"}
-                  </p>
-                  {routine.trigger.type === "cron" && (
-                    <p>
-                      Next run:{" "}
-                      {routine.nextRunAt
-                        ? new Date(routine.nextRunAt).toLocaleString()
-                        : "not scheduled"}
-                      {routine.cronTimezone ? ` (${routine.cronTimezone})` : ""}
-                    </p>
-                  )}
-                  {routine.trigger.type === "webhook" && (
-                    <p>Webhook: POST {`${baseUrl.replace(/\/$/, "")}/v1/webhooks/${routine.id}`}</p>
-                  )}
-                  {routineHistory[routine.id]?.slice(0, 20).map((run) => (
-                    <details key={run.id}>
-                      <summary>
-                        {new Date(run.triggeredAt).toLocaleString()} · {run.status}
-                        {run.durationMs ? ` · ${run.durationMs}ms` : ""}
-                      </summary>
-                      <p>{run.inputSummary}</p>
-                      <p>{run.outputSummary || run.errorMessage || "No result summary"}</p>
-                    </details>
-                  ))}
-                  <div className="memory-actions">
-                    <AppButton type="button" onClick={() => editRoutine(routine)}>
-                      Edit
-                    </AppButton>
-                    <AppButton
-                      type="button"
-                      onClick={() => void updateRoutine(routine, { enabled: !routine.enabled })}
-                    >
-                      {routine.enabled ? "Pause" : "Resume"}
-                    </AppButton>
-                    <DropdownMenu.Root>
-                      <DropdownMenu.Trigger>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="icon-button action-more"
-                          aria-label={`More actions for ${routine.name}`}
-                          title="More actions"
-                        >
-                          <MoreHorizontal size={16} aria-hidden="true" />
-                        </Button>
-                      </DropdownMenu.Trigger>
-                      <DropdownMenu.Content align="end" sideOffset={6}>
-                        <DropdownMenu.Item
-                          onSelect={() => void updateRoutine(routine, { test: true })}
-                        >
-                          Test run
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item onSelect={() => void loadRoutineHistory(routine)}>
-                          History
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Item
-                          color="red"
-                          onSelect={() => void updateRoutine(routine, { delete: true })}
-                        >
-                          Delete routine
-                        </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Root>
-                  </div>
-                </article>
-              ))}
-            </section>
-          ) : workspace === "memory" ? (
-            <section className="messages memory-view kitty-panel-enter">
-              <PanelHeader title="Memory">
-                <AppButton type="button" onClick={() => void loadMemories()}>
-                  Refresh
-                </AppButton>
-                <AppButton type="button" onClick={() => void exportMemories()}>
-                  Export JSON
-                </AppButton>
-              </PanelHeader>
-              {!!memoryReviewSuggestions.length && (
-                <section aria-labelledby="memory-review-heading">
-                  <h3 id="memory-review-heading">Suggested memory changes</h3>
-                  <p className="empty-note">
-                    Review each change. Updates and deletions are applied only after you accept.
-                  </p>
-                  {memoryReviewSuggestions.map((suggestion) => (
-                    <article className="memory-entry" key={suggestion.id}>
-                      <small>
-                        {suggestion.action === "delete"
-                          ? "Possible removal"
-                          : "Possible correction"}{" "}
-                        · {new Date(suggestion.createdAt).toLocaleString()}
-                      </small>
-                      <p>
-                        <strong>Saved memory</strong>
-                        <br />
-                        {suggestion.existingContent}
-                      </p>
-                      {suggestion.currentContent !== suggestion.existingContent && (
-                        <p className="empty-note">
-                          This memory changed after the suggestion was created. Dismiss it and
-                          review the current memory.
-                        </p>
-                      )}
-                      {suggestion.action === "update" && suggestion.proposedContent && (
-                        <p>
-                          <strong>Suggested replacement</strong>
-                          <br />
-                          {suggestion.proposedContent}
-                        </p>
-                      )}
-                      {suggestion.action === "delete" && (
-                        <p>
-                          <strong>Why it was suggested</strong>
-                          <br />
-                          {suggestion.reason ||
-                            "The latest conversation may indicate this fact is no longer valid."}
-                        </p>
-                      )}
-                      <div className="memory-actions">
-                        <AppButton
-                          type="button"
-                          disabled={suggestion.currentContent !== suggestion.existingContent}
-                          onClick={() => void resolveMemoryReview(suggestion, "accept")}
-                        >
-                          {suggestion.action === "delete" ? "Delete memory" : "Accept update"}
-                        </AppButton>
-                        <AppButton
-                          type="button"
-                          onClick={() => void resolveMemoryReview(suggestion, "reject")}
-                        >
-                          Dismiss
-                        </AppButton>
-                      </div>
-                    </article>
-                  ))}
-                </section>
-              )}
-              {!memoryEntries.length && (
-                <EmptyState
-                  icon={BrainCircuit}
-                  title="No saved memories"
-                  description="Facts the agent retains for this bot will appear here after conversations."
-                />
-              )}
-              {memoryEntries.map((memory) => (
-                <article className="memory-entry" key={memory.id}>
-                  <div>
-                    <span className="memory-scope">{memory.scope}</span>
-                    <small>
-                      {memory.source} · updated {new Date(memory.updatedAt).toLocaleString()}
-                      {memory.staleAfter
-                        ? ` · stale after ${new Date(memory.staleAfter).toLocaleString()}`
-                        : " · no expiry"}
-                    </small>
-                  </div>
-                  <p>{memory.content}</p>
-                  <div className="memory-actions">
-                    <AppButton type="button" onClick={() => void loadMemoryEvidence(memory)}>
-                      {memoryEvidence[memory.id] ? "Hide evidence" : "Evidence"}
-                    </AppButton>
-                    <AppButton type="button" onClick={() => void editMemory(memory)}>
-                      Edit
-                    </AppButton>
-                    <AppButton
-                      type="button"
-                      className="danger-quiet"
-                      onClick={() => void deleteMemory(memory)}
-                    >
-                      Delete
-                    </AppButton>
-                  </div>
-                  {memoryEvidence[memory.id]?.length ? (
-                    <ul>
-                      {(memoryEvidence[memory.id] ?? []).map((entry) => (
-                        <li key={entry.id}>
-                          Supported by turn {entry.turnId} ·{" "}
-                          {new Date(entry.createdAt).toLocaleString()}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : memoryEvidence[memory.id] ? (
-                    <p className="empty-note">No automatic extraction evidence is recorded.</p>
-                  ) : null}
-                </article>
-              ))}
-            </section>
-          ) : workspace === "chat" ? (
-            <div className={`chat-stage${openArtifact ? " has-artifact" : ""}`}>
-            <div
-              className="messages sp-scroll"
-              ref={scrollRef}
-              onScroll={(event) => {
-                handleConversationScroll();
-                setMainScrolled(event.currentTarget.scrollTop > 64);
-              }}
-            >
-              {signedIn && status !== "connected" ? <OfflineBanner /> : null}
-              {historyPending && !items.length ? (
-                <div className="chat-skeleton">
-                  <Skeleton lines={2} label="Loading conversation" />
-                  <Skeleton lines={4} label="Loading conversation" />
-                </div>
-              ) : !items.length ? (
-                <Welcome
-                  botName={selectedBot?.name}
-                  disabled={!botId}
-                  onPick={(suggestion) => {
-                    setDraft(suggestion);
-                    composerRef.current?.focus();
-                  }}
-                />
-              ) : null}
-              <TranscriptView
-                items={items}
-                scrollRef={scrollRef}
-                stickToBottom={!showJumpToLatest}
-                botName={selectedBot?.name ?? "Agent"}
-                botId={botId}
-                baseUrl={baseUrl}
-                token={token}
-                workingLabel={activeRun ? agentActivity || "Thinking…" : undefined}
-                activeRunId={activeRun || undefined}
-                turnDurationMs={turnDurationMs}
-                turnStopped={turnStopped}
-                onDecide={decide}
-                onEdit={(item) => {
-                  void branchFromMessage(item);
-                }}
-                onRetry={(text) => {
-                  if (activeRun) {
-                    queuedRef.current = { prompt: text, attachments: [] };
-                    setQueuedFollowUp({ prompt: text, attachments: [] });
-                    return;
-                  }
-                  void dispatchPrompt(text, []);
-                }}
-                onRoutine={(text) =>
-                  openRoutineCreate("cron", { name: chatTitleFromPrompt(text) })
-                }
-                onOpenFile={(file) => setOpenArtifact(file)}
-                onNotice={(message) => setNotice(message)}
-                onError={(err) => setError(err instanceof Error ? err.message : String(err))}
-              />
-              {turnError ? (
-                <TurnErrorCard
-                  message={turnError}
-                  onDismiss={() => setTurnError("")}
-                  onRetry={() => {
-                    const text = [...items]
-                      .reverse()
-                      .find((item) => item.role === "user" && item.content.trim())
-                      ?.content.trim();
-                    setTurnError("");
-                    if (!text || status !== "connected") return;
-                    if (activeRun) {
-                      queuedRef.current = { prompt: text, attachments: [] };
-                      setQueuedFollowUp({ prompt: text, attachments: [] });
-                      return;
-                    }
-                    void dispatchPrompt(text, []);
-                  }}
-                />
-              ) : null}
-            </div>
-            {openArtifact ? (
-              <ArtifactPanel
-                file={openArtifact}
-                baseUrl={baseUrl}
-                token={token}
-                botId={botId}
-                onClose={() => setOpenArtifact(null)}
-                onNotice={(message) => setNotice(message)}
-                onError={(err) => setError(err instanceof Error ? err.message : String(err))}
-              />
-            ) : null}
-            </div>
-          ) : null}
-          <ToastStack
-            error={error}
-            notice={notice}
-            onDismissError={() => setError("")}
-            onDismissNotice={() => setNotice("")}
-          />
-          {workspace === "chat" &&
-            (!screenMode ||
-              (screenPresentation !== "fullscreen" &&
-                screenMode !== "handoff" &&
-                screenMode !== "control")) && (
-              <div className="composer-dock" ref={composerDockRef}>
-                {chatHostStatus.fix ? (
-                  <output className="host-setup-banner">
-                    <p>{chatHostStatus.line}</p>
-                    <button type="button" onClick={() => void applyHostFix(chatHostStatus.fix)}>
-                      {chatHostStatus.fixLabel}
-                    </button>
-                  </output>
-                ) : null}
-                <form
-                  className={[
-                    "composer",
-                    dragOver ? "dragover" : "",
-                    composerMultiline ? "is-multiline" : "",
-                    draft.trim() || pendingFiles.length > 0 ? "is-ready" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  onSubmit={(e) => void sendPrompt(e)}
-                >
-                  {queuedFollowUp ? (
-                    <p className="composer-queue">
-                      <span>
-                        Will send after this step
-                        {queuedFollowUp.prompt
-                          ? `: ${queuedFollowUp.prompt.slice(0, 80)}`
-                          : ""}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          queuedRef.current = null;
-                          setQueuedFollowUp(null);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!activeRun || !botId) return;
-                          void window.agentOS.send({
-                            type: "interrupt",
-                            agentId: botId,
-                            runId: activeRun,
-                          });
-                        }}
-                      >
-                        Send now
-                      </button>
-                    </p>
-                  ) : null}
-                  <ComposerTray
-                    chips={pendingFiles}
-                    onRemove={removeChip}
-                    onRetry={(id) => {
-                      const file = retryFiles.current.get(id);
-                      if (!file) return;
-                      setPendingFiles((current) =>
-                        current.map((item) =>
-                          item.id === id ? { ...item, status: "uploading", error: undefined } : item,
-                        ),
-                      );
-                      void uploadChip(id, file);
-                    }}
-                    onEditText={(chip) => {
-                      if (!chip.text) return;
-                      setDraft((current) => (current ? `${current}\n\n${chip.text}` : chip.text ?? ""));
-                      removeChip(chip.id);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="composer-icon"
-                    title="Attach files"
-                    aria-label="Attach files"
-                    disabled={!botId}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Plus size={18} aria-hidden="true" />
-                  </button>
-                  <TextArea
-                    ref={composerRef}
-                    aria-label={
-                      botId
-                        ? `Message ${selectedBot?.name ?? "your agent"}`
-                        : "Connect and choose a bot"
-                    }
-                    value={draft}
-                    onChange={(event) => {
-                      setDraft(event.target.value);
-                      setCaret(event.target.selectionStart ?? event.target.value.length);
-                      setSuggestIndex(0);
-                      const node = event.target;
-                      node.style.height = "0px";
-                      const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
-                      node.style.height = `${next}px`;
-                      setComposerMultiline(next > 48);
-                    }}
-                    onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-                    onPaste={(event) => {
-                      const data = event.clipboardData;
-                      const files: File[] = [];
-                      const push = (file: File | null) => {
-                        if (!file) return;
-                        if (
-                          files.some(
-                            (existing) =>
-                              existing.name === file.name &&
-                              existing.size === file.size &&
-                              existing.type === file.type &&
-                              existing.lastModified === file.lastModified,
-                          )
-                        ) {
-                          return;
-                        }
-                        files.push(file);
-                      };
-                      if (data.files) for (const file of Array.from(data.files)) push(file);
-                      if (data.items) {
-                        for (const item of Array.from(data.items)) {
-                          if (item.kind === "file") push(item.getAsFile());
-                        }
-                      }
-                      const plain = data.getData("text/plain") ?? "";
-                      const kind = classifyPaste({
-                        shiftKey: shiftHeld.current,
-                        plainText: plain,
-                        fileCount: files.length,
-                      });
-                      if (kind === "inline") return;
-                      event.preventDefault();
-                      if (kind === "files") {
-                        void addDroppedFiles(files).catch((err) =>
-                          setError(err instanceof Error ? err.message : String(err)),
-                        );
-                      } else if (kind === "text-chip") addTextChip(plain);
-                      else if (kind === "link") addLinkChip(plain.trim());
-                    }}
-                    placeholder={
-                      botId
-                        ? `Message ${selectedBot?.name ?? "your agent"}`
-                        : "Connect and choose a bot"
-                    }
-                    disabled={!botId}
-                    rows={1}
-                    onKeyUp={(event) => {
-                      if (event.key === "Shift") shiftHeld.current = false;
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Shift") shiftHeld.current = true;
-                      if (suggestions.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                        event.preventDefault();
-                        setSuggestIndex((current) => {
-                          const next = event.key === "ArrowDown" ? current + 1 : current - 1;
-                          return (next + suggestions.length) % suggestions.length;
-                        });
-                        return;
-                      }
-                      if (suggestions.length > 0 && event.key === "Enter" && suggestions[suggestionPick]) {
-                        event.preventDefault();
-                        chooseSuggestion(suggestions[suggestionPick]);
-                        return;
-                      }
-                      if (event.key === "Escape") {
-                        event.currentTarget.blur();
-                        return;
-                      }
-                      if (
-                        event.key === "ArrowUp" &&
-                        !draft &&
-                        event.currentTarget.selectionStart === 0
-                      ) {
-                        const last = [...items].reverse().find((item) => item.role === "user");
-                        if (last?.content) {
-                          event.preventDefault();
-                          setDraft(last.content);
-                        }
-                        return;
-                      }
-                      if (event.key === "Enter" && !event.shiftKey) {
-                        event.preventDefault();
-                        event.currentTarget.form?.requestSubmit();
-                      }
-                    }}
-                    className="app-textarea"
-                  />
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    hidden
-                    onChange={(event) => {
-                      const files = event.target.files;
-                      if (files?.length)
-                        void addDroppedFiles(files).catch((err) =>
-                          setError(err instanceof Error ? err.message : String(err)),
-                        );
-                      event.target.value = "";
-                    }}
-                  />
-                  <ComposerSuggest
-                    items={suggestions}
-                    selected={suggestionPick}
-                    onHover={setSuggestIndex}
-                    onChoose={chooseSuggestion}
-                  />
-                  {voiceInterim ? <p className="composer-interim">{voiceInterim}</p> : null}
-                  <div className="composer-footer">
-                    <button
-                      type="button"
-                      className="composer-mode"
-                      onClick={() => showWorkspace("model")}
-                    >
-                      {modelLabelFor(selectedBot)}
-                    </button>
-                    <button
-                      type="button"
-                      className={`composer-mode${composerSurface !== "chat" ? " is-on" : ""}`}
-                      aria-pressed={composerSurface !== "chat"}
-                      title="Where this message runs. This PC is the real computer. VM is the cloud browser."
-                      onClick={() => {
-                        surfaceTouched.current = true;
-                        setComposerSurface((mode) =>
-                          mode === "chat" ? "host" : mode === "host" ? "vm" : "chat",
-                        );
-                      }}
-                    >
-                      {composerSurface === "host" ? "This PC" : composerSurface === "vm" ? "VM" : "Chat"}
-                    </button>
-                    {listening ? (
-                      <span className="composer-wave" aria-hidden="true">
-                        {voiceLevels.map((level, index) => (
-                          <i key={index} style={{ height: `${4 + Math.round(level * 12)}px` }} />
-                        ))}
-                      </span>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={`composer-icon${listening ? " is-listening" : ""}`}
-                      aria-label={listening ? "Stop voice input" : "Voice input"}
-                      aria-pressed={listening}
-                      title={listening ? "Stop dictation" : "Dictate"}
-                      onClick={() => void toggleVoice()}
-                    >
-                      <Mic size={16} aria-hidden="true" />
-                    </button>
-                    <Button
-                      type={
-                        activeRun && !draft.trim() && pendingFiles.length === 0 ? "button" : "submit"
-                      }
-                      variant="solid"
-                      className={`primary${activeRun && !draft.trim() && pendingFiles.length === 0 ? " is-stop" : ""}`}
-                      disabled={
-                        activeRun && !draft.trim() && pendingFiles.length === 0
-                          ? false
-                          : sendingPrompt ||
-                            !botId ||
-                            status !== "connected" ||
-                            (!draft.trim() && pendingFiles.length === 0)
-                      }
-                      aria-busy={sendingPrompt}
-                      aria-label={
-                        activeRun && !draft.trim() && pendingFiles.length === 0
-                          ? "Stop run"
-                          : sendingPrompt
-                            ? "Sending message"
-                            : "Send message"
-                      }
-                      title="Send · Enter"
-                      onClick={
-                        activeRun && !draft.trim() && pendingFiles.length === 0
-                          ? () => stopActiveRun()
-                          : undefined
-                      }
-                    >
-                      <span className="composer-send-glyph">
-                        {sendingPrompt ? (
-                          <LoaderCircle className="glyph spin" aria-hidden="true" />
-                        ) : (
+                        <div className="form-field">
+                          <span>Skill</span>
+                          <AppSelect
+                            aria-label="Skill"
+                            value={routineDraftSkillId}
+                            onChange={(event) => setRoutineDraftSkillId(event.target.value)}
+                          >
+                            {skillItems
+                              .filter(
+                                (skill) =>
+                                  !skill.ownerBotId || skill.ownerBotId === routineDraftBotId,
+                              )
+                              .map((skill) => (
+                                <option key={skill.id} value={skill.id}>
+                                  {skill.name}
+                                </option>
+                              ))}
+                          </AppSelect>
+                        </div>
+                        {routine.trigger.type === "cron" && (
                           <>
-                            <ArrowUp className="glyph composer-glyph-send" aria-hidden="true" />
-                            <Square className="glyph composer-glyph-stop" aria-hidden="true" />
+                            <label htmlFor="agentos-control-32">
+                              Five-field cron schedule
+                              <TextField.Root
+                                id="agentos-control-32"
+                                value={routineDraftSchedule}
+                                onChange={(event) => setRoutineDraftSchedule(event.target.value)}
+                                placeholder="0 9 * * *"
+                                className="app-field"
+                              />
+                            </label>
+                            <p>{cronPreview(routineDraftSchedule)}</p>
                           </>
                         )}
-                      </span>
-                    </Button>
+                        {routine.trigger.type === "file_change" && (
+                          <label htmlFor="agentos-control-33">
+                            Workspace path
+                            <TextField.Root
+                              id="agentos-control-33"
+                              value={routineDraftPath}
+                              onChange={(event) => setRoutineDraftPath(event.target.value)}
+                              placeholder="/home/agent"
+                              className="app-field"
+                            />
+                          </label>
+                        )}
+                        {routine.trigger.type === "connector_event" && (
+                          <>
+                            <div className="form-field form-field--connector">
+                              <span>Connector</span>
+                              <div className="connector-select-row">
+                                <AppSelect
+                                  aria-label="Connector"
+                                  value={routineDraftConnectorService}
+                                  onChange={(event) =>
+                                    setRoutineDraftConnectorService(
+                                      event.target.value as "gmail" | "google-calendar",
+                                    )
+                                  }
+                                >
+                                  <option value="gmail">Gmail</option>
+                                  <option value="google-calendar">Google Calendar</option>
+                                </AppSelect>
+                                <ConnectorBrandIcon
+                                  service={routineDraftConnectorService}
+                                  size={20}
+                                  className="connector-brand-icon connector-brand-icon--inline"
+                                />
+                              </div>
+                            </div>
+                            {routineDraftConnectorService === "gmail" && (
+                              <label htmlFor="agentos-control-35">
+                                Sender email (optional)
+                                <TextField.Root
+                                  id="agentos-control-35"
+                                  type="email"
+                                  value={routineDraftConnectorSender}
+                                  onChange={(event) =>
+                                    setRoutineDraftConnectorSender(event.target.value)
+                                  }
+                                  maxLength={200}
+                                  placeholder="name@example.com"
+                                  className="app-field"
+                                />
+                              </label>
+                            )}
+                            <label htmlFor="agentos-control-36">
+                              {routineDraftConnectorService === "gmail"
+                                ? "Subject contains (optional)"
+                                : "Event title contains"}
+                              <TextField.Root
+                                id="agentos-control-36"
+                                value={routineDraftConnectorSubject}
+                                onChange={(event) =>
+                                  setRoutineDraftConnectorSubject(event.target.value)
+                                }
+                                maxLength={200}
+                                placeholder="Project update"
+                                className="app-field"
+                              />
+                            </label>
+                            {routineDraftConnectorService === "gmail" ? (
+                              <label htmlFor="agentos-control-37">
+                                Gmail search query (optional)
+                                <TextField.Root
+                                  id="agentos-control-37"
+                                  value={routineDraftConnectorQuery}
+                                  onChange={(event) =>
+                                    setRoutineDraftConnectorQuery(event.target.value)
+                                  }
+                                  maxLength={200}
+                                  placeholder="has:attachment"
+                                  className="app-field"
+                                />
+                              </label>
+                            ) : (
+                              <label htmlFor="agentos-control-38">
+                                Calendar ID
+                                <TextField.Root
+                                  id="agentos-control-38"
+                                  value={routineDraftCalendarId}
+                                  onChange={(event) =>
+                                    setRoutineDraftCalendarId(event.target.value)
+                                  }
+                                  maxLength={200}
+                                  placeholder="primary"
+                                  className="app-field"
+                                />
+                              </label>
+                            )}
+                            <p>Choose a filter so the routine only runs for matching events.</p>
+                          </>
+                        )}
+                        <div className="form-field">
+                          <span>When a run fails</span>
+                          <AppSelect
+                            aria-label="When a run fails"
+                            value={routineDraftOnError}
+                            onChange={(event) =>
+                              setRoutineDraftOnError(
+                                event.target.value as "notify_user" | "retry" | "pause",
+                              )
+                            }
+                          >
+                            <option value="pause">Pause the routine</option>
+                            <option value="notify_user">Notify you</option>
+                            <option value="retry">Retry</option>
+                          </AppSelect>
+                        </div>
+                        {routine.trigger.type === "inter_bot_message" && (
+                          <div className="form-field">
+                            <span>Sender bot filter</span>
+                            <AppSelect
+                              aria-label="Sender bot filter"
+                              value={routineDraftSenderBotId}
+                              onChange={(event) => setRoutineDraftSenderBotId(event.target.value)}
+                            >
+                              <option value="">Any bot</option>
+                              {bots
+                                .filter(
+                                  (bot) => bot.id !== routineDraftBotId && bot.role !== "subagent",
+                                )
+                                .map((bot) => (
+                                  <option key={bot.id} value={bot.id}>
+                                    {bot.name}
+                                  </option>
+                                ))}
+                            </AppSelect>
+                          </div>
+                        )}
+                        <div className="memory-actions">
+                          <AppButton type="button" onClick={() => void saveRoutineEdit(routine)}>
+                            Save routine
+                          </AppButton>
+                          <AppButton type="button" onClick={() => setEditingRoutineId("")}>
+                            Cancel
+                          </AppButton>
+                        </div>
+                      </div>
+                    )}
+                    <p>
+                      Last run:{" "}
+                      {routine.lastTriggeredAt
+                        ? new Date(routine.lastTriggeredAt).toLocaleString()
+                        : "never"}
+                    </p>
+                    {routine.trigger.type === "cron" && (
+                      <p>
+                        Next run:{" "}
+                        {routine.nextRunAt
+                          ? new Date(routine.nextRunAt).toLocaleString()
+                          : "not scheduled"}
+                        {routine.cronTimezone ? ` (${routine.cronTimezone})` : ""}
+                      </p>
+                    )}
+                    {routine.trigger.type === "webhook" && (
+                      <p>
+                        Webhook: POST {`${baseUrl.replace(/\/$/, "")}/v1/webhooks/${routine.id}`}
+                      </p>
+                    )}
+                    {routineHistory[routine.id]?.slice(0, 20).map((run) => (
+                      <details key={run.id}>
+                        <summary>
+                          {new Date(run.triggeredAt).toLocaleString()} · {run.status}
+                          {run.durationMs ? ` · ${run.durationMs}ms` : ""}
+                        </summary>
+                        <p>{run.inputSummary}</p>
+                        <p>{run.outputSummary || run.errorMessage || "No result summary"}</p>
+                      </details>
+                    ))}
+                    <div className="memory-actions">
+                      <AppButton type="button" onClick={() => editRoutine(routine)}>
+                        Edit
+                      </AppButton>
+                      <AppButton
+                        type="button"
+                        onClick={() => void updateRoutine(routine, { enabled: !routine.enabled })}
+                      >
+                        {routine.enabled ? "Pause" : "Resume"}
+                      </AppButton>
+                      <DropdownMenu.Root>
+                        <DropdownMenu.Trigger>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="icon-button action-more"
+                            aria-label={`More actions for ${routine.name}`}
+                            title="More actions"
+                          >
+                            <MoreHorizontal size={16} aria-hidden="true" />
+                          </Button>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Content align="end" sideOffset={6}>
+                          <DropdownMenu.Item
+                            onSelect={() => void updateRoutine(routine, { test: true })}
+                          >
+                            Test run
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item onSelect={() => void loadRoutineHistory(routine)}>
+                            History
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Separator />
+                          <DropdownMenu.Item
+                            color="red"
+                            onSelect={() => void updateRoutine(routine, { delete: true })}
+                          >
+                            Delete routine
+                          </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Root>
+                    </div>
+                  </article>
+                ))}
+              </section>
+            ) : workspace === "memory" ? (
+              <section className="messages memory-view kitty-panel-enter">
+                <PanelHeader title="Memory">
+                  <AppButton type="button" onClick={() => void loadMemories()}>
+                    Refresh
+                  </AppButton>
+                  <AppButton type="button" onClick={() => void exportMemories()}>
+                    Export JSON
+                  </AppButton>
+                </PanelHeader>
+                {!!memoryReviewSuggestions.length && (
+                  <section aria-labelledby="memory-review-heading">
+                    <h3 id="memory-review-heading">Suggested memory changes</h3>
+                    <p className="empty-note">
+                      Review each change. Updates and deletions are applied only after you accept.
+                    </p>
+                    {memoryReviewSuggestions.map((suggestion) => (
+                      <article className="memory-entry" key={suggestion.id}>
+                        <small>
+                          {suggestion.action === "delete"
+                            ? "Possible removal"
+                            : "Possible correction"}{" "}
+                          · {new Date(suggestion.createdAt).toLocaleString()}
+                        </small>
+                        <p>
+                          <strong>Saved memory</strong>
+                          <br />
+                          {suggestion.existingContent}
+                        </p>
+                        {suggestion.currentContent !== suggestion.existingContent && (
+                          <p className="empty-note">
+                            This memory changed after the suggestion was created. Dismiss it and
+                            review the current memory.
+                          </p>
+                        )}
+                        {suggestion.action === "update" && suggestion.proposedContent && (
+                          <p>
+                            <strong>Suggested replacement</strong>
+                            <br />
+                            {suggestion.proposedContent}
+                          </p>
+                        )}
+                        {suggestion.action === "delete" && (
+                          <p>
+                            <strong>Why it was suggested</strong>
+                            <br />
+                            {suggestion.reason ||
+                              "The latest conversation may indicate this fact is no longer valid."}
+                          </p>
+                        )}
+                        <div className="memory-actions">
+                          <AppButton
+                            type="button"
+                            disabled={suggestion.currentContent !== suggestion.existingContent}
+                            onClick={() => void resolveMemoryReview(suggestion, "accept")}
+                          >
+                            {suggestion.action === "delete" ? "Delete memory" : "Accept update"}
+                          </AppButton>
+                          <AppButton
+                            type="button"
+                            onClick={() => void resolveMemoryReview(suggestion, "reject")}
+                          >
+                            Dismiss
+                          </AppButton>
+                        </div>
+                      </article>
+                    ))}
+                  </section>
+                )}
+                {!memoryEntries.length && (
+                  <EmptyState
+                    icon={BrainCircuit}
+                    title="No saved memories"
+                    description="Facts the agent retains for this bot will appear here after conversations."
+                  />
+                )}
+                {memoryEntries.map((memory) => (
+                  <article className="memory-entry" key={memory.id}>
+                    <div>
+                      <span className="memory-scope">{memory.scope}</span>
+                      <small>
+                        {memory.source} · updated {new Date(memory.updatedAt).toLocaleString()}
+                        {memory.staleAfter
+                          ? ` · stale after ${new Date(memory.staleAfter).toLocaleString()}`
+                          : " · no expiry"}
+                      </small>
+                    </div>
+                    <p>{memory.content}</p>
+                    <div className="memory-actions">
+                      <AppButton type="button" onClick={() => void loadMemoryEvidence(memory)}>
+                        {memoryEvidence[memory.id] ? "Hide evidence" : "Evidence"}
+                      </AppButton>
+                      <AppButton type="button" onClick={() => void editMemory(memory)}>
+                        Edit
+                      </AppButton>
+                      <AppButton
+                        type="button"
+                        className="danger-quiet"
+                        onClick={() => void deleteMemory(memory)}
+                      >
+                        Delete
+                      </AppButton>
+                    </div>
+                    {memoryEvidence[memory.id]?.length ? (
+                      <ul>
+                        {(memoryEvidence[memory.id] ?? []).map((entry) => (
+                          <li key={entry.id}>
+                            Supported by turn {entry.turnId} ·{" "}
+                            {new Date(entry.createdAt).toLocaleString()}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : memoryEvidence[memory.id] ? (
+                      <p className="empty-note">No automatic extraction evidence is recorded.</p>
+                    ) : null}
+                  </article>
+                ))}
+              </section>
+            ) : workspace === "chat" ? (
+              <div className={`chat-stage${openArtifact ? " has-artifact" : ""}`}>
+                <div
+                  className="messages sp-scroll"
+                  ref={scrollRef}
+                  onScroll={(event) => {
+                    handleConversationScroll();
+                    setMainScrolled(event.currentTarget.scrollTop > 64);
+                  }}
+                >
+                  {signedIn && status !== "connected" ? <OfflineBanner /> : null}
+                  {historyPending && !items.length ? (
+                    <div className="chat-skeleton">
+                      <Skeleton lines={2} label="Loading conversation" />
+                      <Skeleton lines={4} label="Loading conversation" />
+                    </div>
+                  ) : !items.length ? (
+                    <Welcome
+                      botName={selectedBot?.name}
+                      disabled={!botId}
+                      onPick={(suggestion) => {
+                        setDraft(suggestion);
+                        composerRef.current?.focus();
+                      }}
+                    />
+                  ) : null}
+                  <TranscriptView
+                    items={items}
+                    scrollRef={scrollRef}
+                    stickToBottom={!showJumpToLatest}
+                    botName={selectedBot?.name ?? "Agent"}
+                    botId={botId}
+                    baseUrl={baseUrl}
+                    token={token}
+                    workingLabel={activeRun ? agentActivity || "Thinking…" : undefined}
+                    activeRunId={activeRun || undefined}
+                    turnDurationMs={turnDurationMs}
+                    turnStopped={turnStopped}
+                    onDecide={decide}
+                    onEdit={(item) => {
+                      void branchFromMessage(item);
+                    }}
+                    onRetry={(text) => {
+                      if (activeRun) {
+                        queuedRef.current = { prompt: text, attachments: [] };
+                        setQueuedFollowUp({ prompt: text, attachments: [] });
+                        return;
+                      }
+                      void dispatchPrompt(text, []);
+                    }}
+                    onRoutine={(text) =>
+                      openRoutineCreate("cron", { name: chatTitleFromPrompt(text) })
+                    }
+                    onOpenFile={(file) => setOpenArtifact(file)}
+                    onNotice={(message) => setNotice(message)}
+                    onError={(err) => setError(err instanceof Error ? err.message : String(err))}
+                  />
+                  {turnError ? (
+                    <TurnErrorCard
+                      message={turnError}
+                      onDismiss={() => setTurnError("")}
+                      onRetry={() => {
+                        const text = [...items]
+                          .reverse()
+                          .find((item) => item.role === "user" && item.content.trim())
+                          ?.content.trim();
+                        setTurnError("");
+                        if (!text || status !== "connected") return;
+                        if (activeRun) {
+                          queuedRef.current = { prompt: text, attachments: [] };
+                          setQueuedFollowUp({ prompt: text, attachments: [] });
+                          return;
+                        }
+                        void dispatchPrompt(text, []);
+                      }}
+                    />
+                  ) : null}
+                </div>
+                {openArtifact ? (
+                  <ArtifactPanel
+                    file={openArtifact}
+                    baseUrl={baseUrl}
+                    token={token}
+                    botId={botId}
+                    onClose={() => setOpenArtifact(null)}
+                    onNotice={(message) => setNotice(message)}
+                    onError={(err) => setError(err instanceof Error ? err.message : String(err))}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            <ToastStack
+              error={error}
+              notice={notice}
+              onDismissError={() => setError("")}
+              onDismissNotice={() => setNotice("")}
+            />
+            {workspace === "chat" &&
+              (!screenMode ||
+                (screenPresentation !== "fullscreen" &&
+                  screenMode !== "handoff" &&
+                  screenMode !== "control")) && (
+                <div className="composer-dock" ref={composerDockRef}>
+                  {chatHostStatus.fix ? (
+                    <output className="host-setup-banner">
+                      <p>{chatHostStatus.line}</p>
+                      <button type="button" onClick={() => void applyHostFix(chatHostStatus.fix)}>
+                        {chatHostStatus.fixLabel}
+                      </button>
+                    </output>
+                  ) : null}
+                  <form
+                    className={[
+                      "composer",
+                      dragOver ? "dragover" : "",
+                      composerMultiline ? "is-multiline" : "",
+                      draft.trim() || pendingFiles.length > 0 ? "is-ready" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onSubmit={(e) => void sendPrompt(e)}
+                  >
+                    {queuedFollowUp ? (
+                      <p className="composer-queue">
+                        <span>
+                          Will send after this step
+                          {queuedFollowUp.prompt ? `: ${queuedFollowUp.prompt.slice(0, 80)}` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            queuedRef.current = null;
+                            setQueuedFollowUp(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!activeRun || !botId) return;
+                            void window.agentOS.send({
+                              type: "interrupt",
+                              agentId: botId,
+                              runId: activeRun,
+                            });
+                          }}
+                        >
+                          Send now
+                        </button>
+                      </p>
+                    ) : null}
+                    <ComposerTray
+                      chips={pendingFiles}
+                      onRemove={removeChip}
+                      onRetry={(id) => {
+                        const file = retryFiles.current.get(id);
+                        if (!file) return;
+                        setPendingFiles((current) =>
+                          current.map((item) =>
+                            item.id === id
+                              ? { ...item, status: "uploading", error: undefined }
+                              : item,
+                          ),
+                        );
+                        void uploadChip(id, file);
+                      }}
+                      onEditText={(chip) => {
+                        if (!chip.text) return;
+                        setDraft((current) =>
+                          current ? `${current}\n\n${chip.text}` : (chip.text ?? ""),
+                        );
+                        removeChip(chip.id);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="composer-icon"
+                      title="Attach files"
+                      aria-label="Attach files"
+                      disabled={!botId}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Plus size={18} aria-hidden="true" />
+                    </button>
+                    <TextArea
+                      ref={composerRef}
+                      aria-label={
+                        botId
+                          ? `Message ${selectedBot?.name ?? "your agent"}`
+                          : "Connect and choose a bot"
+                      }
+                      value={draft}
+                      onChange={(event) => {
+                        setDraft(event.target.value);
+                        setCaret(event.target.selectionStart ?? event.target.value.length);
+                        setSuggestIndex(0);
+                        const node = event.target;
+                        node.style.height = "0px";
+                        const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
+                        node.style.height = `${next}px`;
+                        setComposerMultiline(next > 48);
+                      }}
+                      onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+                      onPaste={(event) => {
+                        const data = event.clipboardData;
+                        const files: File[] = [];
+                        const push = (file: File | null) => {
+                          if (!file) return;
+                          if (
+                            files.some(
+                              (existing) =>
+                                existing.name === file.name &&
+                                existing.size === file.size &&
+                                existing.type === file.type &&
+                                existing.lastModified === file.lastModified,
+                            )
+                          ) {
+                            return;
+                          }
+                          files.push(file);
+                        };
+                        if (data.files) for (const file of Array.from(data.files)) push(file);
+                        if (data.items) {
+                          for (const item of Array.from(data.items)) {
+                            if (item.kind === "file") push(item.getAsFile());
+                          }
+                        }
+                        const plain = data.getData("text/plain") ?? "";
+                        const kind = classifyPaste({
+                          shiftKey: shiftHeld.current,
+                          plainText: plain,
+                          fileCount: files.length,
+                        });
+                        if (kind === "inline") return;
+                        event.preventDefault();
+                        if (kind === "files") {
+                          void addDroppedFiles(files).catch((err) =>
+                            setError(err instanceof Error ? err.message : String(err)),
+                          );
+                        } else if (kind === "text-chip") addTextChip(plain);
+                        else if (kind === "link") addLinkChip(plain.trim());
+                      }}
+                      placeholder={
+                        botId
+                          ? `Message ${selectedBot?.name ?? "your agent"}`
+                          : "Connect and choose a bot"
+                      }
+                      disabled={!botId}
+                      rows={1}
+                      onKeyUp={(event) => {
+                        if (event.key === "Shift") shiftHeld.current = false;
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Shift") shiftHeld.current = true;
+                        if (
+                          suggestions.length > 0 &&
+                          (event.key === "ArrowDown" || event.key === "ArrowUp")
+                        ) {
+                          event.preventDefault();
+                          setSuggestIndex((current) => {
+                            const next = event.key === "ArrowDown" ? current + 1 : current - 1;
+                            return (next + suggestions.length) % suggestions.length;
+                          });
+                          return;
+                        }
+                        if (
+                          suggestions.length > 0 &&
+                          event.key === "Enter" &&
+                          suggestions[suggestionPick]
+                        ) {
+                          event.preventDefault();
+                          chooseSuggestion(suggestions[suggestionPick]);
+                          return;
+                        }
+                        if (event.key === "Escape") {
+                          event.currentTarget.blur();
+                          return;
+                        }
+                        if (
+                          event.key === "ArrowUp" &&
+                          !draft &&
+                          event.currentTarget.selectionStart === 0
+                        ) {
+                          const last = [...items].reverse().find((item) => item.role === "user");
+                          if (last?.content) {
+                            event.preventDefault();
+                            setDraft(last.content);
+                          }
+                          return;
+                        }
+                        if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          event.currentTarget.form?.requestSubmit();
+                        }
+                      }}
+                      className="app-textarea"
+                    />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      hidden
+                      onChange={(event) => {
+                        const files = event.target.files;
+                        if (files?.length)
+                          void addDroppedFiles(files).catch((err) =>
+                            setError(err instanceof Error ? err.message : String(err)),
+                          );
+                        event.target.value = "";
+                      }}
+                    />
+                    <ComposerSuggest
+                      items={suggestions}
+                      selected={suggestionPick}
+                      onHover={setSuggestIndex}
+                      onChoose={chooseSuggestion}
+                    />
+                    {voiceInterim ? <p className="composer-interim">{voiceInterim}</p> : null}
+                    <div className="composer-footer">
+                      <button
+                        type="button"
+                        className="composer-mode"
+                        onClick={() => showWorkspace("model")}
+                      >
+                        {modelLabelFor(selectedBot)}
+                      </button>
+                      <button
+                        type="button"
+                        className={`composer-mode${composerSurface !== "chat" ? " is-on" : ""}`}
+                        aria-pressed={composerSurface !== "chat"}
+                        title="Where this message runs. This PC is the real computer. VM is the cloud browser."
+                        onClick={() => {
+                          surfaceTouched.current = true;
+                          setComposerSurface((mode) =>
+                            mode === "chat" ? "host" : mode === "host" ? "vm" : "chat",
+                          );
+                        }}
+                      >
+                        {composerSurface === "host"
+                          ? "This PC"
+                          : composerSurface === "vm"
+                            ? "VM"
+                            : "Chat"}
+                      </button>
+                      {listening ? (
+                        <span className="composer-wave" aria-hidden="true">
+                          {voiceLevels.map((level, index) => (
+                            <i key={index} style={{ height: `${4 + Math.round(level * 12)}px` }} />
+                          ))}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={`composer-icon${listening ? " is-listening" : ""}`}
+                        aria-label={listening ? "Stop voice input" : "Voice input"}
+                        aria-pressed={listening}
+                        title={listening ? "Stop dictation" : "Dictate"}
+                        onClick={() => void toggleVoice()}
+                      >
+                        <Mic size={16} aria-hidden="true" />
+                      </button>
+                      <Button
+                        type={
+                          activeRun && !draft.trim() && pendingFiles.length === 0
+                            ? "button"
+                            : "submit"
+                        }
+                        variant="solid"
+                        className={`primary${activeRun && !draft.trim() && pendingFiles.length === 0 ? " is-stop" : ""}`}
+                        disabled={
+                          activeRun && !draft.trim() && pendingFiles.length === 0
+                            ? false
+                            : sendingPrompt ||
+                              !botId ||
+                              status !== "connected" ||
+                              (!draft.trim() && pendingFiles.length === 0)
+                        }
+                        aria-busy={sendingPrompt}
+                        aria-label={
+                          activeRun && !draft.trim() && pendingFiles.length === 0
+                            ? "Stop run"
+                            : sendingPrompt
+                              ? "Sending message"
+                              : "Send message"
+                        }
+                        title="Send · Enter"
+                        onClick={
+                          activeRun && !draft.trim() && pendingFiles.length === 0
+                            ? () => stopActiveRun()
+                            : undefined
+                        }
+                      >
+                        <span className="composer-send-glyph">
+                          {sendingPrompt ? (
+                            <LoaderCircle className="glyph spin" aria-hidden="true" />
+                          ) : (
+                            <>
+                              <ArrowUp className="glyph composer-glyph-send" aria-hidden="true" />
+                              <Square className="glyph composer-glyph-stop" aria-hidden="true" />
+                            </>
+                          )}
+                        </span>
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            <AlertDialog.Root
+              open={confirmation !== null}
+              onOpenChange={(open) => {
+                if (!open && confirmation) resolveConfirmation(false);
+              }}
+            >
+              {confirmation && (
+                <AlertDialog.Content maxWidth="440px">
+                  <AlertDialog.Title>{confirmation.title}</AlertDialog.Title>
+                  <AlertDialog.Description>{confirmation.description}</AlertDialog.Description>
+                  <div className="memory-actions">
+                    <AlertDialog.Cancel>
+                      <AppButton type="button">Cancel</AppButton>
+                    </AlertDialog.Cancel>
+                    <AppButton
+                      type="button"
+                      className={confirmation.destructive ? "danger" : "primary"}
+                      variant="solid"
+                      color={confirmation.destructive ? "red" : undefined}
+                      onClick={() => resolveConfirmation(true)}
+                    >
+                      {confirmation.confirmLabel}
+                    </AppButton>
+                  </div>
+                </AlertDialog.Content>
+              )}
+            </AlertDialog.Root>
+            <Dialog.Root
+              open={memoryEditTarget !== null}
+              onOpenChange={(open) => {
+                if (!open) setMemoryEditTarget(null);
+              }}
+            >
+              <Dialog.Content maxWidth="540px">
+                <Dialog.Title>Edit memory</Dialog.Title>
+                <Dialog.Description>
+                  Update the fact the agent uses as context. This changes the saved memory
+                  immediately.
+                </Dialog.Description>
+                <form className="skill-editor" onSubmit={(event) => void saveMemoryEdit(event)}>
+                  <label htmlFor="agentos-control-41">
+                    Memory
+                    <TextArea
+                      id="agentos-control-41"
+                      value={memoryEditDraft}
+                      onChange={(event) => setMemoryEditDraft(event.target.value)}
+                      rows={6}
+                      maxLength={4000}
+                      required
+                      className="app-textarea"
+                    />
+                  </label>
+                  <div className="memory-actions">
+                    <Dialog.Close>
+                      <AppButton type="button">Cancel</AppButton>
+                    </Dialog.Close>
+                    <AppButton
+                      type="submit"
+                      className="primary"
+                      disabled={
+                        !memoryEditDraft.trim() ||
+                        memoryEditDraft.trim() === memoryEditTarget?.content
+                      }
+                    >
+                      Save memory
+                    </AppButton>
                   </div>
                 </form>
-              </div>
-            )}
-          <AlertDialog.Root
-            open={confirmation !== null}
-            onOpenChange={(open) => {
-              if (!open && confirmation) resolveConfirmation(false);
-            }}
-          >
-            {confirmation && (
-              <AlertDialog.Content maxWidth="440px">
-                <AlertDialog.Title>{confirmation.title}</AlertDialog.Title>
-                <AlertDialog.Description>{confirmation.description}</AlertDialog.Description>
-                <div className="memory-actions">
-                  <AlertDialog.Cancel>
-                    <AppButton type="button">Cancel</AppButton>
-                  </AlertDialog.Cancel>
-                  <AppButton
-                    type="button"
-                    className={confirmation.destructive ? "danger" : "primary"}
-                    variant="solid"
-                    color={confirmation.destructive ? "red" : undefined}
-                    onClick={() => resolveConfirmation(true)}
-                  >
-                    {confirmation.confirmLabel}
-                  </AppButton>
-                </div>
-              </AlertDialog.Content>
-            )}
-          </AlertDialog.Root>
-          <Dialog.Root
-            open={memoryEditTarget !== null}
-            onOpenChange={(open) => {
-              if (!open) setMemoryEditTarget(null);
-            }}
-          >
-            <Dialog.Content maxWidth="540px">
-              <Dialog.Title>Edit memory</Dialog.Title>
-              <Dialog.Description>
-                Update the fact the agent uses as context. This changes the saved memory
-                immediately.
-              </Dialog.Description>
-              <form className="skill-editor" onSubmit={(event) => void saveMemoryEdit(event)}>
-                <label htmlFor="agentos-control-41">
-                  Memory
-                  <TextArea
-                    id="agentos-control-41"
-                    value={memoryEditDraft}
-                    onChange={(event) => setMemoryEditDraft(event.target.value)}
-                    rows={6}
-                    maxLength={4000}
-                    required
-                    className="app-textarea"
-                  />
-                </label>
-                <div className="memory-actions">
-                  <Dialog.Close>
-                    <AppButton type="button">Cancel</AppButton>
-                  </Dialog.Close>
-                  <AppButton
-                    type="submit"
-                    className="primary"
-                    disabled={
-                      !memoryEditDraft.trim() ||
-                      memoryEditDraft.trim() === memoryEditTarget?.content
-                    }
-                  >
-                    Save memory
-                  </AppButton>
-                </div>
-              </form>
-            </Dialog.Content>
-          </Dialog.Root>
-          <Dialog.Root open={skillCreateOpen} onOpenChange={setSkillCreateOpen}>
-            <Dialog.Content maxWidth="540px">
-              <Dialog.Title>New skill</Dialog.Title>
-              <Dialog.Description>
-                Draft steps from a description or enter them manually. Review and approve any
-                generated checkpoints before saving.
-              </Dialog.Description>
-              <Tabs.Root defaultValue="draft">
-                <Tabs.List aria-label="Skill creation method">
-                  <Tabs.Trigger value="draft">Draft with AI</Tabs.Trigger>
-                  <Tabs.Trigger value="manual">Create manually</Tabs.Trigger>
-                </Tabs.List>
-                <Tabs.Content value="draft">
-                  <form
-                    className="skill-editor"
-                    onSubmit={(event) => void draftSkillFromDescription(event)}
-                  >
-                    <label htmlFor="agentos-control-42">
-                      Task description
-                      <TextArea
-                        id="agentos-control-42"
-                        value={skillCreateDescription}
-                        onChange={(event) => setSkillCreateDescription(event.target.value)}
-                        rows={6}
-                        maxLength={6000}
-                        required
-                        placeholder="Describe the task and what a successful result should look like."
-                        className="app-textarea"
-                      />
-                      <small>{skillCreateDescription.length}/6000</small>
-                    </label>
-                    <div className="memory-actions">
-                      <Dialog.Close>
-                        <AppButton type="button" disabled={skillDrafting}>
-                          Cancel
-                        </AppButton>
-                      </Dialog.Close>
-                      <AppButton
-                        type="submit"
-                        className="primary"
-                        disabled={skillDrafting || !skillCreateDescription.trim()}
-                      >
-                        {skillDrafting ? "Drafting…" : "Draft steps"}
-                      </AppButton>
-                    </div>
-                  </form>
-                </Tabs.Content>
-                <Tabs.Content value="manual">
-                  <form
-                    className="skill-editor"
-                    onSubmit={(event) => void createSkillManually(event)}
-                  >
-                    <label htmlFor="agentos-control-43">
-                      Name
-                      <TextField.Root
-                        id="agentos-control-43"
-                        value={skillManualName}
-                        onChange={(event) => setSkillManualName(event.target.value)}
-                        maxLength={120}
-                        required
-                        className="app-field"
-                      />
-                    </label>
-                    <label htmlFor="agentos-control-44">
-                      Instructions
-                      <TextArea
-                        id="agentos-control-44"
-                        value={skillManualInstructions}
-                        onChange={(event) => setSkillManualInstructions(event.target.value)}
-                        rows={7}
-                        required
-                        placeholder={"Open the project dashboard\nSummarize the latest activity"}
-                        className="app-textarea"
-                      />
-                    </label>
-                    <div className="memory-actions">
-                      <Dialog.Close>
-                        <AppButton type="button">Cancel</AppButton>
-                      </Dialog.Close>
-                      <AppButton type="submit" className="primary">
-                        Create skill
-                      </AppButton>
-                    </div>
-                  </form>
-                </Tabs.Content>
-              </Tabs.Root>
-            </Dialog.Content>
-          </Dialog.Root>
-          <Dialog.Root open={routineCreateOpen} onOpenChange={setRoutineCreateOpen}>
-            <Dialog.Content maxWidth="560px">
-              <Dialog.Title>New routine</Dialog.Title>
-              <Dialog.Description>
-                This routine runs a skill on the selected bot when its trigger fires.
-              </Dialog.Description>
-              <form className="skill-editor" onSubmit={(event) => void createRoutine(event)}>
-                <label htmlFor="agentos-control-45">
-                  Name
-                  <TextField.Root
-                    id="agentos-control-45"
-                    value={routineCreateName}
-                    onChange={(event) => setRoutineCreateName(event.target.value)}
-                    maxLength={120}
-                    required
-                    className="app-field"
-                  />
-                </label>
-                <div className="form-field">
-                  <span>Skill</span>
-                  <AppSelect
-                    aria-label="Skill"
-                    value={routineCreateSkillId}
-                    onChange={(event) => setRoutineCreateSkillId(event.target.value)}
-                    required
-                  >
-                    {skillItems
-                      .filter((skill) => !skill.ownerBotId || skill.ownerBotId === botId)
-                      .map((skill) => (
-                        <option key={skill.id} value={skill.id}>
-                          {skill.name}
-                        </option>
-                      ))}
-                  </AppSelect>
-                </div>
-                {routineCreateType === "cron" && (
-                  <label htmlFor="agentos-control-47">
-                    Schedule (minute hour day month weekday)
-                    <TextField.Root
-                      id="agentos-control-47"
-                      value={routineCreateSchedule}
-                      onChange={(event) => setRoutineCreateSchedule(event.target.value)}
-                      placeholder="0 9 * * *"
-                      required
-                      className="app-field"
-                    />
-                  </label>
-                )}
-                {routineCreateType === "file_change" && (
-                  <label htmlFor="agentos-control-48">
-                    Workspace path to watch
-                    <TextField.Root
-                      id="agentos-control-48"
-                      value={routineCreateFilePath}
-                      onChange={(event) => setRoutineCreateFilePath(event.target.value)}
-                      placeholder="/home/agent/project"
-                      required
-                      className="app-field"
-                    />
-                  </label>
-                )}
-                {routineCreateType === "inter_bot_message" && (
-                  <div className="form-field">
-                    <span>Sender bot</span>
-                    <AppSelect
-                      aria-label="Sender bot"
-                      value={routineCreateSenderBotId}
-                      onChange={(event) => setRoutineCreateSenderBotId(event.target.value)}
+              </Dialog.Content>
+            </Dialog.Root>
+            <Dialog.Root open={skillCreateOpen} onOpenChange={setSkillCreateOpen}>
+              <Dialog.Content maxWidth="540px">
+                <Dialog.Title>New skill</Dialog.Title>
+                <Dialog.Description>
+                  Draft steps from a description or enter them manually. Review and approve any
+                  generated checkpoints before saving.
+                </Dialog.Description>
+                <Tabs.Root defaultValue="draft">
+                  <Tabs.List aria-label="Skill creation method">
+                    <Tabs.Trigger value="draft">Draft with AI</Tabs.Trigger>
+                    <Tabs.Trigger value="manual">Create manually</Tabs.Trigger>
+                  </Tabs.List>
+                  <Tabs.Content value="draft">
+                    <form
+                      className="skill-editor"
+                      onSubmit={(event) => void draftSkillFromDescription(event)}
                     >
-                      <option value="">Any bot</option>
-                      {bots
-                        .filter((bot) => bot.id !== botId && bot.role !== "subagent")
-                        .map((bot) => (
-                          <option key={bot.id} value={bot.id}>
-                            {bot.name}
+                      <label htmlFor="agentos-control-42">
+                        Task description
+                        <TextArea
+                          id="agentos-control-42"
+                          value={skillCreateDescription}
+                          onChange={(event) => setSkillCreateDescription(event.target.value)}
+                          rows={6}
+                          maxLength={6000}
+                          required
+                          placeholder="Describe the task and what a successful result should look like."
+                          className="app-textarea"
+                        />
+                        <small>{skillCreateDescription.length}/6000</small>
+                      </label>
+                      <div className="memory-actions">
+                        <Dialog.Close>
+                          <AppButton type="button" disabled={skillDrafting}>
+                            Cancel
+                          </AppButton>
+                        </Dialog.Close>
+                        <AppButton
+                          type="submit"
+                          className="primary"
+                          disabled={skillDrafting || !skillCreateDescription.trim()}
+                        >
+                          {skillDrafting ? "Drafting…" : "Draft steps"}
+                        </AppButton>
+                      </div>
+                    </form>
+                  </Tabs.Content>
+                  <Tabs.Content value="manual">
+                    <form
+                      className="skill-editor"
+                      onSubmit={(event) => void createSkillManually(event)}
+                    >
+                      <label htmlFor="agentos-control-43">
+                        Name
+                        <TextField.Root
+                          id="agentos-control-43"
+                          value={skillManualName}
+                          onChange={(event) => setSkillManualName(event.target.value)}
+                          maxLength={120}
+                          required
+                          className="app-field"
+                        />
+                      </label>
+                      <label htmlFor="agentos-control-44">
+                        Instructions
+                        <TextArea
+                          id="agentos-control-44"
+                          value={skillManualInstructions}
+                          onChange={(event) => setSkillManualInstructions(event.target.value)}
+                          rows={7}
+                          required
+                          placeholder={"Open the project dashboard\nSummarize the latest activity"}
+                          className="app-textarea"
+                        />
+                      </label>
+                      <div className="memory-actions">
+                        <Dialog.Close>
+                          <AppButton type="button">Cancel</AppButton>
+                        </Dialog.Close>
+                        <AppButton type="submit" className="primary">
+                          Create skill
+                        </AppButton>
+                      </div>
+                    </form>
+                  </Tabs.Content>
+                </Tabs.Root>
+              </Dialog.Content>
+            </Dialog.Root>
+            <Dialog.Root open={routineCreateOpen} onOpenChange={setRoutineCreateOpen}>
+              <Dialog.Content maxWidth="560px">
+                <Dialog.Title>New routine</Dialog.Title>
+                <Dialog.Description>
+                  This routine runs a skill on the selected bot when its trigger fires.
+                </Dialog.Description>
+                <form className="skill-editor" onSubmit={(event) => void createRoutine(event)}>
+                  <label htmlFor="agentos-control-45">
+                    Name
+                    <TextField.Root
+                      id="agentos-control-45"
+                      value={routineCreateName}
+                      onChange={(event) => setRoutineCreateName(event.target.value)}
+                      maxLength={120}
+                      required
+                      className="app-field"
+                    />
+                  </label>
+                  <div className="form-field">
+                    <span>Skill</span>
+                    <AppSelect
+                      aria-label="Skill"
+                      value={routineCreateSkillId}
+                      onChange={(event) => setRoutineCreateSkillId(event.target.value)}
+                      required
+                    >
+                      {skillItems
+                        .filter((skill) => !skill.ownerBotId || skill.ownerBotId === botId)
+                        .map((skill) => (
+                          <option key={skill.id} value={skill.id}>
+                            {skill.name}
                           </option>
                         ))}
                     </AppSelect>
                   </div>
-                )}
-                {routineCreateType === "webhook" && (
-                  <p>A one-time signing secret will be shown after the routine is created.</p>
-                )}
-                <div className="memory-actions">
-                  <Dialog.Close>
-                    <AppButton type="button">Cancel</AppButton>
-                  </Dialog.Close>
-                  <AppButton type="submit" className="primary">
-                    Create routine
-                  </AppButton>
-                </div>
-              </form>
-            </Dialog.Content>
-          </Dialog.Root>
-        </ErrorBoundary>
-      </main>
-      <aside className="sp-right" aria-label="Agent">
-        <div
-          className="sp-resize sp-resize--right"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize agent panel"
-          onPointerDown={(event) => startPanelResize("right", event)}
-        />
-        <div className="sp-now">
-          <div className="sp-agent-top">
-            {rightTab === "library" ? (
+                  {routineCreateType === "cron" && (
+                    <label htmlFor="agentos-control-47">
+                      Schedule (minute hour day month weekday)
+                      <TextField.Root
+                        id="agentos-control-47"
+                        value={routineCreateSchedule}
+                        onChange={(event) => setRoutineCreateSchedule(event.target.value)}
+                        placeholder="0 9 * * *"
+                        required
+                        className="app-field"
+                      />
+                    </label>
+                  )}
+                  {routineCreateType === "file_change" && (
+                    <label htmlFor="agentos-control-48">
+                      Workspace path to watch
+                      <TextField.Root
+                        id="agentos-control-48"
+                        value={routineCreateFilePath}
+                        onChange={(event) => setRoutineCreateFilePath(event.target.value)}
+                        placeholder="/home/agent/project"
+                        required
+                        className="app-field"
+                      />
+                    </label>
+                  )}
+                  {routineCreateType === "inter_bot_message" && (
+                    <div className="form-field">
+                      <span>Sender bot</span>
+                      <AppSelect
+                        aria-label="Sender bot"
+                        value={routineCreateSenderBotId}
+                        onChange={(event) => setRoutineCreateSenderBotId(event.target.value)}
+                      >
+                        <option value="">Any bot</option>
+                        {bots
+                          .filter((bot) => bot.id !== botId && bot.role !== "subagent")
+                          .map((bot) => (
+                            <option key={bot.id} value={bot.id}>
+                              {bot.name}
+                            </option>
+                          ))}
+                      </AppSelect>
+                    </div>
+                  )}
+                  {routineCreateType === "webhook" && (
+                    <p>A one-time signing secret will be shown after the routine is created.</p>
+                  )}
+                  <div className="memory-actions">
+                    <Dialog.Close>
+                      <AppButton type="button">Cancel</AppButton>
+                    </Dialog.Close>
+                    <AppButton type="submit" className="primary">
+                      Create routine
+                    </AppButton>
+                  </div>
+                </form>
+              </Dialog.Content>
+            </Dialog.Root>
+          </ErrorBoundary>
+        </main>
+        <aside className="sp-right" aria-label="Agent">
+          <div
+            className="sp-resize sp-resize--right"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize agent panel"
+            onPointerDown={(event) => startPanelResize("right", event)}
+          />
+          <div className="sp-now">
+            <div className="sp-agent-top">
+              {rightTab === "library" ? (
+                <button
+                  type="button"
+                  className="sp-agent-circle"
+                  aria-label="Search library"
+                  title="Search"
+                  onClick={() => setCommandOpen(true)}
+                >
+                  <Search size={18} aria-hidden="true" />
+                </button>
+              ) : (
+                <span className="sp-agent-top-spacer" aria-hidden="true" />
+              )}
               <button
                 type="button"
                 className="sp-agent-circle"
-                aria-label="Search library"
-                title="Search"
-                onClick={() => setCommandOpen(true)}
+                aria-pressed={inspectorPreference === "open"}
+                aria-label={inspectorPreference === "open" ? "Unpin panel" : "Keep panel open"}
+                title={
+                  inspectorPreference === "open"
+                    ? "Open only while the agent is working"
+                    : "Keep the panel open"
+                }
+                onClick={() => {
+                  setInspectorPreference((value) => (value === "open" ? "auto" : "open"));
+                  setInspectorDismissed(false);
+                }}
               >
-                <Search size={18} aria-hidden="true" />
+                <Pin size={16} aria-hidden="true" />
               </button>
-            ) : (
-              <span className="sp-agent-top-spacer" aria-hidden="true" />
-            )}
-            <button
-              type="button"
-              className="sp-agent-circle"
-              aria-pressed={inspectorPreference === "open"}
-              aria-label={inspectorPreference === "open" ? "Unpin panel" : "Keep panel open"}
-              title={
-                inspectorPreference === "open"
-                  ? "Open only while the agent is working"
-                  : "Keep the panel open"
-              }
-              onClick={() => {
-                setInspectorPreference((value) => (value === "open" ? "auto" : "open"));
-                setInspectorDismissed(false);
-              }}
-            >
-              <Pin size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="sp-agent-circle"
-              aria-label="Hide agent panel"
-              title="Hide agent panel"
-              onClick={hideInspectorPanel}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="sp-agent-identity">
-            <AgentAvatar name={selectedBot?.name ?? "Agent"} size="md" />
-            <div className="sp-agent-identity-copy">
-              <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
-              <p className="sp-agent-kicker">
-                <span
-                  className={`sp-agent-presence${
-                    activeRun ? " is-live" : pausedRun ? " is-paused" : selectedBot ? " is-idle" : ""
-                  }`}
-                  aria-hidden="true"
-                />
-                {activeRun
-                  ? "Working"
-                  : pausedRun
-                    ? "Paused"
-                    : selectedBot
-                      ? selectedBot.role || "Ready"
-                      : "Pick an agent in the library"}
-              </p>
+              <button
+                type="button"
+                className="sp-agent-circle"
+                aria-label="Hide agent panel"
+                title="Hide agent panel"
+                onClick={hideInspectorPanel}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
             </div>
-          </div>
-          <div className="sp-tabs" role="tablist" aria-label="Agent panel">
-            <button
-              type="button"
-              role="tab"
-              className={`sp-tab${rightTab === "activity" ? " is-active" : ""}`}
-              aria-selected={rightTab === "activity"}
-              onClick={() => setRightTab("activity")}
-            >
-              Activity
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className={`sp-tab${rightTab === "library" ? " is-active" : ""}`}
-              aria-selected={rightTab === "library"}
-              onClick={() => setRightTab("library")}
-            >
-              Library
-            </button>
-          </div>
-          <div className="sp-agent-scroll">
-            {rightTab === "activity" ? (
-              <>
-                {showRunCard ? (
-                  <InspectorRunCard
-                    running={Boolean(activeRun)}
-                    paused={pausedRun}
-                    title={runPrompt || agentActivity || "Working on your request"}
-                    meta={
+            <div className="sp-agent-identity">
+              <AgentAvatar name={selectedBot?.name ?? "Agent"} size="md" />
+              <div className="sp-agent-identity-copy">
+                <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
+                <p className="sp-agent-kicker">
+                  <span
+                    className={`sp-agent-presence${
                       activeRun
-                        ? `${pausedRun ? "Paused" : "Working"} ${elapsedLabel} · ${stepLabel} · ${runModel}`
-                        : `Finished · ${formatRunClock(turnDurationMs ?? 0)} · ${stepLabel} · ${runModel}`
-                    }
-                    onStop={() => stopActiveRun()}
-                    onTogglePause={toggleRunPause}
-                    onSaveRoutine={
-                      !activeRun && !suggestionsHidden
-                        ? () =>
-                            openRoutineCreate("cron", {
-                              name: routineNameFromPrompt(runPrompt),
-                            })
-                        : undefined
-                    }
-                    onScheduleDaily={
-                      !activeRun && !suggestionsHidden
-                        ? () =>
-                            openRoutineCreate("cron", {
-                              name: routineNameFromPrompt(runPrompt),
-                              schedule: "0 9 * * *",
-                            })
-                        : undefined
-                    }
-                    onHideSuggestions={
-                      !activeRun && !suggestionsHidden ? () => setSuggestionsHidden(true) : undefined
-                    }
+                        ? " is-live"
+                        : pausedRun
+                          ? " is-paused"
+                          : selectedBot
+                            ? " is-idle"
+                            : ""
+                    }`}
+                    aria-hidden="true"
                   />
-                ) : null}
-                {selectedBot?.hostMaster && hostState?.optedIn ? (
+                  {activeRun
+                    ? "Working"
+                    : pausedRun
+                      ? "Paused"
+                      : selectedBot
+                        ? selectedBot.role || "Ready"
+                        : "Pick an agent in the library"}
+                </p>
+              </div>
+            </div>
+            <div className="sp-tabs" role="tablist" aria-label="Agent panel">
+              <button
+                type="button"
+                role="tab"
+                className={`sp-tab${rightTab === "activity" ? " is-active" : ""}`}
+                aria-selected={rightTab === "activity"}
+                onClick={() => setRightTab("activity")}
+              >
+                Activity
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className={`sp-tab${rightTab === "library" ? " is-active" : ""}`}
+                aria-selected={rightTab === "library"}
+                onClick={() => setRightTab("library")}
+              >
+                Library
+              </button>
+            </div>
+            <div className="sp-agent-scroll">
+              {rightTab === "activity" ? (
+                <>
+                  {showRunCard ? (
+                    <InspectorRunCard
+                      running={Boolean(activeRun)}
+                      paused={pausedRun}
+                      title={runPrompt || agentActivity || "Working on your request"}
+                      meta={
+                        activeRun
+                          ? `${pausedRun ? "Paused" : "Working"} ${elapsedLabel} · ${stepLabel} · ${runModel}`
+                          : `Finished · ${formatRunClock(turnDurationMs ?? 0)} · ${stepLabel} · ${runModel}`
+                      }
+                      onStop={() => stopActiveRun()}
+                      onTogglePause={toggleRunPause}
+                      onSaveRoutine={
+                        !activeRun && !suggestionsHidden
+                          ? () =>
+                              openRoutineCreate("cron", {
+                                name: routineNameFromPrompt(runPrompt),
+                              })
+                          : undefined
+                      }
+                      onScheduleDaily={
+                        !activeRun && !suggestionsHidden
+                          ? () =>
+                              openRoutineCreate("cron", {
+                                name: routineNameFromPrompt(runPrompt),
+                                schedule: "0 9 * * *",
+                              })
+                          : undefined
+                      }
+                      onHideSuggestions={
+                        !activeRun && !suggestionsHidden
+                          ? () => setSuggestionsHidden(true)
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                  {selectedBot?.hostMaster && hostState?.optedIn ? (
+                    <section className="sp-agent-section">
+                      <div className="sp-agent-label">This PC</div>
+                      <div className="sp-agent-card">
+                        <div className="sp-agent-row" style={{ cursor: "default" }}>
+                          <span className="sp-agent-row-copy">
+                            <span className="sp-agent-row-title">This computer</span>
+                            <span className="sp-agent-row-sub">{chatHostStatus.line}</span>
+                          </span>
+                          {hostState?.phase === "paused" ? (
+                            <button
+                              type="button"
+                              className="host-resume"
+                              onClick={() => void applyHostFix("resume")}
+                            >
+                              Resume
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
                   <section className="sp-agent-section">
-                    <div className="sp-agent-label">This PC</div>
+                    <div className="sp-agent-label">
+                      {selectedBot?.hostMaster && hostState?.optedIn ? "VM" : "Computer"}
+                    </div>
                     <div className="sp-agent-card">
-                      <div className="sp-agent-row" style={{ cursor: "default" }}>
-                        <span className="sp-agent-row-copy">
-                          <span className="sp-agent-row-title">This computer</span>
-                          <span className="sp-agent-row-sub">{chatHostStatus.line}</span>
-                        </span>
-                        {hostState?.phase === "paused" ? (
-                          <button
-                            type="button"
-                            className="host-resume"
-                            onClick={() => void applyHostFix("resume")}
-                          >
-                            Resume
-                          </button>
-                        ) : null}
+                      <div className="sp-agent-row sp-agent-row--computer">
+                        <button
+                          type="button"
+                          className="sp-agent-computer-hit"
+                          disabled={!botId}
+                          onClick={() => {
+                            if (!botId) return;
+                            setScreenMode((mode) => mode ?? "view");
+                            setScreenPresentation("fullscreen");
+                          }}
+                        >
+                          <span className="sp-agent-row-copy">
+                            <span className="sp-agent-row-title">
+                              {selectedBot?.hostMaster && hostState?.optedIn
+                                ? "VM browser"
+                                : `${selectedBot?.name ?? "Agent"}'s computer`}
+                            </span>
+                            <span className="sp-agent-row-sub">
+                              {computerInMain
+                                ? "Working"
+                                : pausedRun
+                                  ? "Asleep"
+                                  : screenPhase === "live" || activeRun
+                                    ? "Awake"
+                                    : "Asleep"}
+                            </span>
+                          </span>
+                        </button>
+                        <div className="sp-agent-thumb">
+                          {!computerInMain && screenMode && screenBotId ? (
+                            <AgentScreen
+                              chrome="stage"
+                              presentation="docked"
+                              mode={screenMode}
+                              phase={screenPhase}
+                              botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
+                              modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
+                              status={agentActivity || screenStatus}
+                              error={screenError}
+                              reason={handoff?.reason}
+                              interactive={false}
+                              canvasRef={setScreenCanvas}
+                              paused={pausedRun}
+                              onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
+                              onClose={() => setScreenMode(null)}
+                              onSetMode={() => {}}
+                              onReturnControl={() => void returnControl()}
+                            />
+                          ) : (
+                            <div className="sp-stage" aria-hidden="true" />
+                          )}
+                          {!computerInMain ? (
+                            <button
+                              type="button"
+                              className="sp-agent-takeover"
+                              disabled={!botId}
+                              aria-label="Take over"
+                              onClick={() => {
+                                if (!botId) return;
+                                setScreenMode("control");
+                                setScreenPresentation("fullscreen");
+                              }}
+                            >
+                              <span>Take over</span>
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
                   </section>
-                ) : null}
-                <section className="sp-agent-section">
-                  <div className="sp-agent-label">
-                    {selectedBot?.hostMaster && hostState?.optedIn ? "VM" : "Computer"}
+                  <section className="sp-agent-section">
+                    <div className="sp-agent-label">Model</div>
+                    <div className="sp-agent-card">
+                      <div className="sp-agent-row" style={{ cursor: "default" }}>
+                        <span className="sp-agent-row-title">Model</span>
+                        <button
+                          type="button"
+                          className="sp-agent-pill"
+                          onClick={() => showWorkspace("model")}
+                          title={
+                            inferenceModel.trim() ||
+                            (inferenceProviderId ? providerLabel(inferenceProviderId) : "Default")
+                          }
+                        >
+                          <span>
+                            {inferenceModel.trim() ||
+                              (inferenceProviderId
+                                ? providerLabel(inferenceProviderId)
+                                : "Default")}
+                          </span>
+                          <ChevronDown size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="sp-agent-row" style={{ cursor: "default" }}>
+                        <span className="sp-agent-row-title">Mode</span>
+                        <button
+                          type="button"
+                          className="sp-agent-pill"
+                          onClick={() => showWorkspace("model")}
+                        >
+                          <span>{retainData ? "Standard" : "Private"}</span>
+                          <ChevronDown size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              ) : (
+                <>
+                  <div className="sp-agent-filters">
+                    <div
+                      className="sp-agent-filters-list"
+                      role="tablist"
+                      aria-label="Library filters"
+                    >
+                      {(
+                        [
+                          ["all", "All"],
+                          ["pages", "Pages"],
+                          ["media", "Media"],
+                          ["files", "Files"],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          className={`sp-agent-chip${libraryFilter === id ? " is-selected" : ""}`}
+                          aria-selected={libraryFilter === id}
+                          onClick={() => setLibraryFilter(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="sp-agent-circle"
+                      aria-label="Sort library"
+                      title="Sort"
+                      onClick={() => setNotice("Library sort is coming soon")}
+                    >
+                      <MoreHorizontal size={18} aria-hidden="true" />
+                    </button>
                   </div>
-                  <div className="sp-agent-card">
-                    <div className="sp-agent-row sp-agent-row--computer">
-                      <button
-                        type="button"
-                        className="sp-agent-computer-hit"
-                        disabled={!botId}
-                        onClick={() => {
-                          if (!botId) return;
-                          setScreenMode((mode) => mode ?? "view");
-                          setScreenPresentation("fullscreen");
-                        }}
-                      >
-                        <span className="sp-agent-row-copy">
-                          <span className="sp-agent-row-title">
-                            {selectedBot?.hostMaster && hostState?.optedIn
-                              ? "VM browser"
-                              : `${selectedBot?.name ?? "Agent"}'s computer`}
-                          </span>
-                          <span className="sp-agent-row-sub">
-                            {computerInMain
-                              ? "Working"
-                              : pausedRun
-                                ? "Asleep"
-                                : screenPhase === "live" || activeRun
-                                  ? "Awake"
-                                  : "Asleep"}
-                          </span>
-                        </span>
-                      </button>
-                      <div className="sp-agent-thumb">
-                        {!computerInMain && screenMode && screenBotId ? (
-                          <AgentScreen
-                            chrome="stage"
-                            presentation="docked"
-                            mode={screenMode}
-                            phase={screenPhase}
-                            botName={
-                              bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"
-                            }
-                            modelLabel={modelLabelFor(
-                              bots.find((bot) => bot.id === screenBotId),
+                  {libraryFilter === "files" ? (
+                    <LibraryFiles
+                      files={chatFiles}
+                      query={libraryQuery}
+                      onQuery={setLibraryQuery}
+                      onOpen={(file) => {
+                        setOpenArtifact(file);
+                        showWorkspace("chat");
+                      }}
+                    />
+                  ) : (
+                    (["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {
+                      const libraryItems = memoryEntries
+                        .filter((entry) => {
+                          if (libraryFilter === "all") return true;
+                          if (libraryFilter === "pages")
+                            return /url|page|link|web/i.test(entry.content ?? "");
+                          if (libraryFilter === "media")
+                            return /image|screenshot|photo|media/i.test(entry.content ?? "");
+                          return true;
+                        })
+                        .filter((_, index) => {
+                          if (groupIndex === 0) return index < 3;
+                          if (groupIndex === 1) return index >= 3 && index < 6;
+                          return index >= 6;
+                        });
+                      const visible = libraryExpanded ? libraryItems : libraryItems.slice(0, 5);
+                      if (!libraryItems.length && groupIndex > 0) return null;
+                      return (
+                        <section className="sp-agent-section" key={group}>
+                          <div className="sp-agent-label">{group}</div>
+                          <div className="sp-agent-card">
+                            {visible.length ? (
+                              visible.map((entry) => (
+                                <button
+                                  type="button"
+                                  className="sp-agent-row"
+                                  key={entry.id}
+                                  onClick={() => showWorkspace("memory")}
+                                >
+                                  <span className="sp-agent-file-icon" aria-hidden="true">
+                                    {/url|page|link|web/i.test(entry.content ?? "") ? (
+                                      <Globe size={14} />
+                                    ) : (
+                                      <FileText size={14} />
+                                    )}
+                                  </span>
+                                  <span className="sp-agent-row-copy">
+                                    <span className="sp-agent-row-title" title={entry.content}>
+                                      {entry.content}
+                                    </span>
+                                  </span>
+                                  {/url|page|link|web/i.test(entry.content ?? "") ? (
+                                    <Globe
+                                      className="sp-agent-chevron"
+                                      size={16}
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
+                                </button>
+                              ))
+                            ) : (
+                              <div className="sp-agent-row sp-agent-row--empty">
+                                <span className="sp-agent-row-copy">
+                                  <span className="sp-agent-row-title">
+                                    {groupIndex === 0
+                                      ? "Nothing saved from this chat yet"
+                                      : "No items"}
+                                  </span>
+                                  {groupIndex === 0 ? (
+                                    <span className="sp-agent-row-sub">
+                                      Files the agent keeps will show up here
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </div>
                             )}
-                            status={agentActivity || screenStatus}
-                            error={screenError}
-                            reason={handoff?.reason}
-                            interactive={false}
-                            canvasRef={setScreenCanvas}
-                            paused={pausedRun}
-                            onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
-                            onClose={() => setScreenMode(null)}
-                            onSetMode={() => {}}
-                            onReturnControl={() => void returnControl()}
-                          />
-                        ) : (
-                          <div className="sp-stage" aria-hidden="true" />
-                        )}
-                        {!computerInMain ? (
-                          <button
-                            type="button"
-                            className="sp-agent-takeover"
-                            disabled={!botId}
-                            aria-label="Take over"
-                            onClick={() => {
-                              if (!botId) return;
-                              setScreenMode("control");
-                              setScreenPresentation("fullscreen");
-                            }}
-                          >
-                            <span>Take over</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-                <section className="sp-agent-section">
-                  <div className="sp-agent-label">Model</div>
-                  <div className="sp-agent-card">
-                    <div className="sp-agent-row" style={{ cursor: "default" }}>
-                      <span className="sp-agent-row-title">Model</span>
-                      <button
-                        type="button"
-                        className="sp-agent-pill"
-                        onClick={() => showWorkspace("model")}
-                        title={
-                          inferenceModel.trim() ||
-                          (inferenceProviderId
-                            ? providerLabel(inferenceProviderId)
-                            : "Default")
-                        }
-                      >
-                        <span>
-                          {inferenceModel.trim() ||
-                            (inferenceProviderId
-                              ? providerLabel(inferenceProviderId)
-                              : "Default")}
-                        </span>
-                        <ChevronDown size={14} aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="sp-agent-row" style={{ cursor: "default" }}>
-                      <span className="sp-agent-row-title">Mode</span>
-                      <button
-                        type="button"
-                        className="sp-agent-pill"
-                        onClick={() => showWorkspace("model")}
-                      >
-                        <span>{retainData ? "Standard" : "Private"}</span>
-                        <ChevronDown size={14} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </section>
-              </>
-            ) : (
-              <>
-                <div className="sp-agent-filters">
-                  <div className="sp-agent-filters-list" role="tablist" aria-label="Library filters">
-                    {(
-                      [
-                        ["all", "All"],
-                        ["pages", "Pages"],
-                        ["media", "Media"],
-                        ["files", "Files"],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        className={`sp-agent-chip${libraryFilter === id ? " is-selected" : ""}`}
-                        aria-selected={libraryFilter === id}
-                        onClick={() => setLibraryFilter(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="sp-agent-circle"
-                    aria-label="Sort library"
-                    title="Sort"
-                    onClick={() => setNotice("Library sort is coming soon")}
-                  >
-                    <MoreHorizontal size={18} aria-hidden="true" />
-                  </button>
-                </div>
-                {libraryFilter === "files" ? (
-                  <LibraryFiles
-                    files={chatFiles}
-                    query={libraryQuery}
-                    onQuery={setLibraryQuery}
-                    onOpen={(file) => {
-                      setOpenArtifact(file);
-                      showWorkspace("chat");
-                    }}
-                  />
-                ) : (
-                (["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {
-                  const libraryItems = memoryEntries
-                    .filter((entry) => {
-                      if (libraryFilter === "all") return true;
-                      if (libraryFilter === "pages")
-                        return /url|page|link|web/i.test(entry.content ?? "");
-                      if (libraryFilter === "media")
-                        return /image|screenshot|photo|media/i.test(entry.content ?? "");
-                      return true;
-                    })
-                    .filter((_, index) => {
-                      if (groupIndex === 0) return index < 3;
-                      if (groupIndex === 1) return index >= 3 && index < 6;
-                      return index >= 6;
-                    });
-                  const visible = libraryExpanded
-                    ? libraryItems
-                    : libraryItems.slice(0, 5);
-                  if (!libraryItems.length && groupIndex > 0) return null;
-                  return (
-                    <section className="sp-agent-section" key={group}>
-                      <div className="sp-agent-label">{group}</div>
-                      <div className="sp-agent-card">
-                        {visible.length ? (
-                          visible.map((entry) => (
-                            <button
-                              type="button"
-                              className="sp-agent-row"
-                              key={entry.id}
-                              onClick={() => showWorkspace("memory")}
-                            >
-                              <span className="sp-agent-file-icon" aria-hidden="true">
-                                {/url|page|link|web/i.test(entry.content ?? "") ? (
-                                  <Globe size={14} />
-                                ) : (
-                                  <FileText size={14} />
-                                )}
-                              </span>
-                              <span className="sp-agent-row-copy">
-                                <span className="sp-agent-row-title" title={entry.content}>
-                                  {entry.content}
-                                </span>
-                              </span>
-                              {/url|page|link|web/i.test(entry.content ?? "") ? (
-                                <Globe
-                                  className="sp-agent-chevron"
-                                  size={16}
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                            </button>
-                          ))
-                        ) : (
-                          <div className="sp-agent-row sp-agent-row--empty">
-                            <span className="sp-agent-row-copy">
-                              <span className="sp-agent-row-title">
-                                {groupIndex === 0
-                                  ? "Nothing saved from this chat yet"
-                                  : "No items"}
-                              </span>
-                              {groupIndex === 0 ? (
-                                <span className="sp-agent-row-sub">
-                                  Files the agent keeps will show up here
-                                </span>
-                              ) : null}
-                            </span>
+                            {!libraryExpanded && libraryItems.length > 5 ? (
+                              <button
+                                type="button"
+                                className="sp-agent-show-more"
+                                onClick={() => setLibraryExpanded(true)}
+                              >
+                                Show more
+                              </button>
+                            ) : null}
                           </div>
-                        )}
-                        {!libraryExpanded && libraryItems.length > 5 ? (
-                          <button
-                            type="button"
-                            className="sp-agent-show-more"
-                            onClick={() => setLibraryExpanded(true)}
-                          >
-                            Show more
-                          </button>
-                        ) : null}
-                      </div>
-                    </section>
-                  );
-                })
-                )}
-              </>
-            )}
+                        </section>
+                      );
+                    })
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
       </div>
       <RunPerfPanel live={perfLive} history={perfHistory} />
     </div>
@@ -8048,10 +8236,8 @@ function parseConversation(value: unknown): ConversationListItem | null {
   const row = value as Record<string, unknown>;
   if (typeof row.id !== "string" || typeof row.botId !== "string") return null;
   if (typeof row.title !== "string") return null;
-  const createdAt =
-    typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString();
-  const updatedAt =
-    typeof row.updatedAt === "string" ? row.updatedAt : createdAt;
+  const createdAt = typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString();
+  const updatedAt = typeof row.updatedAt === "string" ? row.updatedAt : createdAt;
   return {
     id: row.id,
     botId: row.botId,
@@ -8080,21 +8266,21 @@ function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
         typeof item.content === "string",
     ),
   ).map((item) => {
-      if (item.role !== "tool") return item;
-      const fromField =
-        item.file &&
-        typeof item.file === "object" &&
-        typeof item.file.attachmentId === "string" &&
-        typeof item.file.name === "string"
-          ? parseChatFileArtifact({ ok: true, ...item.file })
-          : null;
-      const fromContent =
-        fromField ??
-        (isFileWriteTool(item.toolName) || item.content.includes("attachmentId")
-          ? parseChatFileArtifact(item.content)
-          : null);
-      return fromContent ? { ...item, file: fromContent } : item;
-    });
+    if (item.role !== "tool") return item;
+    const fromField =
+      item.file &&
+      typeof item.file === "object" &&
+      typeof item.file.attachmentId === "string" &&
+      typeof item.file.name === "string"
+        ? parseChatFileArtifact({ ok: true, ...item.file })
+        : null;
+    const fromContent =
+      fromField ??
+      (isFileWriteTool(item.toolName) || item.content.includes("attachmentId")
+        ? parseChatFileArtifact(item.content)
+        : null);
+    return fromContent ? { ...item, file: fromContent } : item;
+  });
 }
 
 function mergeHistoryWithLive(history: ChatItem[], current: ChatItem[]): ChatItem[] {

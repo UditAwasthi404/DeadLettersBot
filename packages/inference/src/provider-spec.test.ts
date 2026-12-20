@@ -26,6 +26,31 @@ describe("provider configuration", () => {
     });
     expect(xai.capabilities).toMatchObject({ tools: true, vision: true, streaming: true });
 
+    const xaiDefault = resolveProviderSpec("xai", { XAI_API_KEY: "x" });
+    expect(xaiDefault).toMatchObject({
+      id: "xai",
+      model: "grok-4.3",
+    });
+    expect(xaiDefault.reasoningEffort).toBeUndefined();
+    const xaiExplicitEffort = resolveProviderSpec("xai", {
+      XAI_API_KEY: "x",
+      XAI_MODEL: "grok-4.7",
+      XAI_REASONING_EFFORT: "low",
+    });
+    expect(xaiExplicitEffort.reasoningEffort).toBe("low");
+    const xaiNonReasoning = resolveProviderSpec("xai", {
+      XAI_API_KEY: "x",
+      XAI_MODEL: "grok-4-fast-non-reasoning",
+      XAI_REASONING_EFFORT: "high",
+    });
+    expect(xaiNonReasoning.reasoningEffort).toBeUndefined();
+    const xai420 = resolveProviderSpec("xai", {
+      XAI_API_KEY: "x",
+      XAI_MODEL: "grok-4.20-0309-reasoning",
+      XAI_REASONING_EFFORT: "low",
+    });
+    expect(xai420.reasoningEffort).toBeUndefined();
+
     const openai = resolveProviderSpec(
       "openai",
       { OPENAI_API_KEY: "sk" },

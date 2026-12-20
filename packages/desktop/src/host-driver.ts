@@ -14,7 +14,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PointerSpace } from "./host-computer";
+import { cleanControlLabel, type HostElement, type HostPointWindow, type PointerSpace } from "./host-computer";
 
 /** Full path when it exists, so a stock Windows 11 PATH cannot hide powershell.exe. */
 export function windowsPowershellPath(
@@ -52,7 +52,24 @@ export interface HostDriver {
   windows(): Promise<Array<{ id: string; title: string; app: string }>>;
   frontWindow(): Promise<string>;
   focusWindow(id: string): Promise<void>;
-  launchApp(target: string): Promise<void>;
+  /** Resolves with what the helper did, e.g. restored a tray-hidden window. */
+  launchApp(target: string): Promise<string>;
+  /** UI Automation controls of the foreground window and the taskbar (Windows). */
+  elements(): Promise<HostElement[]>;
+  /** Name of the control under a physical point, or an empty string. */
+  nameAt(x: number, y: number): Promise<string>;
+  /** Topmost root window under a physical point (Windows). */
+  windowAt(x: number, y: number): Promise<HostPointWindow | null>;
+  /** Text lines and their boxes, in the pixel space of the image file. */
+  ocr(
+    imagePath: string,
+  ): Promise<Array<{ text: string; x: number; y: number; w: number; h: number }>>;
+  /** Parallel UIA + Windows OCR perception in one round-trip (Windows). */
+  perceive(imagePath: string): Promise<{
+    elements: HostElement[];
+    lines: Array<{ text: string; x: number; y: number; w: number; h: number }>;
+    front: string;
+  }>;
   /** Start the helper and surface compile or launch errors. Safe to call more than once. */
   probe(): Promise<void>;
   onUser(listener: (kind: "mouse" | "key" | "click") => void): () => void;
@@ -66,10 +83,60 @@ type HelperMessage = {
   event?: string;
   kind?: string;
   title?: string;
+  detail?: string;
+  name?: string;
+  window?: unknown;
   windows?: Array<{ id?: string; title?: string; app?: string }>;
+  elements?: unknown;
+  lines?: unknown;
 };
 
-export function createHostDriver(helperDir: string): HostDriver {
+function toHostElements(raw: unknown): HostElement[] {
+  const rows = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const out: HostElement[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const rawName = typeof r.name === "string" ? r.name : "";
+    const name = cleanControlLabel(rawName);
+    const nums = [r.x, r.y, r.w, r.h].map((value) => Number(value));
+    if (!name || nums.some((value) => !Number.isFinite(value))) continue;
+    const [x = 0, y = 0, w = 0, h = 0] = nums;
+    const pid = Number(r.pid);
+    out.push({
+      name,
+      role: typeof r.role === "string" ? r.role : "",
+      scope: r.scope === "taskbar" ? "taskbar" : "window",
+      x,
+      y,
+      w,
+      h,
+      enabled: r.enabled !== false,
+      ...(Number.isFinite(pid) && pid > 0 ? { pid } : {}),
+      ...(typeof r.windowTitle === "string" && r.windowTitle ? { windowTitle: r.windowTitle } : {}),
+      ...(typeof r.value === "string" && r.value ? { value: r.value } : {}),
+      ...(typeof r.toggleState === "string" && r.toggleState ? { toggleState: r.toggleState } : {}),
+    });
+  }
+  return out;
+}
+
+function toHostPointWindow(raw: unknown): HostPointWindow | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const pid = Number(r.pid);
+  if (!Number.isFinite(pid)) return null;
+  return {
+    pid,
+    title: typeof r.title === "string" ? r.title.trim() : "",
+    app: typeof r.app === "string" ? r.app.trim() : "",
+    ...(r.self === true ? { self: true } : {}),
+    ...(r.disabled === true ? { disabled: true } : {}),
+    ...(typeof r.blocker === "string" && r.blocker.trim() ? { blocker: r.blocker.trim() } : {}),
+  };
+}
+
+export function createHostDriver(helperDir: string, ignorePid: number = process.pid): HostDriver {
   const pointerSpace: PointerSpace = process.platform === "darwin" ? "dip" : "physical";
   let child: ChildProcessWithoutNullStreams | null = null;
   let starting: Promise<void> | null = null;
@@ -209,7 +276,7 @@ export function createHostDriver(helperDir: string): HostDriver {
         reject,
         timer,
       });
-      child?.stdin.write(`${JSON.stringify(body)}\n`);
+      child?.stdin.write(`${JSON.stringify({ ignorePid, ...body })}\n`);
     });
   }
 
@@ -257,7 +324,62 @@ export function createHostDriver(helperDir: string): HostDriver {
       await request({ op: "focus", id });
     },
     launchApp: async (target) => {
-      await request({ op: "launch", target });
+      const message = await request({ op: "launch", target });
+      return typeof message.detail === "string" ? message.detail : "";
+    },
+    elements: async () => {
+      const message = await request({ op: "elements" });
+      return toHostElements(message.elements);
+    },
+    nameAt: async (x, y) => {
+      const message = await request({ op: "nameat", x: Math.round(x), y: Math.round(y) });
+      return typeof message.name === "string" ? message.name : "";
+    },
+    windowAt: async (x, y) => {
+      if (process.platform !== "win32") return null;
+      const message = await request({ op: "windowat", x: Math.round(x), y: Math.round(y) });
+      return toHostPointWindow(message.window);
+    },
+    ocr: async (imagePath) => {
+      const message = await request({ op: "ocr", path: imagePath.replaceAll("/", "\\") });
+      const rows = Array.isArray(message.lines)
+        ? message.lines
+        : message.lines
+          ? [message.lines]
+          : [];
+      const out: Array<{ text: string; x: number; y: number; w: number; h: number }> = [];
+      for (const row of rows) {
+        if (!row || typeof row !== "object") continue;
+        const r = row as Record<string, unknown>;
+        const text = typeof r.text === "string" ? r.text.trim() : "";
+        const nums = [r.x, r.y, r.w, r.h].map((value) => Number(value));
+        if (!text || nums.some((value) => !Number.isFinite(value))) continue;
+        out.push({ text, x: nums[0] ?? 0, y: nums[1] ?? 0, w: nums[2] ?? 0, h: nums[3] ?? 0 });
+      }
+      return out;
+    },
+    perceive: async (imagePath) => {
+      if (process.platform !== "win32") return { elements: [], lines: [], front: "" };
+      const message = await request({ op: "perceive", path: imagePath.replaceAll("/", "\\") });
+      const rows = Array.isArray(message.lines)
+        ? message.lines
+        : message.lines
+          ? [message.lines]
+          : [];
+      const lines: Array<{ text: string; x: number; y: number; w: number; h: number }> = [];
+      for (const row of rows) {
+        if (!row || typeof row !== "object") continue;
+        const r = row as Record<string, unknown>;
+        const text = typeof r.text === "string" ? r.text.trim() : "";
+        const nums = [r.x, r.y, r.w, r.h].map((value) => Number(value));
+        if (!text || nums.some((value) => !Number.isFinite(value))) continue;
+        lines.push({ text, x: nums[0] ?? 0, y: nums[1] ?? 0, w: nums[2] ?? 0, h: nums[3] ?? 0 });
+      }
+      return {
+        elements: toHostElements(message.elements),
+        lines,
+        front: typeof message.title === "string" ? message.title : "",
+      };
     },
     probe: () => ensure(),
     onUser: (listener) => {
@@ -302,9 +424,33 @@ public static class HostInput {
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
   [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int cb);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern int GetWindowText(IntPtr h, StringBuilder text, int count);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder text, int count);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  public class PointWindowInfo {
+    public int pid { get; set; }
+    public string title { get; set; }
+    public string app { get; set; }
+    public bool self { get; set; }
+    public bool disabled { get; set; }
+    public string blocker { get; set; }
+  }
   const uint LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008, RIGHTUP = 0x0010, WHEEL = 0x0800;
   const uint KEYUP = 0x0002, UNICODE = 0x0004;
   static int botUntil;
@@ -367,11 +513,90 @@ public static class HostInput {
     }
     mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
   }
-  public static string FrontTitle() {
-    var handle = GetForegroundWindow();
+  public static string WindowTitleOf(IntPtr h) {
+    if (h == IntPtr.Zero) return "";
     var text = new StringBuilder(512);
-    GetWindowText(handle, text, text.Capacity);
+    GetWindowText(h, text, text.Capacity);
     return text.ToString();
+  }
+  public static IntPtr TopAppWindow(int ignorePid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      if (!IsWindowVisible(h) || IsIconic(h)) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (ignorePid > 0 && pid == (uint)ignorePid) return true;
+      string title = WindowTitleOf(h).Trim();
+      if (title.Length == 0 || title == "Default IME" || title == "MSCTFIME UI" || title == "Program Manager") return true;
+      var cls = new StringBuilder(256);
+      GetClassName(h, cls, cls.Capacity);
+      string kind = cls.ToString();
+      if (kind == "Shell_TrayWnd" || kind == "Progman" || kind == "WorkerW" || kind == "Windows.UI.Core.CoreWindow" || kind.StartsWith("IME") || kind == "tooltips_class32" || kind.StartsWith("GDI+")) return true;
+      RECT r;
+      GetWindowRect(h, out r);
+      if ((r.Right - r.Left) < 80 || (r.Bottom - r.Top) < 40) return true;
+      found = h;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static string FrontTitle(int ignorePid) {
+    var handle = GetForegroundWindow();
+    if (handle != IntPtr.Zero) {
+      uint pid;
+      GetWindowThreadProcessId(handle, out pid);
+      if (ignorePid <= 0 || pid != (uint)ignorePid) {
+        string fgTitle = WindowTitleOf(handle).Trim();
+        if (fgTitle.Length > 0) return fgTitle;
+      }
+    }
+    var top = TopAppWindow(ignorePid);
+    return top != IntPtr.Zero ? WindowTitleOf(top).Trim() : "";
+  }
+  public static IntPtr ActiveAppWindow(int ignorePid, out int outPid, out string outTitle) {
+    outPid = 0;
+    outTitle = "";
+    IntPtr front = GetForegroundWindow();
+    uint fPid = 0;
+    if (front != IntPtr.Zero) GetWindowThreadProcessId(front, out fPid);
+    if (front == IntPtr.Zero || (ignorePid > 0 && fPid == (uint)ignorePid)) {
+      front = TopAppWindow(ignorePid);
+      fPid = 0;
+      if (front != IntPtr.Zero) GetWindowThreadProcessId(front, out fPid);
+    }
+    if (front != IntPtr.Zero) {
+      outPid = (int)fPid;
+      outTitle = WindowTitleOf(front).Trim();
+    }
+    return front;
+  }
+  public static PointWindowInfo InspectPoint(int x, int y, int ignorePid) {
+    IntPtr raw = WindowFromPoint(new POINT { X = x, Y = y });
+    if (raw == IntPtr.Zero) return null;
+    IntPtr root = GetAncestor(raw, 2);
+    if (root == IntPtr.Zero) root = raw;
+    uint pid;
+    GetWindowThreadProcessId(root, out pid);
+    string title = WindowTitleOf(root).Trim();
+    string app = "";
+    try { app = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+    bool isSelf = ignorePid > 0 && pid == (uint)ignorePid;
+    bool isDisabled = !isSelf && !IsWindowEnabled(root);
+    string blocker = "";
+    if (isDisabled) {
+      EnumWindows(delegate (IntPtr h, IntPtr l) {
+        if (!IsWindowVisible(h) || !IsWindowEnabled(h)) return true;
+        uint p;
+        GetWindowThreadProcessId(h, out p);
+        if (p != pid || h == root) return true;
+        string t = WindowTitleOf(h).Trim();
+        if (t.Length == 0 || t == "Default IME" || t == "MSCTFIME UI") return true;
+        blocker = t;
+        return false;
+      }, IntPtr.Zero);
+      if (blocker.Length == 0) blocker = FrontTitle(ignorePid);
+    }
+    return new PointWindowInfo { pid = (int)pid, title = title, app = app, self = isSelf, disabled = isDisabled, blocker = blocker };
   }
   public static void Type(string text) {
     Grace(text.Length * 20 + 250);
@@ -444,11 +669,78 @@ public static class HostInput {
     mouse_event(LEFTUP, 0, 0, 0, UIntPtr.Zero);
     mouse_event(RIGHTUP, 0, 0, 0, UIntPtr.Zero);
   }
+  public static bool FocusHandle(IntPtr h) {
+    if (h == IntPtr.Zero) throw new Exception("window has no handle");
+    Grace(300);
+    if (IsIconic(h)) ShowWindow(h, 9);
+    else if (!IsWindowVisible(h)) ShowWindow(h, 5);
+    if (GetForegroundWindow() == h) return true;
+    IntPtr fg = GetForegroundWindow();
+    uint curThread = GetCurrentThreadId();
+    uint fgPid = 0;
+    uint targetPid = 0;
+    uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out fgPid) : 0;
+    uint targetThread = GetWindowThreadProcessId(h, out targetPid);
+    bool attachedFg = false;
+    bool attachedTarget = false;
+    try {
+      if (fgThread != 0 && fgThread != curThread) attachedFg = AttachThreadInput(curThread, fgThread, true);
+      if (targetThread != 0 && targetThread != curThread && targetThread != fgThread) attachedTarget = AttachThreadInput(curThread, targetThread, true);
+      SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+      SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+      BringWindowToTop(h);
+      SetForegroundWindow(h);
+      if (GetForegroundWindow() != h) {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        SetForegroundWindow(h);
+        keybd_event(0x12, 0, KEYUP, UIntPtr.Zero);
+      }
+    } finally {
+      if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
+      if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+    }
+    return GetForegroundWindow() == h;
+  }
   public static void Focus(int pid) {
     var proc = System.Diagnostics.Process.GetProcessById(pid);
-    if (proc.MainWindowHandle == IntPtr.Zero) throw new Exception("window has no handle");
-    ShowWindow(proc.MainWindowHandle, 9);
-    if (!SetForegroundWindow(proc.MainWindowHandle)) throw new Exception("could not focus window");
+    if (proc.MainWindowHandle != IntPtr.Zero) {
+      FocusHandle(proc.MainWindowHandle);
+      return;
+    }
+    string restored = RestoreProcessWindow(new int[] { pid });
+    if (restored.Length == 0) throw new Exception("window has no handle");
+  }
+  // Apps minimized to the tray (OBS, Discord, Steam) keep a hidden main window and
+  // have no MainWindowHandle, so launching them again only shows "already running".
+  public static string RestoreProcessWindow(int[] pids) {
+    var wanted = new HashSet<uint>();
+    foreach (int p in pids) wanted.Add((uint)p);
+    IntPtr best = IntPtr.Zero;
+    long bestScore = -1;
+    string bestTitle = "";
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (!wanted.Contains(pid)) return true;
+      var title = new StringBuilder(512);
+      GetWindowText(h, title, title.Capacity);
+      string text = title.ToString();
+      if (text.Length == 0 || text == "Default IME" || text == "MSCTFIME UI") return true;
+      var cls = new StringBuilder(256);
+      GetClassName(h, cls, cls.Capacity);
+      string kind = cls.ToString();
+      if (kind.StartsWith("IME") || kind == "tooltips_class32" || kind.StartsWith("GDI+")) return true;
+      RECT r;
+      GetWindowRect(h, out r);
+      long score = Math.Max(0L, (long)(r.Right - r.Left)) * Math.Max(0L, (long)(r.Bottom - r.Top));
+      if (IsWindowVisible(h)) score += 1;
+      if (score > bestScore) { bestScore = score; best = h; bestTitle = text; }
+      return true;
+    }, IntPtr.Zero);
+    if (best == IntPtr.Zero) return "";
+    ShowWindow(best, 5);
+    FocusHandle(best);
+    return bestTitle;
   }
   public static void Write(string line) { lock (typeof(HostInput)) { Console.Out.WriteLine(line); Console.Out.Flush(); } }
 }
@@ -460,12 +752,291 @@ public static class HostInput {
   exit 1
 }
 [HostInput]::Arm()
+# Windows OCR is optional. Boxes come back in the image's own pixels.
+$ocrError = ""
+$ocrEngine = $null
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.StorageFile, Windows.Foundation, ContentType = WindowsRuntime]
+  $script:ocrAsTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name.StartsWith("IAsyncOperation")
+  })[0]
+  $ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if (-not $ocrEngine) { $ocrError = "no OCR language is installed" }
+} catch {
+  $ocrError = $_.Exception.Message
+}
+function Await-Ocr($task, [Type]$type) {
+  try {
+    $net = $script:ocrAsTask.MakeGenericMethod($type).Invoke($null, @($task))
+    $net.Wait(-1) | Out-Null
+    return $net.Result
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    throw $e.Message
+  }
+}
+function Read-OcrLines([string]$path) {
+  $file = Await-Ocr ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+  $stream = Await-Ocr ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+  $decoder = Await-Ocr ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $bitmap = Await-Ocr ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $result = Await-Ocr ($ocrEngine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+  $stream.Dispose()
+  $bitmap.Dispose()
+  $lines = @()
+  foreach ($line in $result.Lines) {
+    $text = ([string]$line.Text).Trim()
+    if (-not $text) { continue }
+    $minX = 100000; $minY = 100000; $maxX = 0; $maxY = 0
+    foreach ($word in $line.Words) {
+      $r = $word.BoundingRect
+      if ($r.X -lt $minX) { $minX = $r.X }
+      if ($r.Y -lt $minY) { $minY = $r.Y }
+      if (($r.X + $r.Width) -gt $maxX) { $maxX = $r.X + $r.Width }
+      if (($r.Y + $r.Height) -gt $maxY) { $maxY = $r.Y + $r.Height }
+    }
+    if ($maxX -le $minX -or $maxY -le $minY) { continue }
+    $lines += @{ text = $text.Substring(0, [Math]::Min(80, $text.Length)); x = [int]$minX; y = [int]$minY; w = [int]($maxX - $minX); h = [int]($maxY - $minY) }
+  }
+  return $lines
+}
+# UI Automation is optional: if it does not compile, clicks by coordinate still work.
+$uiaError = ""
+try {
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Automation;
+public class HostElement {
+  public string name { get; set; }
+  public string role { get; set; }
+  public string scope { get; set; }
+  public int x { get; set; }
+  public int y { get; set; }
+  public int w { get; set; }
+  public int h { get; set; }
+  public bool enabled { get; set; }
+  public int pid { get; set; }
+  public string windowTitle { get; set; }
+  public string value { get; set; }
+  public string toggleState { get; set; }
+}
+public static class HostUia {
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  static Condition interactive;
+  static Condition Interactive() {
+    if (interactive != null) return interactive;
+    var kinds = new ControlType[] {
+      ControlType.Button, ControlType.SplitButton, ControlType.Hyperlink, ControlType.MenuItem,
+      ControlType.TabItem, ControlType.Edit, ControlType.Document, ControlType.CheckBox,
+      ControlType.RadioButton, ControlType.ComboBox, ControlType.ListItem, ControlType.TreeItem, ControlType.DataItem
+    };
+    var any = new List<Condition>();
+    foreach (var kind in kinds) any.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, kind));
+    interactive = new AndCondition(
+      new OrCondition(any.ToArray()),
+      new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+    return interactive;
+  }
+  static string Clean(string raw) {
+    if (string.IsNullOrEmpty(raw)) return "";
+    var sb = new StringBuilder(raw.Length);
+    for (int i = 0; i < raw.Length; i++) {
+      char c = raw[i];
+      if ((c >= '\uE000' && c <= '\uF8FF') || c == '\u200B' || c == '\u200C' || c == '\u200D' || c == '\uFEFF') {
+        sb.Append(' ');
+        continue;
+      }
+      if (c == '&' && i + 1 < raw.Length) {
+        char next = raw[i + 1];
+        if (next == '&') { sb.Append('&'); i++; continue; }
+        if (char.IsLetterOrDigit(next)) continue;
+      }
+      sb.Append(c);
+    }
+    return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), "\\s+", " ").Trim();
+  }
+  static void Collect(AutomationElement root, string scope, int ownerPid, string ownerTitle, List<HostElement> into, int cap) {
+    if (root == null) return;
+    var cache = new CacheRequest();
+    cache.Add(AutomationElement.NameProperty);
+    cache.Add(AutomationElement.HelpTextProperty);
+    cache.Add(AutomationElement.AutomationIdProperty);
+    cache.Add(AutomationElement.ControlTypeProperty);
+    cache.Add(AutomationElement.BoundingRectangleProperty);
+    cache.Add(AutomationElement.IsEnabledProperty);
+    cache.Add(AutomationElement.IsPasswordProperty);
+    cache.AutomationElementMode = AutomationElementMode.Full;
+    AutomationElementCollection found;
+    using (cache.Activate()) { found = root.FindAll(TreeScope.Descendants, Interactive()); }
+    foreach (AutomationElement e in found) {
+      if (into.Count >= cap) break;
+      string role = e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "");
+      string name = Clean(e.Cached.Name);
+      if (name.Length == 0 && (role == "Edit" || role == "Document" || role == "ComboBox")) {
+        string help = Clean(e.Cached.HelpText);
+        string aid = Clean(e.Cached.AutomationId);
+        if (help.Length > 0) name = help;
+        else if (aid.Length > 0 && aid.Length <= 48) name = aid;
+        else if (role == "Edit") name = "Text input";
+      }
+      if (name.Length == 0) continue;
+      var r = e.Cached.BoundingRectangle;
+      if (r.IsEmpty || r.Width < 2 || r.Height < 2) continue;
+      if (name.Length > 120) name = name.Substring(0, 120);
+      string val = "";
+      string tog = "";
+      if (!e.Cached.IsPassword && (role == "Edit" || role == "ComboBox")) {
+        try {
+          object vp = e.GetCurrentPropertyValue(ValuePattern.ValueProperty, true);
+          if (vp != null && vp != AutomationElement.NotSupported) {
+            val = Clean(vp.ToString());
+            if (val.Length > 80) val = val.Substring(0, 80);
+          }
+        } catch { }
+      }
+      if (role == "Button" || role == "CheckBox" || role == "RadioButton" || role == "SplitButton") {
+        try {
+          object tp = e.GetCurrentPropertyValue(TogglePattern.ToggleStateProperty, true);
+          if (tp != null && tp != AutomationElement.NotSupported) tog = tp.ToString();
+        } catch { }
+      }
+      into.Add(new HostElement {
+        name = name,
+        role = role,
+        scope = scope,
+        x = (int)r.X, y = (int)r.Y, w = (int)r.Width, h = (int)r.Height,
+        enabled = e.Cached.IsEnabled,
+        pid = ownerPid,
+        windowTitle = ownerTitle,
+        value = val,
+        toggleState = tog
+      });
+    }
+  }
+  public static string NameAt(int x, int y) {
+    try {
+      var e = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+      for (int i = 0; e != null && i < 3; i++) {
+        string n = Clean(e.Current.Name);
+        if (n.Length > 0) return n.Length > 120 ? n.Substring(0, 120) : n;
+        e = TreeWalker.ControlViewWalker.GetParent(e);
+      }
+    } catch { }
+    return "";
+  }
+  public static HostElement[] List(IntPtr front, int frontPid, string winTitle) {
+    var into = new List<HostElement>();
+    if (front != IntPtr.Zero) {
+      try { Collect(AutomationElement.FromHandle(front), "window", frontPid, winTitle ?? "", into, 500); } catch { }
+    }
+    try {
+      var tray = AutomationElement.RootElement.FindFirst(TreeScope.Children,
+        new PropertyCondition(AutomationElement.ClassNameProperty, "Shell_TrayWnd"));
+      Collect(tray, "taskbar", 0, "", into, into.Count + 60);
+    } catch { }
+    return into.ToArray();
+  }
+  public static Task<HostElement[]> ListAsync(IntPtr front, int frontPid, string winTitle) {
+    return Task.Run(delegate () { return List(front, frontPid, winTitle); });
+  }
+}
+"@
+} catch {
+  $uiaError = $_.Exception.Message
+}
 [HostInput]::Write('{"ok":true,"ready":true}')
 function Emit($obj) { [HostInput]::Write(($obj | ConvertTo-Json -Compress -Depth 4)) }
+# People say "OBS Studio", not a full path to obs64.exe. Exact files,
+# commands on PATH and URI schemes launch as given; anything else is looked up in the Start menu.
+function Resolve-LaunchTarget([string]$name) {
+  $name = $name.Trim()
+  if ((Test-Path -LiteralPath $name) -or (Get-Command $name -ErrorAction SilentlyContinue) -or ($name -match '^[A-Za-z][A-Za-z0-9+.-]*:')) { return $name }
+  $needle = [WildcardPattern]::Escape(($name -replace '\.(exe|lnk)$', '').Trim())
+  $apps = @(Get-StartApps | Where-Object { $_.Name })
+  $hit = @($apps | Where-Object { $_.Name -like $needle }) + @($apps | Where-Object { $_.Name -like "$needle*" }) + @($apps | Where-Object { $_.Name -like "*$needle*" }) | Select-Object -First 1
+  if ($hit) { return "shell:AppsFolder\$($hit.AppID)" }
+  $near = ($apps | Select-Object -First 400 | Where-Object { $_.Name.Substring(0, 1) -eq $name.Substring(0, 1) } | Select-Object -First 6 -ExpandProperty Name) -join ", "
+  throw "No installed app matches '$name'." + $(if ($near) { " Apps starting with the same letter: $near." } else { "" })
+}
+function Find-MatchingWindow([string]$name, [int]$ignorePid = 0) {
+  $clean = ($name -replace '\.(exe|lnk)$', '').Trim()
+  if (-not $clean -or ($clean -match '^[A-Za-z][A-Za-z0-9+.-]*:') -or ($clean -match '[\\/]')) { return $null }
+  $tokens = @($clean -split '\s+' | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^(studio|app|desktop|microsoft|google|for|windows)$' })
+  $procs = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -and ($ignorePid -le 0 -or $_.Id -ne $ignorePid) })
+  foreach ($p in $procs) {
+    if ($p.ProcessName -ieq $clean -or $p.MainWindowTitle -like "*$clean*") { return $p }
+  }
+  foreach ($tok in $tokens) {
+    foreach ($p in $procs) {
+      if ($p.ProcessName -like "*$tok*" -or $p.MainWindowTitle -match "(?i)\b$([Regex]::Escape($tok))\b") { return $p }
+    }
+  }
+  return $null
+}
+function Get-TargetProcessName([string]$resolved) {
+  $leaf = ($resolved -split '[\\/]')[-1]
+  if ($leaf -match '\.exe$') { return [IO.Path]::GetFileNameWithoutExtension($leaf) }
+  return ""
+}
+# When the exe is known, match running copies by process name: a window title such as
+# a browser tab "OBS tutorial" must not count as OBS being open.
+function Invoke-Launch([string]$name, [int]$ignorePid = 0) {
+  $resolved = $null
+  $resolveError = $null
+  try { $resolved = Resolve-LaunchTarget $name } catch { $resolveError = $_.Exception.Message }
+  $procName = if ($resolved) { Get-TargetProcessName $resolved } else { "" }
+  if ($procName) {
+    $running = @(Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $ignorePid -le 0 -or $_.Id -ne $ignorePid })
+    $shown = $running | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1
+    if ($shown) {
+      [void][HostInput]::FocusHandle($shown.MainWindowHandle)
+      Start-Sleep -Milliseconds 120
+      return "already open; brought it to the front ($($shown.MainWindowTitle))"
+    }
+    if ($running.Count -gt 0) {
+      $title = [HostInput]::RestoreProcessWindow([int[]]@($running | ForEach-Object { $_.Id }))
+      if ($title) {
+        Start-Sleep -Milliseconds 200
+        return "was already running (hidden in the tray); brought its window back ($title)"
+      }
+    }
+  } else {
+    $existing = Find-MatchingWindow $name $ignorePid
+    if ($existing) {
+      [void][HostInput]::FocusHandle($existing.MainWindowHandle)
+      Start-Sleep -Milliseconds 120
+      return "already open; brought it to the front ($($existing.MainWindowTitle))"
+    }
+  }
+  if (-not $resolved) { throw $resolveError }
+  Start-Process -FilePath $resolved | Out-Null
+  for ($i = 0; $i -lt 25; $i++) {
+    Start-Sleep -Milliseconds 100
+    $win = if ($procName) {
+      Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -and ($ignorePid -le 0 -or $_.Id -ne $ignorePid) } | Select-Object -First 1
+    } else { Find-MatchingWindow $name $ignorePid }
+    if ($win) {
+      [void][HostInput]::FocusHandle($win.MainWindowHandle)
+      Start-Sleep -Milliseconds 120
+      return "opened ($($win.MainWindowTitle))"
+    }
+  }
+  return "started; its window has not appeared yet, take a screenshot to check"
+}
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ([string]::IsNullOrWhiteSpace($line)) { continue }
   try {
     $msg = $line | ConvertFrom-Json
+    $ignorePid = if ($null -ne $msg.ignorePid) { [int]$msg.ignorePid } else { 0 }
     switch ($msg.op) {
       "move" { [HostInput]::Move([int]$msg.x, [int]$msg.y); Emit @{ ok = $true } }
       "click" { [HostInput]::Click([string]$msg.button, [int]$msg.count); Emit @{ ok = $true } }
@@ -478,14 +1049,51 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         Emit @{ ok = $true }
       }
       "windows" {
-        $rows = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object {
+        $rows = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -and ($ignorePid -le 0 -or $_.Id -ne $ignorePid) } | ForEach-Object {
           @{ id = "$($_.Id)"; title = $_.MainWindowTitle; app = $_.ProcessName }
         })
         Emit @{ ok = $true; windows = $rows }
       }
-      "front" { Emit @{ ok = $true; title = [HostInput]::FrontTitle() } }
+      "front" { Emit @{ ok = $true; title = [HostInput]::FrontTitle($ignorePid) } }
       "focus" { [HostInput]::Focus([int]$msg.id); Emit @{ ok = $true } }
-      "launch" { Start-Process -FilePath ([string]$msg.target); Emit @{ ok = $true } }
+      "launch" { $detail = Invoke-Launch ([string]$msg.target) $ignorePid; Emit @{ ok = $true; detail = "$detail" } }
+      "nameat" {
+        if ($uiaError) { throw "UI Automation is unavailable: $uiaError" }
+        Emit @{ ok = $true; name = [string][HostUia]::NameAt([int]$msg.x, [int]$msg.y) }
+      }
+      "windowat" {
+        Emit @{ ok = $true; window = [HostInput]::InspectPoint([int]$msg.x, [int]$msg.y, $ignorePid) }
+      }
+      "elements" {
+        if ($uiaError) { throw "UI Automation is unavailable: $uiaError" }
+        $fPid = 0
+        $fTitle = ""
+        $front = [HostInput]::ActiveAppWindow($ignorePid, [ref]$fPid, [ref]$fTitle)
+        Emit @{ ok = $true; elements = @([HostUia]::List($front, $fPid, $fTitle)) }
+      }
+      "ocr" {
+        if ($ocrError -or -not $ocrEngine) { throw "OCR is unavailable: $ocrError" } 
+        Emit @{ ok = $true; lines = @(Read-OcrLines ([string]$msg.path)) }
+      }
+      "perceive" {
+        $uiaTask = $null
+        $fTitle = ""
+        if (-not $uiaError) {
+          $fPid = 0
+          $front = [HostInput]::ActiveAppWindow($ignorePid, [ref]$fPid, [ref]$fTitle)
+          $uiaTask = [HostUia]::ListAsync($front, $fPid, $fTitle)
+        }
+        $ocrLines = @()
+        if (-not $ocrError -and $ocrEngine -and $msg.path) {
+          try { $ocrLines = @(Read-OcrLines ([string]$msg.path)) } catch { $ocrLines = @() }
+        }
+        $els = @()
+        if ($uiaTask) {
+          try { $els = @($uiaTask.GetAwaiter().GetResult()) } catch { $els = @() }
+        }
+        if (-not $fTitle) { $fTitle = [HostInput]::FrontTitle($ignorePid) }
+        Emit @{ ok = $true; elements = $els; lines = $ocrLines; title = $fTitle }
+      }
       "release" { [HostInput]::Release(); Emit @{ ok = $true } }
       default { Emit @{ ok = $false; error = "unknown op" } }
     }

@@ -1,0 +1,99 @@
+import { describe, expect, test } from "bun:test";
+import type { ModelMessage } from "@agentos/shared";
+import { createOpenAI } from "@ai-sdk/openai";
+import { streamText } from "ai";
+import { toCoreMessages } from "./convert.ts";
+
+describe("toCoreMessages", () => {
+  test("lifts tool screenshots into a user image_url message on chat-completions wire", async () => {
+    const validJpegBase64 = "/9j/4AAQSkZJRg==";
+    const messages: ModelMessage[] = [
+      { role: "user", content: "open obs and click start recording" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: "c1", name: "HostComputer", args: { action: "screenshot" } },
+          { id: "c2", name: "HostComputer", args: { action: "windows" } },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "c1",
+        name: "HostComputer",
+        content: '{"ok":true,"summary":"Screenshot"}',
+        images: [{ mediaType: "image/jpeg", data: validJpegBase64 }],
+      },
+      {
+        role: "tool",
+        toolCallId: "c2",
+        name: "HostComputer",
+        content: '{"ok":true,"windows":[]}',
+      },
+    ];
+
+    const captured: Array<{ messages?: Array<Record<string, unknown>> }> = [];
+    const client = createOpenAI({
+      apiKey: "test",
+      baseURL: "https://example.test/v1",
+      fetch: async (_url, init) => {
+        captured.push(JSON.parse(String(init?.body ?? "{}")));
+        throw new Error("captured");
+      },
+    });
+
+    try {
+      const stream = streamText({
+        model: client.chat("grok-4"),
+        messages: toCoreMessages(messages, { wire: "chat" }),
+      });
+      for await (const _ of stream.fullStream) {
+      }
+    } catch {
+      // expected capture stop
+    }
+
+    const wireMessages = captured[0]?.messages ?? [];
+    expect(wireMessages.map((m: Record<string, unknown>) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "tool",
+      "user",
+    ]);
+    expect(wireMessages[2]?.content).toBe('{"ok":true,"summary":"Screenshot"}');
+    expect(wireMessages[3]?.content).toBe('{"ok":true,"windows":[]}');
+    const visionUser = wireMessages[4] as {
+      role: string;
+      content: Array<{ type: string; image_url?: { url: string } }>;
+    };
+    expect(visionUser.content[1]).toEqual({
+      type: "image_url",
+      image_url: { url: `data:image/jpeg;base64,${validJpegBase64}` },
+    });
+  });
+
+  test("prunes older tool screenshots beyond the most recent two", () => {
+    const messages: ModelMessage[] = [1, 2, 3].flatMap((n): ModelMessage[] => [
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: `c${n}`, name: "HostComputer", args: { action: "screenshot" } }],
+      },
+      {
+        role: "tool",
+        toolCallId: `c${n}`,
+        name: "HostComputer",
+        content: `shot-${n}`,
+        images: [{ mediaType: "image/jpeg", data: `SU1H${n}===` }],
+      },
+    ]);
+
+    const core = toCoreMessages(messages, { wire: "chat" });
+    const serialized = JSON.stringify(core);
+    expect(serialized).not.toContain("SU1H1===");
+    expect(serialized).toContain("Earlier screenshot omitted");
+    expect(serialized).toContain("SU1H2===");
+    expect(serialized).toContain("SU1H3===");
+  });
+});

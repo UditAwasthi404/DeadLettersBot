@@ -21,10 +21,12 @@ export function shouldNudgeDesktopUse(opts: {
   userPrompt: string;
   sendToUserContents: string[];
   endTurn: boolean;
+  /** The intent brief says the user asked to see it done on screen. */
+  wantsScreen?: boolean;
 }): boolean {
   if (opts.desktopUsedThisTurn || opts.nudgeAlreadySent) return false;
   if (!opts.endTurn && opts.sendToUserContents.length === 0) return false;
-  if (userLikelyWantsDesktop(opts.userPrompt)) return true;
+  if (opts.wantsScreen || userLikelyWantsDesktop(opts.userPrompt)) return true;
   return opts.sendToUserContents.some((content) => looksLikeDesktopRefusal(content));
 }
 
@@ -43,6 +45,7 @@ export function desktopNudgeForTurn(opts: {
   endTurn: boolean;
   hostTask?: boolean;
   hostReady?: boolean;
+  wantsScreen?: boolean;
 }): string | null {
   if (opts.hostTask && !opts.hostReady) return null;
   if (
@@ -52,6 +55,7 @@ export function desktopNudgeForTurn(opts: {
       userPrompt: opts.userPrompt,
       sendToUserContents: opts.sendToUserContents,
       endTurn: opts.endTurn,
+      wantsScreen: opts.wantsScreen,
     })
   ) {
     return null;

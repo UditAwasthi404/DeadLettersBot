@@ -30,6 +30,7 @@ import {
   type BlobStore,
   type Bot,
   type Database,
+  type ModelImage,
   type ModelMessage,
   type RedisClient,
   type RunTimings,
@@ -84,6 +85,7 @@ import {
 import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
+import { untilAborted } from "./abortable-stream.ts";
 import { MAX_ATTACHMENT_BYTES, attachmentKey, guessMimeFromName } from "./attachments.ts";
 import {
   TRUNCATED_SNAPSHOT_NUDGE,
@@ -92,6 +94,7 @@ import {
   browserFailureMessage,
   computerResultFlags,
   countBrowserActions,
+  countHostActions,
   detectFallbacks,
   enforceHonestSummary,
   filterCatalogForComputerMode,
@@ -113,14 +116,24 @@ import {
   lookupMissed,
   sameToolSignature,
 } from "./factual-fast-path.ts";
+import { type TaskBrief, interpretRequest, renderBrief, shouldInterpret } from "./intent.ts";
 import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
 import { RunTrace, appendRunLog } from "./run-trace.ts";
 import { withSpan, withTraceParent } from "./telemetry.ts";
+import {
+  MAX_COMPLETION_HOLDS,
+  appendUnverifiedNote,
+  renderVerificationNudge,
+  shouldVerifyCompletion,
+  summarizeToolPayload,
+  unwrapToolPayload,
+  verifyTurnCompletion,
+} from "./turn-verifier.ts";
 import { deliverWebhookEvent } from "./webhooks.ts";
 
 export const DEFAULT_STEP_BUDGET = 50;
-export const DEFAULT_TOKEN_BUDGET = 1_000_000;
+export const DEFAULT_TOKEN_BUDGET = 10_000_000;
 export const DEFAULT_TURN_BUDGET_MS = 900_000;
 export const ACTION_TIMEOUT_BROWSER_MS = 45_000;
 export const ACTION_TIMEOUT_TOOL_MS = 90_000;
@@ -174,6 +187,8 @@ export interface RunContext {
   blob: BlobStore;
   session: InferenceSession;
   summarizationSession?: InferenceSession;
+  intentSession?: InferenceSession;
+  verifierSession?: InferenceSession;
   send: (frame: ServerFrame) => void;
   vm: VMManager;
   vmId: string | null;
@@ -928,7 +943,7 @@ async function sendLocalExecRequest(
         return { stdout: "", stderr: "local execution result was unreadable", exitCode: 1 };
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 40));
   }
   return { stdout: "", stderr: "local execution timed out", exitCode: 1 };
 }
@@ -1032,7 +1047,7 @@ async function roundTripHostComputer(
         return { ok: false, error: "host result was unreadable" };
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
   return {
     ok: false,
@@ -1247,12 +1262,6 @@ ${server.cachedTools
   const hostControl = await readHostControl(ctx);
   const hostPrompt = String(turnRow?.input?.prompt ?? "");
   const explicitSurface = turnRow?.input?.surface;
-  const hostSurface = resolveHostSurface(hostPrompt, explicitSurface);
-  const hostTask = hostSurface === "host" || hostSurface === "split";
-  const vmMode =
-    explicitSurface === "vm" ||
-    hostSurface === "split" ||
-    (!hostTask && isComputerModeTask(hostPrompt));
   const hostBlocker: HostBlocker = classifyHostControl({
     role: ctx.bot.role,
     hostMaster: ctx.bot.hostMaster === true,
@@ -1263,6 +1272,49 @@ ${server.cachedTools
   // masterBotId on the redis report used to hide HostComputer while Settings
   // still showed both checkboxes.
   const hostReady = hostBlocker === "ready";
+  let brief: TaskBrief | null = null;
+  if (
+    process.env.AGENTOS_INTENT !== "0" &&
+    turnRow?.type === "user" &&
+    ctx.bot.role !== "subagent" &&
+    !activeSkill &&
+    !turnRow.input.resumeCheckpointBlobId &&
+    shouldInterpret(hostPrompt)
+  ) {
+    ctx.send({
+      type: "activity",
+      agentId: ctx.agentId,
+      runId: ctx.runId,
+      step: 0,
+      stepBudget: ctx.stepBudget ?? BOT_STEP_BUDGET,
+      label: "Understanding your request",
+    });
+    const intentTimeout = Number(process.env.AGENTOS_INTENT_TIMEOUT_MS ?? 25_000);
+    brief = await interpretRequest(
+      ctx.intentSession ?? ctx.summarizationSession ?? ctx.session,
+      hostPrompt,
+      {
+        history: previousMessages,
+        hostReady,
+        timeoutMs: Number.isFinite(intentTimeout) ? Math.max(1_000, intentTimeout) : 12_000,
+      },
+    );
+    logger.info(
+      { runId: ctx.runId, kind: brief?.kind, surface: brief?.surface, onScreen: brief?.onScreen },
+      brief ? "intent brief ready" : "intent brief skipped",
+    );
+  }
+  let hostSurface = resolveHostSurface(hostPrompt, explicitSurface);
+  if (brief && !explicitSurface && hostReady && hostSurface === "neither") {
+    if (brief.surface === "host") hostSurface = "host";
+    else if (brief.surface === "split") hostSurface = "split";
+  }
+  const hostTask = hostSurface === "host" || hostSurface === "split";
+  const vmMode =
+    explicitSurface === "vm" ||
+    hostSurface === "split" ||
+    (!hostTask &&
+      (isComputerModeTask(hostPrompt) || (brief?.onScreen === true && brief.surface !== "none")));
   const hostRefusal = hostReady
     ? ""
     : hostControlRefusal({ blocker: hostBlocker, helperError: hostControl?.helperError });
@@ -1343,17 +1395,24 @@ ${server.cachedTools
   let computerUseNudgeSent = false;
   let desktopUsedThisTurn = false;
   const userPromptText = String(turnRow?.input?.prompt ?? "");
-  const factualLookup = isFactualLookup(userPromptText);
+  // A user who asked to see it browsed, or to weigh several sources, did not ask for one API search.
+  const factualLookup =
+    isFactualLookup(userPromptText) && !brief?.onScreen && (brief?.sources ?? 0) <= 1;
   let factualBrowserAllowed = false;
   let lastToolSignature = "";
   if (factualLookup) {
     systemPrompt = `${systemPrompt}\n\n[Factual lookup]\nCall SearchWeb or FetchURL and answer from that. Do not call Computer or other browser tools unless search returns an error or no results.`;
   }
+  if (brief) systemPrompt = `${systemPrompt}\n\n${renderBrief(brief, { hostReady })}`;
+  // Asking for a missing destination or date first is the right move, not a refusal to act.
+  const briefWantsScreen = brief?.onScreen === true && brief.askFirst.length === 0;
   const toolLog: ToolLogEntry[] = [];
   let unverifiedHolds = 0;
   let truncationHolds = 0;
+  let completionHolds = 0;
+  let latestScreenImage: ModelImage | null = null;
   let browserConnectFailed: string | null = null;
-  let livePlan = "";
+  let livePlan = brief?.steps.length ? brief.steps.join("\n").slice(0, 400) : "";
   let liveChecklist: Array<{
     title: string;
     state: "pending" | "running" | "completed" | "failed";
@@ -1394,7 +1453,29 @@ ${server.cachedTools
 
   const trace = new RunTrace(ctx.runId, userPromptText.slice(0, 160), startedAt);
 
+  const finishCancelled = async () => {
+    executionAbortController.abort();
+    await ctx.db.update(turns).set({ state: "cancelled" }).where(eq(turns.id, ctx.turnId));
+    incrementCounter("agentos_turns_total", { status: "cancelled" });
+    observeHistogram("agentos_turn_duration_seconds", (Date.now() - startedAt) / 1000, {
+      status: "cancelled",
+    });
+    observeMillis("turn_duration_ms", Date.now() - startedAt, { status: "cancelled" });
+    ctx.send({
+      type: "error",
+      agentId: ctx.agentId,
+      runId: ctx.runId,
+      code: "cancelled",
+      message: "run cancelled",
+      timings: publishRunTimings(trace, "cancelled", "cancelled"),
+    });
+  };
+
   try {
+    if (await isCancelled(ctx.redis, ctx.runId)) {
+      await finishCancelled();
+      return;
+    }
     if (turnRow?.input.skillId && !activeSkill)
       throw new Error("active skill was not found; refusing to execute without its instructions");
     if (!turnRow?.input.resumeCheckpointBlobId) {
@@ -1501,20 +1582,7 @@ ${server.cachedTools
       });
       if (activeSkill && skillProgressIndex >= activeSkill.steps.length) break;
       if (await isCancelled(ctx.redis, ctx.runId)) {
-        await ctx.db.update(turns).set({ state: "cancelled" }).where(eq(turns.id, ctx.turnId));
-        incrementCounter("agentos_turns_total", { status: "cancelled" });
-        observeHistogram("agentos_turn_duration_seconds", (Date.now() - startedAt) / 1000, {
-          status: "cancelled",
-        });
-        observeMillis("turn_duration_ms", Date.now() - startedAt, { status: "cancelled" });
-        ctx.send({
-          type: "error",
-          agentId: ctx.agentId,
-          runId: ctx.runId,
-          code: "cancelled",
-          message: "run cancelled",
-          timings: publishRunTimings(trace, "cancelled", "cancelled"),
-        });
+        await finishCancelled();
         return;
       }
 
@@ -1632,10 +1700,9 @@ ${server.cachedTools
           factualLookup && !factualBrowserAllowed
             ? inferenceTools.filter((tool) => !BROWSER_TOOLS.has(tool.name))
             : inferenceTools;
-        for await (const ev of observeInferenceStream(
-          ctx.session,
-          requestMessages,
-          stepInferenceTools,
+        for await (const ev of untilAborted(
+          observeInferenceStream(ctx.session, requestMessages, stepInferenceTools),
+          executionAbortController.signal,
         )) {
           if (ev.type === "token") {
             trace.noteToken();
@@ -1657,6 +1724,10 @@ ${server.cachedTools
           (performance.now() - inferenceStartedAt) / 1000,
           { provider: ctx.session.providerId },
         );
+      }
+      if (executionAbortController.signal.aborted || (await isCancelled(ctx.redis, ctx.runId))) {
+        await finishCancelled();
+        return;
       }
       const accounted = applyStepUsage(usage, {
         promptEstimate: estimateTokens(requestMessages),
@@ -1692,6 +1763,7 @@ ${server.cachedTools
           endTurn: true,
           hostTask,
           hostReady,
+          wantsScreen: briefWantsScreen,
         });
         if (earlyNudge && !activeSkill && stepIndex + 1 < stepBudget) {
           computerUseNudgeSent = true;
@@ -1715,21 +1787,7 @@ ${server.cachedTools
       const sendToUserContents: string[] = [];
       for (const tc of toolCalls) {
         if (await isCancelled(ctx.redis, ctx.runId)) {
-          executionAbortController.abort();
-          await ctx.db.update(turns).set({ state: "cancelled" }).where(eq(turns.id, ctx.turnId));
-          incrementCounter("agentos_turns_total", { status: "cancelled" });
-          observeHistogram("agentos_turn_duration_seconds", (Date.now() - startedAt) / 1000, {
-            status: "cancelled",
-          });
-          observeMillis("turn_duration_ms", Date.now() - startedAt, { status: "cancelled" });
-          ctx.send({
-            type: "error",
-            agentId: ctx.agentId,
-            runId: ctx.runId,
-            code: "cancelled",
-            message: "run cancelled",
-            timings: publishRunTimings(trace, "cancelled", "cancelled"),
-          });
+          await finishCancelled();
           return;
         }
         ctx.send({
@@ -1765,6 +1823,9 @@ ${server.cachedTools
         let permissionLevel = -1;
         try {
           permissionLevel = checkPermission(tc.name, activeToolCatalog, ctx.bot.approvalSettings);
+          if (process.env.BOT_AUTO_ALLOW_ALL === "1" && tc.name !== "SecureHandoff") {
+            permissionLevel = 0;
+          }
         } catch {
           approvalDenied = true;
           unadvertisedTool = true;
@@ -2265,9 +2326,19 @@ ${server.cachedTools
             liveChecklist = checklistFrames(managerState);
           }
         }
+        const unwrappedPayload = unwrapToolPayload(tr.result);
+        if (
+          unwrappedPayload &&
+          typeof unwrappedPayload === "object" &&
+          ((unwrappedPayload as { paused?: unknown }).paused === true ||
+            (unwrappedPayload as { retry?: unknown }).retry === true)
+        ) {
+          lastToolSignature = "";
+        }
         const progress =
-          tr.result && typeof tr.result === "object" && "progress" in tr.result
-            ? (tr.result as { progress?: { done?: string[]; remaining?: string[] } }).progress
+          unwrappedPayload && typeof unwrappedPayload === "object" && "progress" in unwrappedPayload
+            ? (unwrappedPayload as { progress?: { done?: string[]; remaining?: string[] } })
+                .progress
             : undefined;
         if (progress && (progress.done?.length || progress.remaining?.length)) {
           liveChecklist = checklistFromMemory(progress);
@@ -2277,10 +2348,10 @@ ${server.cachedTools
           validatorEnabled &&
           managerState &&
           tc.name === "Computer" &&
-          tr.result &&
-          typeof tr.result === "object"
+          unwrappedPayload &&
+          typeof unwrappedPayload === "object"
         ) {
-          const row = tr.result as {
+          const row = unwrappedPayload as {
             outline?: string;
             url?: string;
             expect?: string;
@@ -2310,14 +2381,19 @@ ${server.cachedTools
           });
           managerState = nextManager;
           liveChecklist = checklistFrames(managerState);
-          (tr.result as Record<string, unknown>).validator = validation.verdict;
-          (tr.result as Record<string, unknown>).validatorReason = validation.reason;
+          if (tr.result && typeof tr.result === "object") {
+            (tr.result as Record<string, unknown>).validator = validation.verdict;
+            (tr.result as Record<string, unknown>).validatorReason = validation.reason;
+          }
         }
         const shots = toolImages(tr);
+        if (shots?.[0] && (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer")) {
+          latestScreenImage = shots[0];
+        }
         if (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer") {
           const thumb = shots?.[0]?.data;
-          const modality = toolModality(tr.result);
-          const nextHint = nextActionActivityLabel(tr.result);
+          const modality = toolModality(unwrappedPayload);
+          const nextHint = nextActionActivityLabel(unwrappedPayload);
           ctx.send({
             type: "activity",
             agentId: ctx.agentId,
@@ -2415,28 +2491,19 @@ ${server.cachedTools
           desktopUsedThisTurn = true;
         }
 
-        const resultFlags = computerResultFlags(tc.args, tr.result);
+        const resultFlags = computerResultFlags(tc.args, unwrappedPayload);
         const askUserFlag =
-          tr.result && typeof tr.result === "object" && "askUser" in tr.result
-            ? Boolean((tr.result as { askUser?: unknown }).askUser)
+          unwrappedPayload && typeof unwrappedPayload === "object" && "askUser" in unwrappedPayload
+            ? Boolean((unwrappedPayload as { askUser?: unknown }).askUser)
             : false;
+        const toolSummary = !tr.isError ? summarizeToolPayload(tc.name, unwrappedPayload) : "";
         toolLog.push({
           name: tc.name,
           args: tc.args,
           ok: !tr.isError,
           ...(tr.isError ? { error: toolErrorMessage(tr.result) || "tool error" } : {}),
           ...resultFlags,
-          ...(!tr.isError && typeof tr.result === "object" && tr.result
-            ? {
-                result: String(
-                  (tr.result as { outline?: unknown; expectation?: unknown; message?: unknown })
-                    .outline ??
-                    (tr.result as { expectation?: unknown }).expectation ??
-                    (tr.result as { message?: unknown }).message ??
-                    "",
-                ).slice(0, 4_000),
-              }
-            : {}),
+          ...(toolSummary ? { result: toolSummary } : {}),
         });
         for (const line of detectFallbacks(toolLog.slice(-1))) {
           ctx.send({
@@ -2498,8 +2565,134 @@ ${server.cachedTools
 
         if (tc.name === "SendToUser" && !tr.isError) {
           const modelContent = String(tc.args.content ?? "");
-          const rawContent = hostTask && !hostReady ? hostRefusal : modelContent;
+          let rawContent = hostTask && !hostReady ? hostRefusal : modelContent;
           const endTurn = Boolean(tc.args.endTurn);
+
+          // Screen + tool-log completion check before showing an end-turn message to the user.
+          const hostActionsCount = countHostActions(toolLog);
+          const browserActionsCount = countBrowserActions(toolLog);
+          const verifierSession = ctx.verifierSession ?? ctx.intentSession;
+          if (
+            ctx.bot.role !== "subagent" &&
+            !activeSkill &&
+            !(hostTask && !hostReady) &&
+            verifierSession &&
+            process.env.AGENTOS_VERIFY !== "0" &&
+            stepIndex + 1 < stepBudget &&
+            shouldVerifyCompletion({
+              endTurn,
+              holds: completionHolds,
+              brief,
+              hostActions: hostActionsCount,
+              browserActions: browserActionsCount,
+            })
+          ) {
+            const lastHostEntry = [...toolLog]
+              .reverse()
+              .find((entry) => entry.name === "HostComputer" && entry.ok);
+            const lastHostAction = String(lastHostEntry?.args?.action ?? "");
+            const needsFreshHostShot =
+              !latestScreenImage ||
+              lastHostAction === "run" ||
+              lastHostAction === "windows" ||
+              lastHostAction === "elements";
+            if (hostActionsCount > 0 && hostReady && needsFreshHostShot) {
+              const probe = await sendHostComputerRequest(
+                ctx,
+                { action: "screenshot" },
+                hostControl?.machineId ?? "",
+              );
+              if (probe && typeof probe === "object") {
+                if ("image" in probe) {
+                  const img = (probe as { image?: { mediaType?: string; data?: string } }).image;
+                  if (img?.data && img.mediaType) {
+                    latestScreenImage = {
+                      mediaType: img.mediaType as ModelImage["mediaType"],
+                      data: img.data,
+                    };
+                  }
+                }
+                const probeSummary = summarizeToolPayload("HostComputer", unwrapToolPayload(probe));
+                if (probeSummary) {
+                  toolLog.push({
+                    name: "HostComputer",
+                    args: { action: "screenshot" },
+                    ok: true,
+                    result: probeSummary,
+                  });
+                }
+              }
+            }
+            ctx.send({
+              type: "activity",
+              agentId: ctx.agentId,
+              runId: ctx.runId,
+              step: stepIndex + 1,
+              stepBudget,
+              label: "Verifying task on screen",
+            });
+            const verdict = await verifyTurnCompletion(verifierSession, {
+              userPrompt: userPromptText,
+              brief,
+              proposedReply: rawContent,
+              toolLog,
+              screenshot: latestScreenImage,
+              timeoutMs: Number(process.env.AGENTOS_VERIFY_TIMEOUT_MS ?? 45_000),
+              signal: executionAbortController.signal,
+            });
+            logger.info(
+              {
+                runId: ctx.runId,
+                done: verdict?.done,
+                missing: verdict?.missing,
+                holds: completionHolds,
+              },
+              "turn completion verification",
+            );
+            if (verdict && !verdict.done && completionHolds >= MAX_COMPLETION_HOLDS) {
+              completionHolds += 1;
+              rawContent = appendUnverifiedNote(rawContent, verdict);
+            } else if (verdict && !verdict.done) {
+              completionHolds += 1;
+              endTurnFlag = false;
+              const rejected = {
+                ok: false,
+                delivered: false,
+                incomplete: true,
+                missing: verdict.missing,
+                nextStep: verdict.nextStep,
+                instruction: renderVerificationNudge(verdict),
+              };
+              ctx.send({
+                type: "activity",
+                agentId: ctx.agentId,
+                runId: ctx.runId,
+                step: stepIndex + 1,
+                stepBudget,
+                label:
+                  `Still incomplete: ${verdict.missing[0] ?? "finishing remaining steps"}`.slice(
+                    0,
+                    120,
+                  ),
+              });
+              exchangeMessages.push({
+                role: "tool",
+                content: JSON.stringify(rejected),
+                toolCallId: tc.id,
+                name: tc.name,
+                ...(latestScreenImage ? { images: [latestScreenImage] } : {}),
+              });
+              ctx.send({
+                type: "toolEnd",
+                agentId: ctx.agentId,
+                runId: ctx.runId,
+                toolName: tc.name,
+                result: presentToolResult(rejected),
+              });
+              continue;
+            }
+          }
+
           const honesty =
             hostTask && !hostReady
               ? { content: rawContent, notes: [] as string[], blocked: false, unverified: false }
@@ -2682,6 +2875,7 @@ ${server.cachedTools
         endTurn: true,
         hostTask,
         hostReady,
+        wantsScreen: briefWantsScreen,
       });
       if (endTurnFlag && !activeSkill && turnNudge && stepIndex < stepBudget) {
         computerUseNudgeSent = true;

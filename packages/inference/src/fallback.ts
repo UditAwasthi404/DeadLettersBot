@@ -17,7 +17,8 @@ export function isRetryableInferenceError(err: unknown): boolean {
   if (!err || typeof err !== "object") return true;
   const e = err as { statusCode?: number; status?: number; message?: string };
   const status = e.statusCode ?? e.status;
-  if (status === 429 || status === 500 || status === 502 || status === 503) return true;
+  if (status === 402 || status === 429 || status === 500 || status === 502 || status === 503)
+    return true;
   const msg = (e.message ?? "").toLowerCase();
   return (
     msg.includes("rate limit") ||
@@ -27,16 +28,47 @@ export function isRetryableInferenceError(err: unknown): boolean {
   );
 }
 
+/** How long a provider may stay silent before the next one in the chain is tried. */
+export function defaultFirstEventTimeoutMs(env: Record<string, string | undefined> = process.env) {
+  const configured = Number(env.INFERENCE_FIRST_EVENT_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 60_000;
+}
+
+function defaultBenchMs(env: Record<string, string | undefined> = process.env) {
+  const configured = Number(env.INFERENCE_SILENT_BENCH_MS);
+  return Number.isFinite(configured) && configured >= 0 ? configured : 5 * 60_000;
+}
+
+class SilentProviderError extends Error {}
+
+/** Providers that recently went silent, shared across sessions: providerId → benched until. */
+const benchedUntil = new Map<string, number>();
+
+export function resetBenchedProviders() {
+  benchedUntil.clear();
+}
+
 export class FallbackSession implements InferenceSession {
   readonly purpose: InferencePurpose;
   readonly providerId: string;
   private readonly chain: InferenceSession[];
+  private readonly firstEventTimeoutMs: number;
 
-  constructor(purpose: InferencePurpose, sessions: InferenceSession[]) {
+  constructor(
+    purpose: InferencePurpose,
+    sessions: InferenceSession[],
+    firstEventTimeoutMs = defaultFirstEventTimeoutMs(),
+  ) {
     if (sessions.length === 0) throw new Error("FallbackSession requires at least one provider");
     this.purpose = purpose;
     this.chain = sessions;
     this.providerId = sessions.map((s) => s.providerId).join(">");
+    this.firstEventTimeoutMs = firstEventTimeoutMs;
+  }
+
+  /** Same chain with a different patience for a silent provider. */
+  withFirstEventTimeout(ms: number): FallbackSession {
+    return new FallbackSession(this.purpose, this.chain, ms);
   }
 
   async *streamComplete(
@@ -44,17 +76,35 @@ export class FallbackSession implements InferenceSession {
     tools?: InferenceTool[],
   ): AsyncIterable<InferenceStreamEvent> {
     let lastError: unknown;
-    for (let i = 0; i < this.chain.length; i++) {
-      const session = this.chain[i];
+    const now = Date.now();
+    const isBenched = (s: InferenceSession) => (benchedUntil.get(s.providerId) ?? 0) > now;
+    const chain = [
+      ...this.chain.filter((s) => !isBenched(s)),
+      ...this.chain.filter((s) => isBenched(s)),
+    ];
+    // Benched only once a later provider proves it can answer, so a slow but working
+    // provider is not demoted when everything behind it is worse.
+    const wentSilent: string[] = [];
+    for (let i = 0; i < chain.length; i++) {
+      const session = chain[i];
       if (!session) continue;
+      const hasNext = i < chain.length - 1;
       // A failure before the first event can fall through. Once any event has
       // been yielded, the caller already observed this provider, so a later
       // error must not be stitched onto another provider's stream.
       let yielded = false;
       try {
         const iter = session.streamComplete(messages, tools)[Symbol.asyncIterator]();
-        const first = await iter.next();
+        // A provider that accepts the request and then says nothing never errors, so
+        // without a deadline the chain would wait on it forever. The last one has no
+        // fallback and keeps the caller's own stop and time limits.
+        const first = hasNext
+          ? await firstWithin(iter, this.firstEventTimeoutMs, session.providerId)
+          : await iter.next();
         if (first.done) return;
+        benchedUntil.delete(session.providerId);
+        const benchMs = defaultBenchMs();
+        for (const id of wentSilent) benchedUntil.set(id, Date.now() + benchMs);
         yield first.value;
         yielded = true;
         while (true) {
@@ -64,11 +114,34 @@ export class FallbackSession implements InferenceSession {
         }
       } catch (err) {
         lastError = err;
-        const hasNext = i < this.chain.length - 1;
+        if (err instanceof SilentProviderError) wentSilent.push(session.providerId);
         if (yielded || !hasNext || !isRetryableInferenceError(err)) throw err;
       }
     }
     throw lastError;
+  }
+}
+
+async function firstWithin(
+  iter: AsyncIterator<InferenceStreamEvent>,
+  ms: number,
+  providerId: string,
+): Promise<IteratorResult<InferenceStreamEvent>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      void Promise.resolve(iter.return?.()).catch(() => {});
+      reject(
+        new SilentProviderError(
+          `${providerId} sent nothing for ${Math.round(ms / 1000)}s (timeout)`,
+        ),
+      );
+    }, ms);
+  });
+  try {
+    return await Promise.race([iter.next(), silent]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

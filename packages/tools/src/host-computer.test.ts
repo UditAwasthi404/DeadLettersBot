@@ -3,18 +3,20 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_CONFIRM_CATEGORIES,
   type HostActuator,
   type HostDisplay,
+  type HostElement,
   type HostExecState,
   type HostFrame,
+  areOppositeToggleLabels,
   assertSingleMaster,
   classifyHostControl,
   classifyHostRisk,
+  cleanControlLabel,
   detectUserClick,
   detectUserKey,
   detectUserMouse,
-  hostPauseFollowup,
-  shouldAutoResumeHostPause,
   dipToPhysical,
   downscaleSize,
   executeHostRequest,
@@ -24,16 +26,20 @@ import {
   hostControlAllowed,
   hostControlRedisValue,
   hostControlRefusal,
+  hostPauseFollowup,
   initialKillSwitch,
+  isToggleControlLabel,
   isVmDesktopSubstitute,
   modelPointToPointer,
   mouseTrail,
   nextMasterFlags,
   parseHostControlReport,
+  parseHostRequest,
   reduceKillSwitch,
   resolveHostSurface,
   routeComputerSurface,
   shouldAttachCapture,
+  shouldAutoResumeHostPause,
 } from "./host-computer.ts";
 import { HOST_COMPUTER_PARAMETERS } from "./host-schema.ts";
 
@@ -448,15 +454,9 @@ describe("kill switch", () => {
     expect(detectUserClick({ at: 1_000, botClickedAt: 0, graceUntil })).toBe(false);
     expect(detectUserClick({ at: 4_000, botClickedAt: 3_900, graceUntil })).toBe(false);
     expect(detectUserClick({ at: 4_500, botClickedAt: 0, graceUntil })).toBe(true);
-    expect(
-      shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 3_000 }),
-    ).toBe(true);
-    expect(
-      shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 2_500 }),
-    ).toBe(false);
-    expect(shouldAutoResumeHostPause({ held: true, lastInputAt: 1_000, now: 9_000 })).toBe(
-      false,
-    );
+    expect(shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 3_000 })).toBe(true);
+    expect(shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 2_500 })).toBe(false);
+    expect(shouldAutoResumeHostPause({ held: true, lastInputAt: 1_000, now: 9_000 })).toBe(false);
     expect(hostPauseFollowup({ waits: 0, resumed: true }).result.retry).toBe(true);
     expect(hostPauseFollowup({ waits: 0, resumed: true }).result.error).toMatch(/again/);
     expect(hostPauseFollowup({ waits: 0, resumed: false }).waits).toBe(1);
@@ -503,6 +503,253 @@ describe("host execution with a fake actuator", () => {
     expect(moves).toEqual([{ x: 960, y: 540 }]);
   });
 
+  test("clicks a control by name on a 1920x1080 screen at 125% scaling", async () => {
+    const laptop: HostDisplay = {
+      ...primary,
+      dipWidth: 1536,
+      dipHeight: 864,
+      scaleFactor: 1.25,
+    };
+    const obs: HostElement[] = [
+      {
+        name: "Start Streaming",
+        role: "Button",
+        scope: "window",
+        x: 1680,
+        y: 694,
+        w: 148,
+        h: 32,
+        enabled: true,
+      },
+      {
+        name: "Start Recording",
+        role: "Button",
+        scope: "window",
+        x: 1680,
+        y: 740,
+        w: 148,
+        h: 32,
+        enabled: true,
+      },
+      {
+        name: "Start",
+        role: "Button",
+        scope: "taskbar",
+        x: 470,
+        y: 1026,
+        w: 46,
+        h: 48,
+        enabled: true,
+      },
+    ];
+    const moves: Array<{ x: number; y: number }> = [];
+    const clicks: number[] = [];
+    const result = await executeHostRequest(
+      { action: "click", element: "start recording" },
+      readyState({
+        displays: [laptop],
+        frame: frameFor(laptop, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+      }),
+      fakeActuator({
+        elements: async () => obs,
+        move: async (path) => {
+          const last = path[path.length - 1];
+          if (last) moves.push({ x: last.x, y: last.y });
+        },
+        button: async (_button, count) => void clicks.push(count),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(moves).toEqual([{ x: 1754, y: 756 }]);
+    expect(clicks).toEqual([1]);
+    expect(result.summary).toContain('Clicked "Start Recording" at 1169,504.');
+
+    const listed = await executeHostRequest(
+      { action: "elements", query: "start" },
+      readyState({
+        displays: [laptop],
+        frame: frameFor(laptop, 1280, 720),
+        pointerSpace: "physical",
+      }),
+      fakeActuator({ elements: async () => obs }),
+    );
+    expect(listed.elements).toEqual([
+      { name: "Start Streaming", role: "Button", where: "window", x: 1169, y: 473 },
+      { name: "Start Recording", role: "Button", where: "window", x: 1169, y: 504 },
+      { name: "Start", role: "Button", where: "taskbar", x: 329, y: 700 },
+    ]);
+  });
+
+  test("a missing control lists what is visible, and Send by name still asks first", async () => {
+    const actuator = fakeActuator({
+      elements: async () => [
+        {
+          name: "Stop Recording",
+          role: "Button",
+          scope: "window",
+          x: 100,
+          y: 100,
+          w: 80,
+          h: 30,
+          enabled: true,
+        },
+        {
+          name: "Send",
+          role: "Button",
+          scope: "window",
+          x: 300,
+          y: 300,
+          w: 60,
+          h: 30,
+          enabled: true,
+        },
+      ],
+    });
+    const missing = await executeHostRequest(
+      { action: "click", element: "Start Recording" },
+      readyState({ frame: frameFor(primary, 1280, 720) }),
+      actuator,
+    );
+    expect(missing.ok).toBe(false);
+    expect(missing.error).toContain('No visible control named "Start Recording"');
+    expect(missing.error).toContain('"Stop Recording"');
+    expect(missing.error).toContain("Similar controls");
+    const send = await executeHostRequest(
+      { action: "click", element: "Send" },
+      readyState({ frame: frameFor(primary, 1280, 720) }),
+      actuator,
+    );
+    expect(send.needsConfirmation).toBe(true);
+    expect(send.category).toBe("send_message");
+    expect(parseHostRequest({ action: "click" })).toEqual({
+      ok: false,
+      error:
+        "click requires mark (a number on the screenshot), element (the control's visible name) or x and y",
+    });
+  });
+
+  test("a toggle is clicked once: the result says it now reads Stop Recording and a repeat is refused", async () => {
+    const laptop: HostDisplay = { ...primary, dipWidth: 1536, dipHeight: 864, scaleFactor: 1.25 };
+    let label = "Start Recording";
+    const clicks: number[] = [];
+    const actuator = fakeActuator({
+      elements: async () => [
+        {
+          name: label,
+          role: "Button",
+          scope: "window",
+          x: 1680,
+          y: 740,
+          w: 148,
+          h: 32,
+          enabled: true,
+        },
+      ],
+      nameAt: async () => label,
+      button: async (_button, count) => {
+        clicks.push(count);
+        label = "Stop Recording";
+      },
+    });
+    const recent: NonNullable<HostExecState["recent"]> = { last: null };
+    const base = {
+      displays: [laptop],
+      frame: frameFor(laptop, 1280, 720),
+      pointerSpace: "physical" as const,
+      mouseSpeed: "instant" as const,
+      recent,
+    };
+    const first = await executeHostRequest(
+      { action: "click", element: "Start Recording" },
+      readyState(base),
+      actuator,
+    );
+    expect(first.ok).toBe(true);
+    expect(first.summary).toContain('The control now reads "Stop Recording"');
+    expect(first.summary).not.toContain("looks the same");
+
+    const byName = await executeHostRequest(
+      { action: "click", element: "Start Recording" },
+      readyState(base),
+      actuator,
+    );
+    expect(byName.ok).toBe(false);
+    expect(byName.error).toContain('No visible control named "Start Recording"');
+
+    const byPoint = await executeHostRequest(
+      { action: "click", x: 1169, y: 504 },
+      readyState(base),
+      actuator,
+    );
+    expect(byPoint.ok).toBe(false);
+    expect(byPoint.error).toContain("you already clicked this spot");
+    expect(byPoint.error).toContain("again:true");
+    expect(clicks).toEqual([1]);
+
+    const forced = await executeHostRequest(
+      { action: "click", x: 1169, y: 504, again: true },
+      readyState(base),
+      actuator,
+    );
+    expect(forced.ok).toBe(true);
+    expect(clicks).toEqual([1, 1]);
+  });
+
+  test("clicks the center of a numbered mark from the latest screenshot", async () => {
+    const moves: Array<{ x: number; y: number }> = [];
+    const marks = {
+      list: [{ id: 4, name: "Start Recording", source: "uia", x: 640, y: 360 }],
+    };
+    const result = await executeHostRequest(
+      { action: "click", mark: 4, element: "Start Recording" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        marks,
+      }),
+      fakeActuator({
+        move: async (path) => {
+          const last = path[path.length - 1];
+          if (last) moves.push({ x: last.x, y: last.y });
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(moves).toEqual([{ x: 960, y: 540 }]);
+    expect(result.summary).toContain('Clicked "Start Recording"');
+
+    const wrong = await executeHostRequest(
+      { action: "click", mark: 4, element: "Stop Recording" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        marks,
+      }),
+      fakeActuator({
+        move: async (path) => {
+          const last = path[path.length - 1];
+          if (last) moves.push({ x: last.x, y: last.y });
+        },
+      }),
+    );
+    expect(wrong.ok).toBe(false);
+    expect(wrong.error).toContain('Mark 4 is "Start Recording", not "Stop Recording"');
+    expect(moves).toEqual([{ x: 960, y: 540 }]);
+  });
+
+  test("launch reports a tray-hidden app that was brought back", async () => {
+    const result = await executeHostRequest(
+      { action: "launch", target: "OBS Studio" },
+      readyState(),
+      fakeActuator({ launchApp: async () => "was already running (hidden in the tray)" }),
+    );
+    expect(result.summary).toContain("OBS Studio: was already running (hidden in the tray).");
+  });
+
   test("asks before typing into a password window and types only after approval", async () => {
     const typed: string[] = [];
     const actuator = fakeActuator({
@@ -524,6 +771,91 @@ describe("host execution with a fake actuator", () => {
     );
     expect(allowed.ok).toBe(true);
     expect(typed).toEqual(["secret"]);
+  });
+
+  test("runs a command and returns its output once terminal confirmation is off", async () => {
+    const ran: string[] = [];
+    const actuator = fakeActuator({
+      runCommand: async (command) => {
+        ran.push(command);
+        return { exitCode: 0, output: "v22.1.0\n", timedOut: false };
+      },
+    });
+    const asked = await executeHostRequest(
+      { action: "run", command: "node --version" },
+      readyState(),
+      actuator,
+    );
+    expect(asked.needsConfirmation).toBe(true);
+    expect(asked.category).toBe("terminal");
+    expect(ran).toEqual([]);
+    const result = await executeHostRequest(
+      { action: "run", command: "node --version" },
+      readyState({ confirmCategories: ["password", "purchase", "delete_file"] }),
+      actuator,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.output).toBe("v22.1.0");
+    expect(ran).toEqual(["node --version"]);
+  });
+
+  test("reports a failing command with its output and still asks before deleting", async () => {
+    const actuator = fakeActuator({
+      runCommand: async () => ({ exitCode: 1, output: "not found", timedOut: false }),
+    });
+    const terminalOpen = readyState({ confirmCategories: ["delete_file"] });
+    const failed = await executeHostRequest(
+      { action: "run", command: "git status" },
+      terminalOpen,
+      actuator,
+    );
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toBe("Command exited with code 1.");
+    expect(failed.output).toBe("not found");
+    const deleting = await executeHostRequest(
+      { action: "run", command: "Remove-Item C:\\temp\\x" },
+      terminalOpen,
+      actuator,
+    );
+    expect(deleting.needsConfirmation).toBe(true);
+    expect(deleting.category).toBe("delete_file");
+    expect(parseHostRequest({ action: "run" })).toEqual({
+      ok: false,
+      error: "run requires command",
+    });
+  });
+
+  test("presses enter when type includes key or submit, and flags unchanged clicks", async () => {
+    const typed: string[] = [];
+    const keys: string[][] = [];
+    const actuator = fakeActuator({
+      typeText: async (text) => void typed.push(text),
+      key: async (tokens) => void keys.push(tokens),
+      capture: async (display) => ({ ...shot(display), hash: "same" }),
+    });
+    const viaKey = await executeHostRequest(
+      { action: "type", text: "headphones", key: "enter" },
+      readyState(),
+      actuator,
+    );
+    expect(viaKey.ok).toBe(true);
+    expect(viaKey.summary).toContain("Typed text and pressed enter.");
+    const viaSubmit = await executeHostRequest(
+      { action: "type", text: "flights", submit: true },
+      readyState({ frame: viaKey.frame, hash: "other" }),
+      actuator,
+    );
+    expect(viaSubmit.ok).toBe(true);
+    expect(typed).toEqual(["headphones", "flights"]);
+    expect(keys).toEqual([["enter"], ["enter"]]);
+
+    const missedClick = await executeHostRequest(
+      { action: "click", x: 100, y: 100 },
+      readyState({ frame: viaKey.frame, hash: "same", mouseSpeed: "instant" }),
+      actuator,
+    );
+    expect(missedClick.unchanged).toBe(true);
+    expect(missedClick.summary).toContain("Do not click the same spot again");
   });
 
   test("stops before the next action when the kill switch is down", async () => {
@@ -611,12 +943,182 @@ describe("routing and mouse speed", () => {
     expect(visible.delayMs).toBe(16);
   });
 
-  test("the schema rejects a batch that is too long", () => {
+  test("the schema rejects a batch that is too long and allows up to 30s wait", () => {
     const parsed = HOST_COMPUTER_PARAMETERS.safeParse({
       action: "batch",
       actions: Array.from({ length: 6 }, () => ({ action: "windows" })),
     });
     expect(parsed.success).toBe(false);
+    expect(HOST_COMPUTER_PARAMETERS.safeParse({ action: "wait", ms: 15_000 }).success).toBe(true);
+  });
+
+  test("verifies real toggle flips, never lies when a click hits an unrelated control, and blocks self/modal clicks", async () => {
+    expect(areOppositeToggleLabels("Start Recording", "Stop Recording")).toBe(true);
+    expect(areOppositeToggleLabels("Play", "Pause")).toBe(true);
+    expect(areOppositeToggleLabels("Start Recording", "Agent")).toBe(false);
+    expect(areOppositeToggleLabels("New File...", "Restricted Mode...")).toBe(false);
+    expect(isToggleControlLabel("Start Recording")).toBe(true);
+    expect(isToggleControlLabel("New File...")).toBe(false);
+    expect(cleanControlLabel("\uE068 index.html")).toBe("index.html");
+
+    const frame = frameFor(primary, 1280, 720);
+    // 1. Clicking Start Recording when another control ("Agent") is read back must NOT lie "so the click worked".
+    const recent: NonNullable<HostExecState["recent"]> = { last: null };
+    const hitWrong = await executeHostRequest(
+      { action: "click", element: "Start Recording" },
+      readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant", recent }),
+      fakeActuator({
+        elements: async () => [
+          {
+            name: "Start Recording",
+            role: "Button",
+            scope: "window",
+            x: 600,
+            y: 300,
+            w: 100,
+            h: 30,
+            enabled: true,
+          },
+        ],
+        nameAt: async () => "Agent",
+      }),
+    );
+    expect(hitWrong.summary).not.toContain("so the click worked");
+    expect(recent.last).toBeNull();
+
+    // 2. Clicking Start Recording when it stays Start Recording marks verified: false.
+    const unchangedToggle = await executeHostRequest(
+      { action: "click", element: "Start Recording" },
+      readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant" }),
+      fakeActuator({
+        elements: async () => [
+          {
+            name: "Start Recording",
+            role: "Button",
+            scope: "window",
+            x: 600,
+            y: 300,
+            w: 100,
+            h: 30,
+            enabled: true,
+          },
+        ],
+        nameAt: async () => "Start Recording",
+      }),
+    );
+    expect(unchangedToggle.verified).toBe(false);
+    expect(unchangedToggle.summary).toContain("did NOT change state");
+
+    // 3. Self-PID shield refuses clicking DeadLettersBot's own window/HUD.
+    let selfClicks = 0;
+    const selfBlocked = await executeHostRequest(
+      { action: "click", x: 640, y: 700 },
+      readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant" }),
+      fakeActuator({
+        windowAt: async () => ({
+          pid: 999,
+          title: "Controlling this PC",
+          app: "electron",
+          self: true,
+        }),
+        button: async () => {
+          selfClicks += 1;
+        },
+      }),
+    );
+    expect(selfBlocked.ok).toBe(false);
+    expect(selfBlocked.verified).toBe(false);
+    expect(selfBlocked.error).toContain("DeadLettersBot");
+    expect(selfClicks).toBe(0);
+
+    // 4. Modal blocker refuses clicking a disabled owner window and names the modal dialog.
+    const modalBlocked = await executeHostRequest(
+      { action: "click", element: "Start Recording" },
+      readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant" }),
+      fakeActuator({
+        elements: async () => [
+          {
+            name: "Start Recording",
+            role: "Button",
+            scope: "window",
+            x: 600,
+            y: 300,
+            w: 100,
+            h: 30,
+            enabled: true,
+            pid: 42,
+          },
+        ],
+        windowAt: async () => ({
+          pid: 42,
+          title: "OBS 33.0.1",
+          app: "obs64",
+          disabled: true,
+          blocker: "OBS Studio Crash Detected",
+        }),
+      }),
+    );
+    expect(modalBlocked.ok).toBe(false);
+    expect(modalBlocked.error).toContain("OBS Studio Crash Detected");
+
+    // 5. Shifted marks hint the new mark ID and codicons match cleanly; run omits stale Marks legend.
+    const marks = {
+      list: [
+        { id: 21, name: "Accounts", source: "uia", x: 40, y: 500 },
+        { id: 45, name: "Trust", source: "uia", x: 600, y: 400 },
+        { id: 46, name: "\uE068 index.html", source: "uia", x: 120, y: 200 },
+      ],
+    };
+    const shifted = await executeHostRequest(
+      { action: "click", mark: 21, element: "Trust" },
+      readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant", marks }),
+      fakeActuator(),
+    );
+    expect(shifted.ok).toBe(false);
+    expect(shifted.error).toContain("mark:45");
+
+    const codiconClick = await executeHostRequest(
+      { action: "click", mark: 46, element: "index.html" },
+      readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant", marks }),
+      fakeActuator(),
+    );
+    expect(codiconClick.ok).toBe(true);
+
+    const ran = await executeHostRequest(
+      { action: "run", command: "Write-Output ok" },
+      readyState({ confirmCategories: ["delete_file"], marks }),
+      fakeActuator({
+        runCommand: async () => ({ exitCode: 0, output: "ok", timedOut: false }),
+      }),
+    );
+    expect(ran.ok).toBe(true);
+    expect(ran.verified).toBe(true);
+    expect(ran.summary).not.toContain("Marks:");
+    expect(ran.marks).toBeUndefined();
+
+    expect(DEFAULT_CONFIRM_CATEGORIES).toEqual([]);
+    const moved: Array<{ x: number; y: number }> = [];
+    const ocrFallback = await executeHostRequest(
+      { action: "click", element: "Trust Workspace" },
+      readyState({
+        frame,
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        confirmCategories: DEFAULT_CONFIRM_CATEGORIES,
+        marks: {
+          list: [{ id: 19, name: "Trust Workspace", source: "ocr", x: 640, y: 420 }],
+        },
+      }),
+      fakeActuator({
+        elements: async () => [],
+        move: async (path) => {
+          for (const point of path) moved.push({ x: point.x, y: point.y });
+        },
+      }),
+    );
+    expect(ocrFallback.ok).toBe(true);
+    expect(ocrFallback.summary).toContain('Clicked "Trust Workspace" at 640,420.');
+    expect(moved.length).toBeGreaterThan(0);
   });
 });
 
@@ -677,6 +1179,7 @@ function fakeActuator(patch: Partial<HostActuator> = {}): HostActuator {
     frontWindow: async () => "Notepad",
     focusWindow: async () => undefined,
     launchApp: async () => undefined,
+    runCommand: async () => ({ exitCode: 0, output: "", timedOut: false }),
     ...patch,
   };
 }
