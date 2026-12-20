@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export function lockPath(): string {
-  return process.env.LOCK_FILE ?? join(tmpdir(), "box-host.lock");
+  return process.env.LOCK_FILE?.trim() || join(tmpdir(), "box-host.lock");
 }
 
 function isBoxHostProcess(pid: number): boolean {

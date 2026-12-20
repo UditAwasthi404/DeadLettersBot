@@ -16,6 +16,8 @@ export interface ProviderCapabilities {
   streaming: boolean;
 }
 
+export type ReasoningEffort = "low" | "medium" | "high";
+
 export interface ProviderSpec {
   id: string;
   model: string;
@@ -26,6 +28,9 @@ export interface ProviderSpec {
   requiresKey: boolean;
   keyEnv: string[];
   headers?: Record<string, string>;
+  maxTokens?: number;
+  seed?: number;
+  reasoningEffort?: ReasoningEffort;
 }
 
 export class MissingApiKeyError extends Error {
@@ -52,6 +57,9 @@ export const PROVIDER_IDS = [
   "anthropic",
   "google",
   "gemini",
+  "nvidia",
+  "nvidia-nim",
+  "nim",
   "openrouter",
   "openai-compatible",
   "compatible",
@@ -63,6 +71,8 @@ export const PROVIDER_IDS = [
 const ALIASES: Record<string, string> = {
   grok: "xai",
   gemini: "google",
+  "nvidia-nim": "nvidia",
+  nim: "nvidia",
   compatible: "openai-compatible",
   custom: "openai-compatible",
   "openai-compat": "openai-compatible",
@@ -122,6 +132,16 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
     requiresKey: true,
     modelEnv: "GEMINI_MODEL",
     baseEnv: "GOOGLE_BASE_URL",
+  },
+  nvidia: {
+    main: "moonshotai/kimi-k3.1-pro",
+    summary: "moonshotai/kimi-k3.1-pro",
+    baseURL: "https://integrate.api.nvidia.com/v1",
+    wire: "chat",
+    keyEnv: ["NVIDIA_API_KEY", "NGC_API_KEY", "INFERENCE_API_KEY"],
+    requiresKey: true,
+    modelEnv: "NVIDIA_MODEL",
+    baseEnv: "NVIDIA_BASE_URL",
   },
   openrouter: {
     main: "openai/gpt-4o-mini",
@@ -221,6 +241,23 @@ function defaultVision(id: string, model: string, env: Env): boolean {
   return true;
 }
 
+function readOptionalInt(env: Env, names: string[], fallback?: number): number | undefined {
+  const raw = firstSet(env, names);
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function readReasoningEffort(
+  env: Env,
+  names: string[],
+  fallback?: ReasoningEffort,
+): ReasoningEffort | undefined {
+  const raw = firstSet(env, names).toLowerCase();
+  if (raw === "low" || raw === "medium" || raw === "high") return raw;
+  return fallback;
+}
+
 export function resolveProviderSpec(
   name: string,
   env: Env = process.env,
@@ -252,6 +289,18 @@ export function resolveProviderSpec(
   const local = Boolean(baseURL && isLoopbackBaseUrl(baseURL));
   const requiresKey = defaults.requiresKey && !local;
   if (requiresKey && !apiKey) throw new MissingApiKeyError(id, defaults.keyEnv);
+  const prefix = id.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  const maxTokens = readOptionalInt(
+    env,
+    [`${prefix}_MAX_TOKENS`, "INFERENCE_MAX_TOKENS"],
+    id === "nvidia" ? 16384 : undefined,
+  );
+  const seed = readOptionalInt(env, [`${prefix}_SEED`, "INFERENCE_SEED"], id === "nvidia" ? 0 : undefined);
+  const reasoningEffort = readReasoningEffort(
+    env,
+    [`${prefix}_REASONING_EFFORT`, "INFERENCE_REASONING_EFFORT"],
+    id === "nvidia" ? "low" : undefined,
+  );
   const headers =
     id === "openrouter"
       ? { "HTTP-Referer": "https://agentos.local", "X-Title": "AgentOS" }
@@ -270,6 +319,9 @@ export function resolveProviderSpec(
     requiresKey,
     keyEnv: defaults.keyEnv,
     ...(headers ? { headers } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(seed !== undefined ? { seed } : {}),
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 }
 

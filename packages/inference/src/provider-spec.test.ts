@@ -51,6 +51,20 @@ describe("provider configuration", () => {
     });
     expect(router.model).toBe("anthropic/claude-sonnet-4");
     expect(router.headers?.["X-Title"]).toBe("AgentOS");
+
+    const nvidia = resolveProviderSpec("nvidia", { NVIDIA_API_KEY: "nvapi-test" });
+    expect(nvidia).toMatchObject({
+      id: "nvidia",
+      model: "moonshotai/kimi-k3.1-pro",
+      baseURL: "https://integrate.api.nvidia.com/v1",
+      wire: "chat",
+      maxTokens: 16384,
+      seed: 0,
+      reasoningEffort: "low",
+    });
+    expect(nvidia.capabilities).toMatchObject({ tools: true, vision: true, streaming: true });
+    expect(resolveProviderSpec("nvidia-nim", { NGC_API_KEY: "nvapi-ngc" }).id).toBe("nvidia");
+    expect(() => resolveProviderSpec("nvidia", {})).toThrow(/NVIDIA_API_KEY/);
   });
 
   test("accepts a loopback OpenAI-compatible server without a key", () => {

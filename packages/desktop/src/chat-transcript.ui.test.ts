@@ -3,6 +3,7 @@ import {
   type TranscriptItem,
   activityHeadline,
   activitySummaryLabel,
+  deduplicateTranscriptItems,
   friendlyHost,
   groupTranscript,
   liveSteps,
@@ -20,6 +21,15 @@ const tool = (id: string, name: string, content: string, runId = "run1"): Transc
 });
 
 describe("groupTranscript turn grouping", () => {
+  it("deduplicates repeated history rows by id and role", () => {
+    const rows = deduplicateTranscriptItems([
+      { id: "u1", role: "user", content: "hello" },
+      { id: "u1", role: "user", content: "hello" },
+      { id: "u1", role: "assistant", content: "hello" },
+    ]);
+    expect(rows).toHaveLength(2);
+  });
+
   it("folds tool → narration → tool → final into 1 activity + 1 message", () => {
     const rows = groupTranscript([
       { id: "u", role: "user", content: "do it" },

@@ -114,6 +114,10 @@ export function TranscriptView({
         <div className="transcript-spacer" style={{ height: range.paddingTop }} />
       )}
       {visible.map((row, index) => {
+        const rowKey =
+          row.kind === "message" || row.kind === "approval" || row.kind === "file"
+            ? `${row.item.id}:${row.item.role}:${start + index}`
+            : `${row.id}:${start + index}`;
         const stamp =
           row.kind === "message"
             ? row.item.createdAt
@@ -136,7 +140,7 @@ export function TranscriptView({
           row.item.role === "assistant" &&
           !(previous?.kind === "message" && previous.item.role === "assistant");
         const divider = showDay ? (
-          <div className="day-divider" key={`${row.kind === "message" ? row.item.id : row.kind}-day`}>
+          <div className="day-divider" key={`${rowKey}-day`}>
             {day}
           </div>
         ) : null;
@@ -144,7 +148,7 @@ export function TranscriptView({
           if (row.status === "live") {
             if (goneLive && !liveVisible) return null;
             return (
-              <Fragment key={row.id}>
+              <Fragment key={rowKey}>
               {divider}
               <LiveActivity
                 label={workingLabel || row.label || "Thinking…"}
@@ -159,7 +163,7 @@ export function TranscriptView({
             row.durationMs ??
             row.steps.find((step) => typeof step.durationMs === "number")?.durationMs;
           return (
-            <Fragment key={row.id}>
+            <Fragment key={rowKey}>
               {divider}
               <ActivityGroup
                 steps={row.steps}
@@ -171,7 +175,7 @@ export function TranscriptView({
         }
         if (row.kind === "file" && row.item.file) {
           return (
-            <Fragment key={row.item.id}>
+            <Fragment key={rowKey}>
             {divider}
             <FileCard
               file={row.item.file}
@@ -191,7 +195,7 @@ export function TranscriptView({
           row.item.runId === activeRunId &&
           row.item.endTurn !== true;
         return (
-          <Fragment key={row.item.id}>
+          <Fragment key={rowKey}>
             {divider}
             <ChatMessage
               item={row.item}

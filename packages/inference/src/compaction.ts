@@ -20,6 +20,9 @@ export function compactionStyleForProvider(providerId: string): CompactionStyle 
     id === "openai" ||
     id === "google" ||
     id === "gemini" ||
+    id === "nvidia" ||
+    id === "nvidia-nim" ||
+    id === "nim" ||
     id === "openrouter" ||
     id === "openai-compatible" ||
     id === "compatible" ||

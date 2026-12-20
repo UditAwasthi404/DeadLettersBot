@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run src/index.ts",
-    "eval": "bun run src/index.ts --eval-mode",
+    "dev": "bun --env-file=../../.env run src/index.ts",
+    "eval": "bun --env-file=../../.env run src/index.ts --eval-mode",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
