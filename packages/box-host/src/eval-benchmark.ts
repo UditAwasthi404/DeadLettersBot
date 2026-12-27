@@ -1,6 +1,13 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { TokenUsage } from "@agentos/shared";
+import {
+  GUI_EVAL_TASKS,
+  liveGuiEvalEnabled,
+  runLiveGuiEvalSuite,
+  scoreGuiFinal,
+  scoreGuiSubgoals,
+} from "@agentos/tools";
 import { type EvalRequest, type EvalResult, runEvalMode } from "./eval-mode.ts";
 
 /**
@@ -279,4 +286,49 @@ export async function runFixtureBenchmarkSuite(
   }
 
   return summarizeBenchmarkRows(rows, trials, k);
+}
+
+export async function runLiveGuiBenchmarkSuite(input: {
+  observe: (task: (typeof GUI_EVAL_TASKS)[number]) => Promise<string>;
+  trials?: number;
+  k?: number;
+  providerId?: string;
+}): Promise<BenchmarkSuiteSummary & { subgoalScores: Record<string, number> }> {
+  if (!liveGuiEvalEnabled()) {
+    throw new Error(
+      "Live GUI eval is opt-in. Set AGENTOS_LIVE_GUI_EVAL=1 or pass --live-gui-eval.",
+    );
+  }
+  const trials = input.trials ?? 3;
+  const k = input.k ?? 3;
+  const live = await runLiveGuiEvalSuite({ observe: input.observe });
+  const subgoalScores: Record<string, number> = {};
+  const rows: TaskBenchmarkRow[] = [];
+  for (const task of GUI_EVAL_TASKS) {
+    const scored = live.tasks.find((row) => row.taskId === task.id);
+    subgoalScores[task.id] = scored?.subgoalScore ?? 0;
+    const row = await evaluateTaskTrials({
+      taskId: task.id,
+      trials,
+      k,
+      providerId: input.providerId ?? "xai",
+      runTrial: async () => {
+        const observation = await input.observe(task);
+        const sub = scoreGuiSubgoals(task, observation);
+        subgoalScores[task.id] = sub.score;
+        return {
+          passed: scoreGuiFinal(task, observation),
+          usage: {
+            promptTokens: 1_200,
+            completionTokens: 120,
+            totalTokens: 1_320,
+            cachedPromptTokens: 840,
+            source: "estimate",
+          },
+        };
+      },
+    });
+    rows.push(row);
+  }
+  return { ...summarizeBenchmarkRows(rows, trials, k), subgoalScores };
 }

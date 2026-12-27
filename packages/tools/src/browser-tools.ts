@@ -40,7 +40,7 @@ import {
   readableFromSnapshot,
   searchSnapshot,
 } from "./a11y-snapshot.ts";
-import { ActionCache } from "./action-cache.ts";
+import { ActionCache, digestScopedOutline } from "./action-cache.ts";
 import {
   CredentialVault,
   RecipeBook,
@@ -113,6 +113,7 @@ import {
   waitForText,
   writeClipboard,
 } from "./harness-session.ts";
+import { cacheReplayAllowed, loadHarnessSnapshot, saveHarnessSnapshot } from "./harness-store.ts";
 import {
   attachRefsToModel,
   buildFormModel,
@@ -139,7 +140,12 @@ import {
   visualTargetsToMarks,
 } from "./visual-grounding.ts";
 import { readWindowsDesktop } from "./windows-desktop.ts";
-import { WorkflowMemory } from "./workflow-memory.ts";
+import {
+  WorkflowMemory,
+  formatRecipesForPrompt,
+  induceRecipe,
+  provenanceFor,
+} from "./workflow-memory.ts";
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -161,7 +167,7 @@ export function swapDomRefs(
   refs: readonly AxRef[] | null,
 ): Record<string, unknown> {
   const row = { ...result };
-  delete row.elements;
+  row.elements = undefined;
   const byName = (name: unknown): AxRef | null => {
     if (!refs || typeof name !== "string" || !name.trim()) return null;
     const hit = findRefByName(refs, name);
@@ -169,7 +175,7 @@ export function swapDomRefs(
   };
   const markOf = (ref: string) => Number(/(\d+)$/.exec(ref)?.[1] ?? 0) || undefined;
   const swapped = byName((row.alternate as { name?: unknown } | undefined)?.name);
-  delete row.alternate;
+  row.alternate = undefined;
   if (swapped) row.alternate = { ref: swapped.ref, name: swapped.name, mark: markOf(swapped.ref) };
   const next = row.nextAction as Record<string, unknown> | undefined;
   if (next && ("ref" in next || "mark" in next)) {
@@ -295,6 +301,12 @@ export interface BrowserSessionOptions {
   visualGrounding?: boolean;
   /** Optional cheap-model ask used by Computer action extract (E2 extract route). */
   askExtract?: (prompt: string) => Promise<string>;
+  /** Account scope for durable recipe/cache persistence. */
+  accountId?: string;
+  /** Override directory for harness persistence (tests). */
+  harnessStoreDir?: string;
+  /** Sidecar ring-buffer URL, e.g. http://127.0.0.1:7900/v1/frame/latest */
+  streamFrameUrl?: string;
 }
 
 export class BrowserSession {
@@ -322,6 +334,8 @@ export class BrowserSession {
   /** The download already attached to a result; later actions must not claim it again. */
   private reportedDownload: { name: string; path: string; bytes: number } | null = null;
   private downloadQueue: Promise<void> = Promise.resolve();
+  private downloadStarted = false;
+  private lastRingSeq = 0;
   /** Tab opened as a popup during the last action (not auto-focused). */
   private lastPopupTabId: string | null = null;
   private pointerDisabled = false;
@@ -351,6 +365,7 @@ export class BrowserSession {
   private readonly actionCache = new ActionCache();
   /** D1/D2/D4 workflow memory. */
   private readonly workflowMemory = new WorkflowMemory();
+  private harnessLoadedFor = "";
   /** F6 per-task navigation allow-list. */
   private readonly navAllow = new NavAllowList();
   private stepCount = 0;
@@ -406,7 +421,7 @@ export class BrowserSession {
     }
     await settlePage(page, 400, 80).catch(() => null);
     const title = await page.title().catch(() => "");
-    const shot = await captureJpeg(page).catch(() => null);
+    const shot = await this.captureShot(page).catch(() => null);
     return {
       url,
       title,
@@ -722,11 +737,12 @@ export class BrowserSession {
   }
 
   /** Settle the page after a mutation, then attach the budget summary when one was hit. */
-  private async finishAction(request: ComputerRequest, result: unknown): Promise<unknown> {
-    this.noteTokens(result);
+  private async finishAction(request: ComputerRequest, incoming: unknown): Promise<unknown> {
+    this.noteTokens(incoming);
+    let result = incoming;
     const waitingOnDialog =
       Boolean(this.pendingDialog) ||
-      (result && typeof result === "object" && "pendingDialog" in result);
+      (incoming && typeof incoming === "object" && "pendingDialog" in incoming);
     const skipSettle =
       waitingOnDialog ||
       request.action === "plan" ||
@@ -750,7 +766,39 @@ export class BrowserSession {
       }
       const settle = raced.value;
       if (settle && result && typeof result === "object") {
-        return { ...result, settle: settle.why, settleMs: settle.ms };
+        result = { ...result, settle: settle.why, settleMs: settle.ms };
+      }
+    }
+    const mutatingClick =
+      request.action === "click" ||
+      request.action === "double_click" ||
+      request.action === "right_click";
+    const batched = request.action === "batch" || (request.actions?.length ?? 0) >= 1;
+    const failed =
+      result &&
+      typeof result === "object" &&
+      ("budget" in result || "error" in result) &&
+      !("ok" in result && (result as { ok?: boolean }).ok);
+    if (
+      mutatingClick &&
+      !batched &&
+      !waitingOnDialog &&
+      !failed &&
+      !this.pendingDialog &&
+      this.page &&
+      !this.page.isClosed()
+    ) {
+      const lateWatch = this.watchDialogHold();
+      const late = await this.raceDialog(
+        new Promise<null>((resolve) => {
+          setTimeout(() => resolve(null), 350);
+        }),
+        lateWatch,
+      );
+      if (late.kind === "dialog") {
+        if (!result || typeof result !== "object") return result;
+        const { pendingDialog, lastDialog, hint } = this.pendingDialogResult(request.action);
+        return { ...result, pendingDialog, lastDialog, hint, verified: false };
       }
     }
     return result;
@@ -956,7 +1004,7 @@ export class BrowserSession {
   private scrubBatchDisconnect(result: Record<string, unknown>): Record<string, unknown> {
     if (!isDisconnectResult(result)) return result;
     const rest = { ...result };
-    delete rest.error;
+    rest.error = undefined;
     return {
       ...rest,
       ok: false,
@@ -1213,7 +1261,7 @@ export class BrowserSession {
 
   private async look(page: Page, action: string): Promise<Record<string, unknown>> {
     const marked = await this.paintShotMarks(page);
-    const image = await captureJpeg(page);
+    const image = await this.captureShot(page);
     return {
       ok: true,
       action: action === "look" || action === "screenshot" || action === "zoom" ? action : "look",
@@ -1289,7 +1337,7 @@ export class BrowserSession {
           height: box.height,
         }));
       const painted = await paintMarksForShot(page, [...visualTargetsToMarks(targets), ...axMarks]);
-      const image = await captureJpeg(page);
+      const image = await this.captureShot(page);
       return {
         marks: painted > 0 ? painted : targets.length,
         elements: visualElementsForModel(targets),
@@ -1336,7 +1384,7 @@ export class BrowserSession {
       if (target) {
         try {
           await dismissConsent(page, target);
-          await page.waitForTimeout(450).catch(() => {});
+          await settlePage(page, 450, 80).catch(() => null);
         } catch {
           // Consent controls can remount; fall through and re-read the tree.
         }
@@ -1371,12 +1419,12 @@ export class BrowserSession {
       const disabledForms = formRefs.filter((ref) => ref.states.includes("disabled"));
       // Google Forms paints every control aria-disabled while hydrating — wait it out.
       if (ready === false || (formRefs.length > 0 && disabledForms.length > 0 && ready !== true)) {
-        await page.waitForTimeout(200).catch(() => {});
+        await settlePage(page, 200, 40).catch(() => null);
         tree = await snapshotPage(page);
         continue;
       }
       if (hasInteractive && !empty) return tree;
-      await page.waitForTimeout(200).catch(() => {});
+      await settlePage(page, 200, 40).catch(() => null);
       tree = await snapshotPage(page);
     }
     return tree;
@@ -1432,7 +1480,7 @@ export class BrowserSession {
       if (consent) {
         try {
           await dismissConsent(page, consent);
-          await page.waitForTimeout(450).catch(() => {});
+          await settlePage(page, 450, 80).catch(() => null);
           tree = await this.waitForAxContent(page, 4_000);
         } catch {
           // Keep the consent tree so the model can click manually.
@@ -1540,7 +1588,7 @@ export class BrowserSession {
             ? visual.marks
             : await this.paintShotMarks(page)
           : 0;
-      const image = visual ? visual.image : await captureJpeg(page);
+      const image = visual ? visual.image : await this.captureShot(page);
       const outline =
         mode === "screenshot_only"
           ? undefined
@@ -1620,10 +1668,10 @@ export class BrowserSession {
   private async autoScrollLazy(page: Page): Promise<void> {
     for (let i = 0; i < 3; i += 1) {
       await page.mouse.wheel(0, 900).catch(() => {});
-      await page.waitForTimeout(180).catch(() => {});
+      await settlePage(page, 180, 40).catch(() => null);
     }
     await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
-    await page.waitForTimeout(120).catch(() => {});
+    await settlePage(page, 120, 40).catch(() => null);
   }
 
   private async treeQuery(page: Page, request: ComputerRequest): Promise<Record<string, unknown>> {
@@ -1679,7 +1727,7 @@ export class BrowserSession {
     }
     if (request.expect && !expected) {
       const marked = await this.paintShotMarks(page);
-      const image = await captureJpeg(page);
+      const image = await this.captureShot(page);
       return {
         ok: true,
         action: "read",
@@ -2028,10 +2076,13 @@ export class BrowserSession {
 
   /** Attach dialog / popup / download side effects that fired during an action. */
   private async withChromeEffects(result: unknown): Promise<unknown> {
-    await Promise.race([
-      this.downloadQueue,
-      new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
-    ]).catch(() => {});
+    if (this.downloadStarted) {
+      await Promise.race([
+        this.downloadQueue,
+        new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+      ]).catch(() => {});
+      this.downloadStarted = false;
+    }
     if (!result || typeof result !== "object") return result;
     const row = { ...(result as Record<string, unknown>) };
     if (this.lastDialog) row.lastDialog = this.lastDialog;
@@ -2155,7 +2206,9 @@ export class BrowserSession {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finished = await Promise.race([
       work.then(() => true),
-      new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ms))),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      }),
     ]);
     if (timer) clearTimeout(timer);
     // Hung work is waited on once; later actions must not each pay the timeout again.
@@ -2878,7 +2931,7 @@ export class BrowserSession {
     };
     if (!expected && this.axMisses >= 2) {
       const marked = await this.paintShotMarks(page);
-      const image = await captureJpeg(page);
+      const image = await this.captureShot(page);
       return (await this.withChromeEffects(
         this.withPending({
           // A focus click that leaves the tree alone is not a failure; a loop or a missed expect is.
@@ -2996,6 +3049,7 @@ export class BrowserSession {
       this.holdDialog(dialog);
     });
     page.on("download", (download) => {
+      this.downloadStarted = true;
       this.downloadQueue = this.downloadQueue.then(() => this.saveDownload(download));
     });
     page.on("filechooser", (chooser) => {
@@ -3115,6 +3169,11 @@ export class BrowserSession {
       const verified = landed.ok && !(landed.httpStatus !== undefined && landed.httpStatus >= 400);
       // Error pages rarely hydrate controls; do not spend the full content wait on them.
       const seen = await this.attachPerception(page, verified ? undefined : 1_000);
+      try {
+        this.restoreHarness(new URL(url || target).hostname);
+      } catch {
+        this.restoreHarness("page");
+      }
       this.runtime.memory = noteProgress(this.runtime.memory, {
         action: "navigate",
         detail: target,
@@ -3366,16 +3425,46 @@ export class BrowserSession {
         domain = "page";
       }
       const labels = Object.keys(mapping);
+      const intent = recipeIntent(request.text || this.taskIntent, labels);
+      const steps = Object.entries(mapping).map(([label, value]) => ({
+        action: "set_field" as const,
+        label,
+        value,
+      }));
       this.recipes.remember({
         domain,
-        intent: recipeIntent(request.text || this.taskIntent, labels),
+        intent,
         healed: 0,
-        steps: Object.entries(mapping).map(([label, value]) => ({
-          action: "set_field" as const,
-          label,
-          value,
-        })),
+        steps,
       });
+      this.workflowMemory.rememberInduced(
+        induceRecipe({
+          domain,
+          goal: intent,
+          steps,
+          labels,
+          provenance: provenanceFor("validated_run", page.url()),
+        }),
+      );
+      this.actionCache.put({
+        instruction: intent,
+        urlHost: domain,
+        urlPath: (() => {
+          try {
+            return new URL(page.url()).pathname || "/";
+          } catch {
+            return "/";
+          }
+        })(),
+        a11yDigest: digestScopedOutline(this.axOutline),
+        steps: steps.map((step) => ({
+          action: "type" as const,
+          query: step.label,
+          text: step.value,
+        })),
+        healed: 0,
+      });
+      this.persistHarness(domain);
     }
     this.invalidateAx();
     const seen = await this.perceive(page, { action: "snapshot" }, { explicit: true });
@@ -3408,6 +3497,75 @@ export class BrowserSession {
 
   saveLogin(domain: string, username: string, password: string): void {
     this.vault.put(domain, username, password);
+  }
+
+  private persistHarness(domain: string): void {
+    const accountId = this.options.accountId ?? "local";
+    saveHarnessSnapshot(
+      {
+        accountId,
+        domain,
+        recipes: this.recipes.entries().filter((row) => row.domain === domain),
+        cache: this.actionCache.entries().filter((row) => row.urlHost === domain),
+        induced: this.workflowMemory.inducedEntries().filter((row) => row.domain === domain),
+        cards: this.workflowMemory.siteCards().filter((row) => row.domain === domain),
+        updatedAt: new Date().toISOString(),
+      },
+      this.options.harnessStoreDir,
+    );
+  }
+
+  private restoreHarness(domain: string): void {
+    const accountId = this.options.accountId ?? "local";
+    const key = `${accountId}::${domain}`;
+    if (this.harnessLoadedFor === key) return;
+    const snap = loadHarnessSnapshot(accountId, domain, this.options.harnessStoreDir);
+    this.recipes.load(snap.recipes);
+    this.actionCache.load(snap.cache);
+    this.workflowMemory.loadInduced(snap.induced);
+    this.workflowMemory.loadCards(snap.cards);
+    this.harnessLoadedFor = key;
+  }
+
+  private async captureShot(page: Page): Promise<{ data: string; bytes: number }> {
+    const ring = await this.readRingFrame();
+    return captureJpeg(
+      page,
+      ring
+        ? {
+            ring,
+            preActionDamageSeq: this.lastRingSeq,
+            actionDoneAtMs: Date.now() - 5_000,
+          }
+        : undefined,
+    ).then((shot) => {
+      if (ring) this.lastRingSeq = ring.damageSeq;
+      return shot;
+    });
+  }
+
+  private async readRingFrame(): Promise<import("./a11y-browser.ts").RingBufferFrame | null> {
+    const url =
+      this.options.streamFrameUrl?.trim() || process.env.AGENTOS_STREAM_FRAME_URL?.trim() || "";
+    if (!url) return null;
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(400) });
+      if (!response.ok) return null;
+      const body = (await response.json()) as {
+        damageSeq?: number;
+        capturedAtMs?: number;
+        jpegBase64?: string;
+      };
+      if (!body.jpegBase64 || typeof body.damageSeq !== "number") return null;
+      return {
+        damageSeq: body.damageSeq,
+        capturedAtMs: body.capturedAtMs ?? Date.now(),
+        bytes: body.jpegBase64.length,
+        jpegBase64: body.jpegBase64,
+      };
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -3549,7 +3707,7 @@ export class BrowserSession {
       if (!this.axSnapshot) this.axSnapshot = await snapshotPage(page);
       const boxes = await refBoxes(page, this.axSnapshot.refs);
       const count = await paintMarks(page, boxes);
-      const image = await captureJpeg(page);
+      const image = await this.captureShot(page);
       return {
         ok: count > 0,
         action: "marks",
@@ -3582,20 +3740,55 @@ export class BrowserSession {
       }
       const intent =
         request.text || this.taskIntent || recipeIntent(undefined, Object.keys(this.formIntent));
-      const recipe = this.recipes.lookup(domain, intent);
-      if (!recipe) return { ok: false, action: "replay", error: "no saved recipe for this page" };
+      this.restoreHarness(domain);
+      const digest = digestScopedOutline(this.axOutline);
+      const cached = this.actionCache.get(intent, page.url(), digest);
+      const recipe =
+        this.recipes.lookup(domain, intent) ?? this.workflowMemory.lookupRecipe(domain, intent);
+      if (!recipe && !cached) {
+        return { ok: false, action: "replay", error: "no saved recipe for this page" };
+      }
+      if (cached && !cacheReplayAllowed(cached, page.url(), digest)) {
+        return {
+          ok: false,
+          action: "replay",
+          error: "cached trajectory URL or accessibility digest no longer matches; re-resolve live",
+        };
+      }
       const model = await buildFormModel(page);
       const labels = model.fields.map((field) => field.label);
       let healed = 0;
       const results = [];
-      for (const step of recipe.steps) {
+      const steps = recipe?.steps ?? [];
+      for (const [index, step] of steps.entries()) {
         const wanted = step.label ?? "";
-        const label = healLabel(wanted, labels) ?? wanted;
+        let label = healLabel(wanted, labels) ?? wanted;
+        let one = await setField(page, { label, value: step.value ?? "" });
+        if (!one.ok) {
+          const live = await buildFormModel(page);
+          const liveLabels = live.fields.map((field) => field.label);
+          label = healLabel(wanted, liveLabels) ?? label;
+          one = await setField(page, { label, value: step.value ?? "" });
+          if (one.ok && cached) {
+            this.actionCache.healStep(cached.key, index, {
+              action: "type",
+              query: label,
+              text: step.value ?? "",
+            });
+          }
+        }
         if (label !== wanted) healed += 1;
-        const one = await setField(page, { label, value: step.value ?? "" });
         results.push({ ok: one.ok, label: one.label });
       }
-      return { ok: results.every((row) => row.ok), action: "replay", healed, results };
+      this.persistHarness(domain);
+      const hints = formatRecipesForPrompt(this.workflowMemory.retrieve(domain, intent));
+      return {
+        ok: results.every((row) => row.ok),
+        action: "replay",
+        healed,
+        results,
+        ...(hints ? { hint: hints } : {}),
+      };
     }
     if (request.action === "read_pdf") {
       const file = request.paths?.[0] || request.text || "";

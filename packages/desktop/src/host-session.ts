@@ -17,6 +17,7 @@ import {
   screen,
   systemPreferences,
 } from "electron";
+import { tryHostBrowserCdp } from "./host-browser-cdp";
 import {
   CONFIRM_CATEGORIES,
   type ConfirmCategory,
@@ -44,7 +45,12 @@ import {
 } from "./host-computer";
 import { createHostDriver } from "./host-driver";
 import { createIconDetector } from "./host-icons";
-import { type HostMarkBox, mergeMarks, paintMarks } from "./host-marks";
+import {
+  type HostMarkBox,
+  type HostMark as PaintedHostMark,
+  mergeMarks,
+  paintMarks,
+} from "./host-marks";
 
 export interface HostPublicState {
   optedIn: boolean;
@@ -158,7 +164,15 @@ export function createHostSession(options: {
   const recentClicks: { last: { x: number; y: number; at: number; name: string } | null } = {
     last: null,
   };
-  const screenMarks: { list: import("./host-computer").HostMark[] } = { list: [] };
+  const screenMarks: { list: PaintedHostMark[]; generation?: number } = {
+    list: [],
+  };
+  let captureGeneration = 0;
+  let cachedSources: {
+    at: number;
+    sources: Awaited<ReturnType<typeof desktopCapturer.getSources>>;
+  } | null = null;
+  let lastPerceiveHash = "";
   let cachedElements: {
     items: import("./host-computer").HostElement[];
     at: number;
@@ -544,11 +558,16 @@ export function createHostSession(options: {
       throw new Error("Host control is off, so this computer's screen was not captured.");
     const physicalW = Math.max(1, Math.round(display.dipWidth * (display.scaleFactor || 1)));
     const physicalH = Math.max(1, Math.round(display.dipHeight * (display.scaleFactor || 1)));
-    const sources = await desktopCapturer.getSources({
-      types: ["screen"],
-      thumbnailSize: { width: physicalW, height: physicalH },
-      fetchWindowIcons: false,
-    });
+    const now = Date.now();
+    const sources =
+      cachedSources && now - cachedSources.at < 250
+        ? cachedSources.sources
+        : await desktopCapturer.getSources({
+            types: ["screen"],
+            thumbnailSize: { width: physicalW, height: physicalH },
+            fetchWindowIcons: false,
+          });
+    cachedSources = { at: now, sources };
     const source =
       sources.find((item) => item.display_id === display.id) ??
       sources[display.index] ??
@@ -567,15 +586,26 @@ export function createHostSession(options: {
       jpeg = resized.toJPEG(quality);
     }
     const thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
+    const bitmap = Buffer.from(resized.toBitmap());
+    const pixelHash = frameSample(bitmap, {
+      width: scaled.width,
+      height: scaled.height,
+      channels: 4,
+    });
     let perception: Awaited<ReturnType<typeof labelScreen>> = { marks: [] };
     try {
-      perception = await labelScreen(
-        display,
-        source.thumbnail,
-        resized,
-        scaled.width,
-        scaled.height,
-      );
+      if (pixelHash && pixelHash === lastPerceiveHash && screenMarks.list.length) {
+        perception = { marks: screenMarks.list };
+      } else {
+        perception = await labelScreen(
+          display,
+          source.thumbnail,
+          resized,
+          scaled.width,
+          scaled.height,
+        );
+        lastPerceiveHash = pixelHash;
+      }
     } catch {
       // A labeling failure must not undo a click that already happened.
       perception = { marks: [] };
@@ -583,7 +613,6 @@ export function createHostSession(options: {
     const marks = perception.marks;
     let marked = jpeg;
     if (marks.length) {
-      const bitmap = Buffer.from(resized.toBitmap());
       paintMarks(bitmap, scaled.width, scaled.height, marks);
       const painted = nativeImage.createFromBitmap(bitmap, {
         width: scaled.width,
@@ -591,12 +620,15 @@ export function createHostSession(options: {
       });
       marked = painted.toJPEG(Math.max(quality, 55));
     }
+    captureGeneration += 1;
     return {
       jpeg: marked,
       thumb,
       width: scaled.width,
       height: scaled.height,
       marks,
+      hash: pixelHash,
+      generation: captureGeneration,
       ...(perception.rawElements ? { rawElements: perception.rawElements } : {}),
       ...(perception.frontWindow ? { frontWindow: perception.frontWindow } : {}),
     };
@@ -616,9 +648,8 @@ export function createHostSession(options: {
     if (process.platform !== "win32") return { marks: [] };
     mkdirSync(markDir, { recursive: true });
     // Unique names: the previous OCR or detector may still hold the last file open.
-    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const fullPath = join(markDir, `full-${stamp}.jpg`);
-    const shotPath = join(markDir, `shot-${stamp}.jpg`);
+    const fullPath = join(markDir, `full-${display.id || display.index}.jpg`);
+    const shotPath = join(markDir, `shot-${display.id || display.index}.jpg`);
     const fullSize = full.getSize();
     try {
       writeFileSync(fullPath, full.toJPEG(72));
@@ -759,6 +790,7 @@ export function createHostSession(options: {
       hash,
       recent: recentClicks,
       marks: screenMarks,
+      captureGeneration,
       halted: () => halted,
       pollUser: () => {
         const kind = pendingUser;
@@ -775,8 +807,9 @@ export function createHostSession(options: {
           jpegBase64: shot.jpeg.toString("base64"),
           width: shot.width,
           height: shot.height,
-          hash: frameSample(shot.jpeg),
+          hash: shot.hash ?? frameSample(shot.jpeg),
           marks: shot.marks,
+          generation: shot.generation,
           ...(shot.rawElements ? { rawElements: shot.rawElements } : {}),
           ...(shot.frontWindow ? { frontWindow: shot.frontWindow } : {}),
         };
@@ -802,6 +835,22 @@ export function createHostSession(options: {
         botTypedAt = now;
         botClickedAt = now;
         await driver.button(button, count);
+      },
+      uiaAct: async (input) => {
+        const front = await driver.frontWindow().catch(() => "");
+        if (input.pattern === "invoke") {
+          const cdp = await tryHostBrowserCdp(front, { action: "click", element: input.name });
+          if (cdp?.ok) return { ok: true, used: "invoke" };
+        }
+        if (input.pattern === "setvalue") {
+          const cdp = await tryHostBrowserCdp(front, {
+            action: "type",
+            element: input.name,
+            ...(input.value !== undefined ? { text: input.value } : {}),
+          });
+          if (cdp?.ok) return { ok: true, used: "setvalue" };
+        }
+        return driver.uiaAct(input);
       },
       drag: async (path, delayMs) => {
         invalidateElementsCache();

@@ -253,7 +253,10 @@ elif command -v openbox >/dev/null 2>&1; then
   nohup env DISPLAY=":$display" openbox --sm-disable \
     >"$state_dir/openbox-$bot_id.log" 2>&1 9>&- &
   echo $! >"$wm_pid_file"
-  sleep 0.35
+  for _ in $(seq 1 20); do
+    kill -0 "$(cat "$wm_pid_file")" 2>/dev/null && DISPLAY=":$display" xprop -root _NET_SUPPORTING_WM_CHECK >/dev/null 2>&1 && break
+    sleep 0.05
+  done
 fi
 
 tint2_pid_file="$state_dir/tint2-$bot_id.pid"

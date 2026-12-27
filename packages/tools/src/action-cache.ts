@@ -42,7 +42,11 @@ export class ActionCache {
   put(entry: Omit<CacheEntry, "key" | "updatedAt"> & { key?: string }): CacheEntry {
     const key =
       entry.key ??
-      ActionCache.cacheKey(entry.instruction, `https://${entry.urlHost}${entry.urlPath}`, entry.a11yDigest);
+      ActionCache.cacheKey(
+        entry.instruction,
+        `https://${entry.urlHost}${entry.urlPath}`,
+        entry.a11yDigest,
+      );
     const row: CacheEntry = {
       ...entry,
       key,
@@ -83,6 +87,13 @@ export class ActionCache {
 
   entries(): CacheEntry[] {
     return [...this.rows.values()];
+  }
+
+  load(entries: readonly CacheEntry[]): void {
+    for (const entry of entries) {
+      if (!entry?.key) continue;
+      this.rows.set(entry.key, { ...entry, steps: [...entry.steps] });
+    }
   }
 }
 

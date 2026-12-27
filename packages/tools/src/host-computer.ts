@@ -239,7 +239,16 @@ export interface HostActuator {
     marks?: HostMark[];
     rawElements?: HostElement[];
     frontWindow?: string;
+    generation?: number;
   }>;
+  /** Native UIA pattern action. Returns used pattern or "fallback" when unsupported. */
+  uiaAct?(input: {
+    name: string;
+    pattern: "invoke" | "setvalue" | "select";
+    value?: string;
+    x?: number;
+    y?: number;
+  }): Promise<{ ok: boolean; used: string }>;
   pointer(): Promise<{ x: number; y: number; dipX: number; dipY: number }>;
   move(
     path: Array<{ x: number; y: number; dipX: number; dipY: number }>,
@@ -289,7 +298,9 @@ export interface HostExecState {
     last: { x: number; y: number; at: number; name: string; toggled?: boolean } | null;
   };
   /** Marks drawn on the latest screenshot, kept between calls so mark:N can be clicked. */
-  marks?: { list: HostMark[] };
+  marks?: { list: HostMark[]; generation?: number };
+  /** Monotonic capture id. mark:N clicks older than this generation are rejected. */
+  captureGeneration?: number;
   halted: () => boolean;
   pollUser: () => "mouse" | "key" | null;
 }
@@ -314,8 +325,46 @@ export interface HostExecResult {
   output?: string;
   frontWindow?: string;
   screenSize?: string;
+  captureGeneration?: number;
+  diff?: { added: string[]; removed: string[]; renamed: string[] };
+  batchStopped?: { step: number; reason: string };
   completed: Array<{ action: string; summary: string; durationMs?: number }>;
   pending?: HostStep;
+}
+
+/**
+ * Stop a host batch when a step fails, the screen did not change, or a toggle did not flip.
+ */
+export function hostBatchStopReason(
+  step: { action?: string },
+  result: {
+    ok?: boolean;
+    verified?: boolean;
+    unchanged?: boolean;
+    error?: string;
+    summary?: string;
+    paused?: boolean;
+    stopped?: boolean;
+  },
+): string | null {
+  if (result.paused) return "paused";
+  if (result.stopped) return "stopped";
+  if (result.ok === false) return result.error || result.summary || "step failed";
+  const action = step.action ?? "";
+  if (action === "screenshot" || action === "move" || action === "wait" || action === "elements") {
+    return null;
+  }
+  if (result.verified === false) {
+    if (typeof result.summary === "string" && /did NOT change state/i.test(result.summary)) {
+      return "toggle did not flip";
+    }
+    if (result.unchanged) return "screen unchanged with no window or control change";
+    return "step unverified";
+  }
+  if (result.unchanged && result.verified !== true) {
+    return "screen unchanged with no window or control change";
+  }
+  return null;
 }
 
 const ACTION_ALIASES: Record<string, string> = {
@@ -571,15 +620,139 @@ export function downscaleSize(
   };
 }
 
-export function frameSample(bytes: Uint8Array): string {
+export interface FrameBitmap {
+  width: number;
+  height: number;
+  /** Packed pixels. 4 = BGRA/RGBA, 3 = BGR/RGB, 1 = gray. */
+  channels?: number;
+}
+
+/**
+ * Downscaled 8×8 block average hash. Pass a bitmap when pixels are available;
+ * JPEG/compressed bytes are hashed in full only as a last-resort fallback.
+ */
+export function frameSample(bytes: Uint8Array, bitmap?: FrameBitmap): string {
+  if (bitmap && bitmap.width > 0 && bitmap.height > 0 && bytes.length > 0) {
+    return blockPerceptualHash(bytes, bitmap.width, bitmap.height, bitmap.channels ?? 4);
+  }
   if (bytes.length === 0) return "0";
   let hash = 2166136261;
-  const step = Math.max(1, Math.floor(bytes.length / 64));
-  for (let index = 0; index < bytes.length; index += step) {
+  for (let index = 0; index < bytes.length; index += 1) {
     hash ^= bytes[index] ?? 0;
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0).toString(16);
+}
+
+export function blockPerceptualHash(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  channels = 4,
+): string {
+  const grid = 8;
+  const blocks = new Array<number>(grid * grid).fill(0);
+  const counts = new Array<number>(grid * grid).fill(0);
+  const stride = Math.max(1, channels);
+  for (let y = 0; y < height; y += 1) {
+    const by = Math.min(grid - 1, Math.floor((y * grid) / height));
+    for (let x = 0; x < width; x += 1) {
+      const bx = Math.min(grid - 1, Math.floor((x * grid) / width));
+      const offset = (y * width + x) * stride;
+      const b = pixels[offset] ?? 0;
+      const g = stride > 1 ? (pixels[offset + 1] ?? b) : b;
+      const r = stride > 2 ? (pixels[offset + 2] ?? b) : b;
+      const luma = (r * 3 + g * 6 + b) / 10;
+      const slot = by * grid + bx;
+      blocks[slot] = (blocks[slot] ?? 0) + luma;
+      counts[slot] = (counts[slot] ?? 0) + 1;
+    }
+  }
+  const averages = blocks.map((sum, index) => sum / Math.max(1, counts[index] ?? 1));
+  const mean = averages.reduce((acc, value) => acc + value, 0) / averages.length;
+  let bits = 0n;
+  for (let index = 0; index < averages.length; index += 1) {
+    if ((averages[index] ?? 0) >= mean) bits |= 1n << BigInt(index);
+  }
+  const meanByte = Math.max(0, Math.min(255, Math.round(mean)));
+  return `${bits.toString(16).padStart(16, "0")}${meanByte.toString(16).padStart(2, "0")}`;
+}
+
+export interface HostA11yDiff {
+  added: string[];
+  removed: string[];
+  renamed: string[];
+}
+
+function hostControlKey(control: { name: string; role?: string }): string {
+  return `${(control.role ?? "").trim()}::${control.name.trim()}`.toLowerCase();
+}
+
+function hostControlsNear(
+  a: { role?: string; x?: number; y?: number },
+  b: { role?: string; x?: number; y?: number },
+): boolean {
+  if (a.x === undefined || a.y === undefined || b.x === undefined || b.y === undefined) {
+    return (a.role ?? "") === (b.role ?? "");
+  }
+  return Math.hypot(a.x - b.x, a.y - b.y) <= 24 && (a.role ?? "") === (b.role ?? "");
+}
+
+export function diffHostControls(
+  before: readonly HostElement[],
+  after: readonly HostElement[],
+): HostA11yDiff {
+  const beforeKeys = new Map(before.map((row) => [hostControlKey(row), row]));
+  const afterKeys = new Map(after.map((row) => [hostControlKey(row), row]));
+  const added: string[] = [];
+  const removed: string[] = [];
+  const renamed: string[] = [];
+  const consumedBefore = new Set<string>();
+  const consumedAfter = new Set<string>();
+
+  for (const [key, prev] of beforeKeys) {
+    if (afterKeys.has(key)) {
+      consumedBefore.add(key);
+      consumedAfter.add(key);
+      continue;
+    }
+    const match = after.find(
+      (row) =>
+        !consumedAfter.has(hostControlKey(row)) &&
+        hostControlsNear(prev, row) &&
+        row.name.trim() !== prev.name.trim(),
+    );
+    if (match) {
+      renamed.push(`${prev.name} -> ${match.name}`);
+      consumedBefore.add(key);
+      consumedAfter.add(hostControlKey(match));
+    }
+  }
+
+  for (const [key, row] of afterKeys) {
+    if (!consumedAfter.has(key) && !beforeKeys.has(key)) added.push(row.name);
+  }
+  for (const [key, row] of beforeKeys) {
+    if (!consumedBefore.has(key) && !afterKeys.has(key)) removed.push(row.name);
+  }
+
+  return {
+    added: added.slice(0, 12),
+    removed: removed.slice(0, 12),
+    renamed: renamed.slice(0, 12),
+  };
+}
+
+export function formatHostA11yDiff(diff: HostA11yDiff): string {
+  const parts: string[] = [];
+  if (diff.renamed.length) parts.push(`renamed: ${diff.renamed.join("; ")}`);
+  if (diff.added.length) parts.push(`added: ${diff.added.join(", ")}`);
+  if (diff.removed.length) parts.push(`removed: ${diff.removed.join(", ")}`);
+  return parts.join(". ");
+}
+
+export function hostA11yDiffEmpty(diff: HostA11yDiff): boolean {
+  return diff.added.length === 0 && diff.removed.length === 0 && diff.renamed.length === 0;
 }
 
 export function shouldAttachCapture(input: {
@@ -1454,6 +1627,9 @@ export async function executeHostRequest(
   let launchPending = false;
   let beforeElementsSig: string | null = null;
   let afterElementsSig: string | null = null;
+  let beforeElements: HostElement[] | null = null;
+  let afterElements: HostElement[] | null = null;
+  let batchStopped: HostExecResult["batchStopped"];
   const frontBefore = (await actuator.frontWindow().catch(() => "")).trim();
   let currentFront = frontBefore;
   let capturedFrontWindow = "";
@@ -1542,11 +1718,18 @@ export async function executeHostRequest(
       ) {
         elementsSnapshot = await actuator.elements().catch(() => null);
         if (elementsSnapshot && beforeElementsSig === null) {
+          beforeElements = elementsSnapshot;
           beforeElementsSig = elementsSignature(elementsSnapshot);
         }
       }
 
       if (step.mark && ELEMENT_ACTIONS.has(step.action)) {
+        const currentGen = state.captureGeneration ?? state.marks?.generation ?? 0;
+        const markGen = state.marks?.generation ?? 0;
+        if (currentGen > 0 && markGen > 0 && markGen < currentGen) {
+          const error = `Mark ${step.mark} is from capture ${markGen}, but the current screen is capture ${currentGen}. Take a fresh screenshot and click the new mark.`;
+          return stoppedResult(error, frame, hash, completed, { error, verified: false });
+        }
         const hit = state.marks?.list.find((item) => item.id === step.mark);
         if (!hit) {
           const known = (state.marks?.list ?? [])
@@ -1594,7 +1777,10 @@ export async function executeHostRequest(
         }
         const view = await ensureFrame();
         const found = elementsSnapshot ?? (await actuator.elements());
-        if (beforeElementsSig === null) beforeElementsSig = elementsSignature(found);
+        if (beforeElementsSig === null) {
+          beforeElements = found;
+          beforeElementsSig = elementsSignature(found);
+        }
         const hit = matchHostElement(found, step.element);
         const center = hit ? elementCenter(hit) : null;
         const point =
@@ -1662,6 +1848,13 @@ export async function executeHostRequest(
         if (shot.frontWindow) {
           currentFront = shot.frontWindow;
           capturedFrontWindow = shot.frontWindow;
+        }
+        if (shot.rawElements) {
+          afterElements = shot.rawElements;
+          if (beforeElementsSig === null) {
+            beforeElements = shot.rawElements;
+            beforeElementsSig = elementsSignature(shot.rawElements);
+          }
         }
         completed.push({ action: step.action, summary: shot.summary });
       } else if (step.action === "windows") {
@@ -1745,7 +1938,14 @@ export async function executeHostRequest(
           await actuator.button("left", 1);
           await actuator.wait?.(100);
         }
-        await actuator.typeText(step.text ?? "");
+        let typedByPattern = false;
+        if (clickedName && actuator.uiaAct && step.text) {
+          const pattern = await actuator
+            .uiaAct({ name: clickedName, pattern: "setvalue", value: step.text })
+            .catch(() => ({ ok: false, used: "fallback" }));
+          typedByPattern = pattern.ok && pattern.used !== "fallback";
+        }
+        if (!typedByPattern) await actuator.typeText(step.text ?? "");
         const followKey = keyTokens(step.key) ?? (step.submit ? ["enter"] : null);
         if (followKey) {
           await actuator.key(followKey);
@@ -1832,10 +2032,40 @@ export async function executeHostRequest(
             step.action === "double_click" ||
             step.action === "right_click"
           ) {
-            const button =
-              step.action === "right_click" || step.button === "right" ? "right" : "left";
-            const count = step.action === "double_click" ? 2 : 1;
-            await actuator.button(button, count);
+            let patterned = false;
+            if (
+              step.action === "click" &&
+              clickedName &&
+              actuator.uiaAct &&
+              step.button !== "right"
+            ) {
+              const pattern = await actuator
+                .uiaAct({
+                  name: clickedName,
+                  pattern: "invoke",
+                  x: target.x,
+                  y: target.y,
+                })
+                .catch(() => ({ ok: false, used: "fallback" }));
+              patterned = pattern.ok && pattern.used !== "fallback";
+              if (!patterned) {
+                const selected = await actuator
+                  .uiaAct({
+                    name: clickedName,
+                    pattern: "select",
+                    x: target.x,
+                    y: target.y,
+                  })
+                  .catch(() => ({ ok: false, used: "fallback" }));
+                patterned = selected.ok && selected.used !== "fallback";
+              }
+            }
+            if (!patterned) {
+              const button =
+                step.action === "right_click" || step.button === "right" ? "right" : "left";
+              const count = step.action === "double_click" ? 2 : 1;
+              await actuator.button(button, count);
+            }
             currentFront = await waitForHostSettle(actuator, currentFront, 180);
           }
           const verb =
@@ -1935,7 +2165,7 @@ export async function executeHostRequest(
       if (
         capturePlan(step.action) === "compare" &&
         step.action !== "screenshot" &&
-        (isLastStep || nextStepNeedsMarks)
+        (isLastStep || nextStepNeedsMarks || steps.length > 1)
       ) {
         const shot = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
         if (shot.ok) {
@@ -1943,8 +2173,15 @@ export async function executeHostRequest(
           hash = shot.hash;
           unchanged = shot.unchanged;
           if (shot.image) image = shot.image;
-          if (shot.rawElements && beforeElementsSig !== null) {
-            afterElementsSig = elementsSignature(shot.rawElements);
+          if (shot.rawElements) {
+            afterElements = shot.rawElements;
+            if (beforeElementsSig !== null) {
+              afterElementsSig = elementsSignature(shot.rawElements);
+            }
+          }
+          if (typeof shot.generation === "number") {
+            state.captureGeneration = shot.generation;
+            if (state.marks) state.marks.generation = shot.generation;
           }
           if (shot.frontWindow) {
             currentFront = shot.frontWindow;
@@ -1964,11 +2201,42 @@ export async function executeHostRequest(
           step.action === "key")
       ) {
         const postEls = await actuator.elements().catch(() => null);
-        if (postEls) afterElementsSig = elementsSignature(postEls);
+        if (postEls) {
+          afterElements = postEls;
+          afterElementsSig = elementsSignature(postEls);
+        }
       }
       const pushedEntry = completed[completedCountBefore];
       if (pushedEntry && pushedEntry.durationMs === undefined) {
         pushedEntry.durationMs = Math.max(0, Date.now() - stepStartedAt);
+      }
+      if (steps.length > 1 && stepIndex < steps.length - 1) {
+        const windowChangedNow = Boolean(
+          frontBefore && currentFront && frontBefore !== currentFront,
+        );
+        const controlsChangedNow =
+          beforeElementsSig !== null &&
+          afterElementsSig !== null &&
+          beforeElementsSig !== afterElementsSig;
+        const stepVerified =
+          explicitVerified ??
+          (step.action === "click" ||
+          step.action === "double_click" ||
+          step.action === "right_click" ||
+          step.action === "type" ||
+          step.action === "key"
+            ? !unchanged || windowChangedNow || controlsChangedNow
+            : undefined);
+        const reason = hostBatchStopReason(step, {
+          ok: true,
+          ...(stepVerified !== undefined ? { verified: stepVerified } : {}),
+          ...(unchanged ? { unchanged: true } : {}),
+          summary: pushedEntry?.summary,
+        });
+        if (reason) {
+          batchStopped = { step: stepIndex, reason };
+          break;
+        }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -2026,14 +2294,15 @@ export async function executeHostRequest(
       ? " The screenshot looks the same, and no active-window or control change was detected. Do not click the same spot again blindly: call elements or check for a blocking dialog or unfocused window before deciding."
       : "";
   const baseSummary = completed.map((step) => step.summary).join(" ") || "No host action.";
-  const legend =
-    capturedThisCall && state.marks?.list.length
-      ? ` Marks: ${state.marks.list.map((mark) => `${mark.id} ${mark.name}`).join("; ")}.`
-      : "";
-  const summary = `${baseSummary}${windowNote}${baseSummary.includes("now reads") ? "" : unchangedHint}${legend}`;
+  const diff =
+    beforeElements && afterElements ? diffHostControls(beforeElements, afterElements) : undefined;
+  const diffNote = diff && !hostA11yDiffEmpty(diff) ? ` Controls ${formatHostA11yDiff(diff)}.` : "";
+  const summary = `${baseSummary}${windowNote}${diffNote}${baseSummary.includes("now reads") ? "" : unchangedHint}`;
   return {
-    ok: true,
-    summary,
+    ok: !batchStopped,
+    summary: batchStopped
+      ? `${summary} Batch stopped at step ${batchStopped.step + 1}: ${batchStopped.reason}.`
+      : summary,
     ...(verified !== undefined ? { verified } : {}),
     frame,
     hash,
@@ -2053,6 +2322,9 @@ export async function executeHostRequest(
     ...(output !== undefined ? { output } : {}),
     ...(frontWindow ? { frontWindow } : {}),
     ...(screenSize ? { screenSize } : {}),
+    ...(state.captureGeneration ? { captureGeneration: state.captureGeneration } : {}),
+    ...(diff && !hostA11yDiffEmpty(diff) ? { diff } : {}),
+    ...(batchStopped ? { batchStopped, error: batchStopped.reason, verified: false } : {}),
   };
 }
 
@@ -2141,6 +2413,7 @@ async function takeScreenshot(
       marks?: HostMark[];
       rawElements?: HostElement[];
       frontWindow?: string;
+      generation?: number;
       summary: string;
     }
   | { ok: false; error: string }
@@ -2150,6 +2423,10 @@ async function takeScreenshot(
   const shot = await actuator.capture(display);
   const frame = makeFrame(display, shot.width, shot.height);
   if (state.marks && shot.marks) state.marks.list = shot.marks;
+  const generation =
+    typeof shot.generation === "number" ? shot.generation : (state.captureGeneration ?? 0) + 1;
+  state.captureGeneration = generation;
+  if (state.marks) state.marks.generation = generation;
   const decision = shouldAttachCapture({
     reason: "explicit",
     previousHash,
@@ -2170,6 +2447,7 @@ async function takeScreenshot(
     ...(shot.marks ? { marks: shot.marks } : {}),
     ...(shot.rawElements ? { rawElements: shot.rawElements } : {}),
     ...(shot.frontWindow ? { frontWindow: shot.frontWindow } : {}),
+    generation,
     ...(decision.attach
       ? {
           image: {

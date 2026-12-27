@@ -312,7 +312,7 @@ export class KubernetesVMManager implements VMManager {
     return await this.provisionVM(accountId);
   }
 
-  async suspendVM(vmId: string): Promise<void> {
+  async suspendVM(vmId: string, _options?: { deep?: boolean }): Promise<void> {
     this.podName(vmId);
     await this.api
       .deleteNamespacedPod({

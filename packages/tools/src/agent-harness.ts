@@ -53,6 +53,14 @@ export class RecipeBook {
       null
     );
   }
+
+  entries(): FlowRecipe[] {
+    return [...this.recipes.values()];
+  }
+
+  load(recipes: readonly FlowRecipe[]): void {
+    for (const recipe of recipes) this.remember(recipe);
+  }
 }
 
 /** Map a drifted label onto the closest current label. */

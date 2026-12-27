@@ -1020,6 +1020,31 @@ export function selectFreshRingFrame(
   return { data: ring.jpegBase64, bytes: ring.jpegBase64.length };
 }
 
+async function fetchSidecarRingFrame(): Promise<{
+  ring: RingBufferFrame;
+  preActionDamageSeq: number;
+} | null> {
+  const url = process.env.AGENTOS_STREAM_FRAME_URL?.trim();
+  if (!url) return null;
+  const response = await fetch(url, { signal: AbortSignal.timeout(400) });
+  if (!response.ok) return null;
+  const body = (await response.json()) as {
+    damageSeq?: number;
+    capturedAtMs?: number;
+    jpegBase64?: string;
+  };
+  if (!body.jpegBase64 || typeof body.damageSeq !== "number") return null;
+  return {
+    ring: {
+      damageSeq: body.damageSeq,
+      capturedAtMs: body.capturedAtMs ?? Date.now(),
+      bytes: body.jpegBase64.length,
+      jpegBase64: body.jpegBase64,
+    },
+    preActionDamageSeq: Math.max(0, body.damageSeq - 1),
+  };
+}
+
 export async function captureJpeg(
   page: Page,
   ringCheck?: { ring: RingBufferFrame | null; preActionDamageSeq: number; actionDoneAtMs: number },
@@ -1031,6 +1056,12 @@ export async function captureJpeg(
       ringCheck.actionDoneAtMs,
     );
     if (fast) return fast;
+  } else {
+    const fetched = await fetchSidecarRingFrame().catch(() => null);
+    if (fetched) {
+      const fast = selectFreshRingFrame(fetched.ring, fetched.preActionDamageSeq, 0);
+      if (fast) return fast;
+    }
   }
   const buffer = await page.screenshot({ type: "jpeg", quality: 40, scale: "css", timeout: 5_000 });
   const data = buffer.toString("base64");
@@ -1266,9 +1297,9 @@ function parseTimeParts(raw: string): {
   const m12 = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(text);
   const m24 = /^(\d{1,2}):(\d{2})$/.exec(text);
   if (m12) {
-    const hour12 = m12[1]!.padStart(2, "0");
-    const minute = m12[2]!;
-    const ampm = m12[3]!.toUpperCase();
+    const hour12 = (m12[1] ?? "").padStart(2, "0");
+    const minute = m12[2] ?? "";
+    const ampm = (m12[3] ?? "").toUpperCase();
     let hour = Number(hour12);
     if (ampm === "PM" && hour < 12) hour += 12;
     if (ampm === "AM" && hour === 12) hour = 0;
@@ -1281,7 +1312,7 @@ function parseTimeParts(raw: string): {
   }
   if (!m24) return null;
   const hour = Number(m24[1]);
-  const minute = m24[2]!;
+  const minute = m24[2] ?? "";
   const hour24 = String(hour).padStart(2, "0");
   let ampm = "AM";
   let hour12 = hour;

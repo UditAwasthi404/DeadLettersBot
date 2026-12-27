@@ -48,7 +48,25 @@ export {
 } from "./run-telemetry.ts";
 export type { RunTelemetry, FeatureFlags, FailureClass } from "./run-telemetry.ts";
 export { placeMarksNonOverlapping, colorForRole, badgesNonOverlapping } from "./mark-placement.ts";
-export { noteLoop, emptyLoop, loopForceHint } from "./loop-detect.ts";
+export {
+  noteLoop,
+  emptyLoop,
+  loopForceHint,
+  noteOscillation,
+  emptyOscillation,
+} from "./loop-detect.ts";
+export {
+  GUI_EVAL_TASKS,
+  liveGuiEvalEnabled,
+  runLiveGuiEvalSuite,
+  scoreGuiFinal,
+  scoreGuiSubgoals,
+} from "./gui-eval.ts";
+export {
+  loadHarnessSnapshot,
+  saveHarnessSnapshot,
+  cacheReplayAllowed,
+} from "./harness-store.ts";
 export {
   WEBVOYAGER_SUBSET_TASKS,
   runSubsetBaselineDry,

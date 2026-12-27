@@ -57,7 +57,7 @@ export class NoopVMManager implements VMManager {
   async wakeVM(vmId: string): Promise<VMInfo> {
     return { vmId, accountId: "", status: "terminated" };
   }
-  async suspendVM(_vmId: string): Promise<void> {}
+  async suspendVM(_vmId: string, _options?: { deep?: boolean }): Promise<void> {}
   async terminateVM(_vmId: string): Promise<void> {}
   async getVMStatus(vmId: string): Promise<VMInfo> {
     return { vmId, accountId: "", status: "terminated" };
@@ -388,6 +388,9 @@ export class DockerVMManager implements VMManager {
           this.containerCreateOptions(name, "none", { "agentos.prewarm": "true" }),
         );
         await container.start();
+        await this.prewarmDesktop(container).catch((err: unknown) =>
+          console.warn("[vm-manager] desktop prewarm failed", err),
+        );
         ready += 1;
       }
     });
@@ -623,13 +626,28 @@ export class DockerVMManager implements VMManager {
     return this.getVMStatus(vmId);
   }
 
-  async suspendVM(vmId: string): Promise<void> {
+  async suspendVM(vmId: string, options?: { deep?: boolean }): Promise<void> {
     const container = this.docker.getContainer(vmId);
     const info = await container.inspect().catch((err: unknown) => {
       if ((err as { statusCode?: number }).statusCode === 404) return null;
       throw err;
     });
-    if (info?.State?.Running) await container.stop({ t: 10 });
+    if (!info?.State?.Running) return;
+    if (options?.deep) {
+      if (info.State?.Paused) await container.unpause().catch(() => undefined);
+      await container.stop({ t: 10 });
+      return;
+    }
+    if (!info.State?.Paused) await container.pause();
+  }
+
+  private async prewarmDesktop(container: Docker.Container): Promise<void> {
+    const botId = "00000000-0000-4000-8000-000000000001";
+    await this.execInContainer(container.id, [
+      "bash",
+      "/usr/local/bin/agentos-ensure-browser",
+      botId,
+    ]);
   }
 
   async listVMs(): Promise<VMInfo[]> {
