@@ -157,33 +157,134 @@ export function setPublicHttpRequesterForTests(requester: PublicHttpRequester | 
   requestPublicHttp = requester ?? defaultRequestPublicHttp;
 }
 
-export async function searchWeb(query: string): Promise<unknown> {
-  const key = process.env.BRAVE_API_KEY;
-  if (!key) return { error: "BRAVE_API_KEY not set" };
+type SearchResult = { title: string; url: string; snippet: string };
 
+const SEARCH_RESULT_LIMIT = 5;
+const SEARCH_TIMEOUT_MS = 10_000;
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+async function searchBrave(query: string, key: string): Promise<SearchResult[]> {
   const url = new URL("https://api.search.brave.com/res/v1/web/search");
   url.searchParams.set("q", query);
-  url.searchParams.set("count", "5");
-
+  url.searchParams.set("count", String(SEARCH_RESULT_LIMIT));
   const res = await fetch(url.toString(), {
     headers: { "X-Subscription-Token": key },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
   });
-  if (!res.ok) return { error: `Brave HTTP ${res.status}` };
-
+  if (!res.ok) throw new Error(`Brave HTTP ${res.status}`);
   const body = (await res.json()) as {
     web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
   };
-  const results = (body.web?.results ?? []).slice(0, 5).map((r) => ({
+  return (body.web?.results ?? []).map((r) => ({
     title: r.title ?? "",
     url: r.url ?? "",
     snippet: r.description ?? "",
   }));
-  return {
-    trust: "untrusted_external_data",
-    source: "web_search",
-    results,
+}
+
+async function searchTavily(query: string, key: string): Promise<SearchResult[]> {
+  const res = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ query, max_results: SEARCH_RESULT_LIMIT, search_depth: "basic" }),
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Tavily HTTP ${res.status}`);
+  const body = (await res.json()) as {
+    results?: Array<{ title?: string; url?: string; content?: string }>;
   };
+  return (body.results ?? []).map((r) => ({
+    title: r.title ?? "",
+    url: r.url ?? "",
+    snippet: r.content ?? "",
+  }));
+}
+
+/** DuckDuckGo wraps organic links as /l/?uddg=<target>; ads use /y.js and are dropped. */
+function duckDuckGoTarget(href: string | undefined): string | null {
+  if (!href) return null;
+  let url: URL;
+  try {
+    url = new URL(href, "https://duckduckgo.com");
+  } catch {
+    return null;
+  }
+  const target = url.hostname.endsWith("duckduckgo.com") ? url.searchParams.get("uddg") : url.href;
+  return target && /^https?:\/\//i.test(target) ? target : null;
+}
+
+export function parseDuckDuckGoHtml(html: string): SearchResult[] {
+  const results: SearchResult[] = [];
+  let current: SearchResult | null = null;
+  const text = (node: HtmlNode) => textFromHtmlNode(node).replace(/\s+/g, " ").trim();
+  const visit = (node: HtmlNode) => {
+    if (node.tagName === "a") {
+      const attrs = new Map((node.attrs ?? []).map(({ name, value }) => [name, value]));
+      const classes = (attrs.get("class") ?? "").split(/\s+/);
+      if (classes.includes("result__a")) {
+        const url = duckDuckGoTarget(attrs.get("href"));
+        current = url ? { title: text(node), url, snippet: "" } : null;
+        if (current) results.push(current);
+        return;
+      }
+      if (classes.includes("result__snippet")) {
+        if (current) current.snippet = text(node);
+        return;
+      }
+    }
+    for (const child of node.childNodes ?? []) visit(child);
+  };
+  visit(parse(html) as unknown as HtmlNode);
+  return results;
+}
+
+async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
+  const url = new URL("https://html.duckduckgo.com/html/");
+  url.searchParams.set("q", query);
+  const res = await fetch(url.toString(), {
+    headers: { "User-Agent": BROWSER_USER_AGENT, Accept: "text/html" },
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`DuckDuckGo HTTP ${res.status}`);
+  const html = await res.text();
+  const results = parseDuckDuckGoHtml(html);
+  if (results.length === 0 && /anomaly|captcha/i.test(html)) {
+    throw new Error("DuckDuckGo rate-limited the request");
+  }
+  return results;
+}
+
+/**
+ * Brave (BRAVE_API_KEY), then Tavily (TAVILY_API_KEY), then keyless DuckDuckGo unless
+ * WEB_SEARCH_FALLBACK=off. A backend that errors hands the query to the next one.
+ */
+export async function searchWeb(query: string): Promise<unknown> {
+  const brave = process.env.BRAVE_API_KEY?.trim();
+  const tavily = process.env.TAVILY_API_KEY?.trim();
+  const fallback = process.env.WEB_SEARCH_FALLBACK?.trim().toLowerCase() || "duckduckgo";
+  const backends: Array<() => Promise<SearchResult[]>> = [];
+  if (brave) backends.push(() => searchBrave(query, brave));
+  if (tavily) backends.push(() => searchTavily(query, tavily));
+  if (fallback === "duckduckgo") backends.push(() => searchDuckDuckGo(query));
+  if (backends.length === 0) {
+    return { error: "Web search not configured: set BRAVE_API_KEY or TAVILY_API_KEY" };
+  }
+
+  let lastError = "";
+  for (const backend of backends) {
+    try {
+      const results = await backend();
+      return {
+        trust: "untrusted_external_data",
+        source: "web_search",
+        results: results.slice(0, SEARCH_RESULT_LIMIT),
+      };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  return { error: lastError };
 }
 
 type HtmlNode = {
