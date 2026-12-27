@@ -1,19 +1,46 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ModelMessage } from "@agentos/shared";
+import {
+  learnedTokenCap,
+  resetDecisionState,
+  setInferenceDecisionClock,
+} from "./decision-router.ts";
 import { FallbackSession, isRetryableInferenceError, resetBenchedProviders } from "./fallback.ts";
 import type { InferenceSession, InferenceStreamEvent } from "./session.ts";
+
+const GROQ_413 =
+  "Request too large for model `openai/gpt-oss-20b` in organization `org_01ke74kzvcfs8bzdmcv4e049ep` service tier `on_demand` on tokens per min (TPM): Limit 8000, Requested 11698, please reduce your message size and try again.";
 
 function session(
   id: string,
   behavior: () => AsyncIterable<InferenceStreamEvent> | never,
+  extra?: { model?: string; vision?: boolean; tools?: boolean },
 ): InferenceSession {
   return {
     providerId: id,
     purpose: "main",
+    ...(extra?.model || extra?.vision !== undefined || extra?.tools !== undefined
+      ? {
+          spec: {
+            model: extra.model,
+            capabilities: {
+              vision: extra.vision ?? true,
+              tools: extra.tools ?? true,
+              streaming: true,
+            },
+          },
+        }
+      : {}),
     streamComplete: async function* () {
       yield* behavior();
     },
-  };
+  } as InferenceSession;
+}
+
+function messageOfTokens(tokens: number): ModelMessage {
+  const overhead = JSON.stringify([{ role: "user", content: "" }]).length;
+  const chars = Math.max(0, tokens * 4 - overhead);
+  return { role: "user", content: "x".repeat(chars) };
 }
 
 describe("isRetryableInferenceError", () => {
@@ -27,13 +54,27 @@ describe("isRetryableInferenceError", () => {
     expect(isRetryableInferenceError({ statusCode: 402, message: "Payment Required" })).toBe(true);
   });
 
-  test("does not retry client auth errors", () => {
-    expect(isRetryableInferenceError({ status: 401, message: "unauthorized" })).toBe(false);
+  test("falls through on auth errors so the next provider can answer", () => {
+    expect(isRetryableInferenceError({ status: 401, message: "unauthorized" })).toBe(true);
+  });
+
+  test("falls through on Groq 413 TPM request-too-large errors", () => {
+    expect(isRetryableInferenceError({ status: 413, message: GROQ_413 })).toBe(true);
   });
 });
 
 describe("FallbackSession", () => {
+  const previousFreeTierCaps = process.env.INFERENCE_DISABLE_FREE_TIER_CAPS;
   beforeEach(() => resetBenchedProviders());
+  afterEach(() => {
+    resetDecisionState();
+    setInferenceDecisionClock();
+    if (previousFreeTierCaps === undefined) {
+      process.env.INFERENCE_DISABLE_FREE_TIER_CAPS = "";
+    } else {
+      process.env.INFERENCE_DISABLE_FREE_TIER_CAPS = previousFreeTierCaps;
+    }
+  });
 
   test("falls through to secondary on 5xx before first token", async () => {
     const primary = session("a", () => {
@@ -154,5 +195,188 @@ describe("FallbackSession", () => {
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toBe("overloaded");
     expect(out).toEqual(["partial"]);
+  });
+
+  test("falls back on Groq 413 TPM errors and learns the 8k cap", async () => {
+    process.env.INFERENCE_DISABLE_FREE_TIER_CAPS = "1";
+    let groqCalls = 0;
+    const groq = session(
+      "groq",
+      () => {
+        groqCalls++;
+        throw Object.assign(new Error(GROQ_413), { status: 413 });
+      },
+      { model: "openai/gpt-oss-20b", vision: false },
+    );
+    const nvidia = session(
+      "nvidia",
+      async function* () {
+        yield { type: "token", delta: "ok" };
+      },
+      { model: "moonshotai/kimi-k3.1-pro", vision: true },
+    );
+    const fb = new FallbackSession("main", [groq, nvidia]);
+    const first: string[] = [];
+    for await (const ev of fb.streamComplete([messageOfTokens(11_698)])) {
+      if (ev.type === "token") first.push(ev.delta);
+    }
+    expect(first).toEqual(["ok"]);
+    expect(groqCalls).toBe(1);
+    expect(learnedTokenCap("groq", "openai/gpt-oss-20b")).toBe(8_000);
+    expect(fb.lastAnsweredBy).toBe("nvidia");
+
+    groqCalls = 0;
+    const large: string[] = [];
+    for await (const ev of fb.streamComplete([messageOfTokens(10_000)])) {
+      if (ev.type === "token") large.push(ev.delta);
+    }
+    expect(large).toEqual(["ok"]);
+    expect(groqCalls).toBe(0);
+    expect(fb.lastDecision?.selectedProviderId).toBe("nvidia");
+
+    let smallGroqCalls = 0;
+    const groqSmall = session(
+      "groq",
+      async function* () {
+        smallGroqCalls++;
+        yield { type: "token", delta: "tiny" };
+      },
+      { model: "openai/gpt-oss-20b", vision: false },
+    );
+    const fbSmall = new FallbackSession("summarization", [groqSmall, nvidia]);
+    const small: string[] = [];
+    for await (const ev of fbSmall.streamComplete([messageOfTokens(1_000)])) {
+      if (ev.type === "token") small.push(ev.delta);
+    }
+    expect(small).toEqual(["tiny"]);
+    expect(smallGroqCalls).toBe(1);
+  });
+
+  test("pre-flight skips Groq when the default free-tier TPM cap cannot fit", async () => {
+    let groqCalls = 0;
+    const groq = session(
+      "groq",
+      async function* () {
+        groqCalls++;
+        yield { type: "token", delta: "groq" };
+      },
+      { model: "openai/gpt-oss-20b", vision: false },
+    );
+    const nvidia = session(
+      "nvidia",
+      async function* () {
+        yield { type: "token", delta: "nvidia" };
+      },
+      { model: "moonshotai/kimi-k3.1-pro", vision: true },
+    );
+    const fb = new FallbackSession("main", [groq, nvidia]);
+    const out: string[] = [];
+    for await (const ev of fb.streamComplete([messageOfTokens(11_698)])) {
+      if (ev.type === "token") out.push(ev.delta);
+    }
+    expect(out).toEqual(["nvidia"]);
+    expect(groqCalls).toBe(0);
+  });
+
+  test("skips non-vision providers when the request includes images", async () => {
+    let groqCalls = 0;
+    const groq = session(
+      "groq",
+      async function* () {
+        groqCalls++;
+        yield { type: "token", delta: "groq" };
+      },
+      { model: "openai/gpt-oss-20b", vision: false },
+    );
+    const google = session(
+      "google",
+      async function* () {
+        yield { type: "token", delta: "seen" };
+      },
+      { model: "gemini-3.8-flash", vision: true },
+    );
+    const fb = new FallbackSession("main", [groq, google]);
+    const out: string[] = [];
+    for await (const ev of fb.streamComplete([
+      {
+        role: "user",
+        content: "what is on screen?",
+        images: [{ mediaType: "image/png", data: "cccc" }],
+      },
+    ])) {
+      if (ev.type === "token") out.push(ev.delta);
+    }
+    expect(out).toEqual(["seen"]);
+    expect(groqCalls).toBe(0);
+  });
+
+  test("still tries the only provider when pre-flight would filter it", async () => {
+    let groqCalls = 0;
+    const groq = session(
+      "groq",
+      async function* () {
+        groqCalls++;
+        yield { type: "token", delta: "only" };
+      },
+      { model: "openai/gpt-oss-20b", vision: false },
+    );
+    const fb = new FallbackSession("main", [groq]);
+    const out: string[] = [];
+    for await (const ev of fb.streamComplete([messageOfTokens(11_698)])) {
+      if (ev.type === "token") out.push(ev.delta);
+    }
+    expect(out).toEqual(["only"]);
+    expect(groqCalls).toBe(1);
+  });
+
+  test("benches a 429 provider briefly and a 401 provider longer", async () => {
+    let now = 5_000_000;
+    setInferenceDecisionClock(() => now);
+    let groqCalls = 0;
+    const groq = session("groq", () => {
+      groqCalls++;
+      throw Object.assign(new Error("rate limit"), { status: 429 });
+    });
+    const nvidia = session("nvidia", async function* () {
+      yield { type: "token", delta: "ok" };
+    });
+    const fb = new FallbackSession("main", [groq, nvidia]);
+    const ask = async () => {
+      const out: string[] = [];
+      for await (const ev of fb.streamComplete([{ role: "user", content: "hi" }])) {
+        if (ev.type === "token") out.push(ev.delta);
+      }
+      return out;
+    };
+    expect(await ask()).toEqual(["ok"]);
+    expect(groqCalls).toBe(1);
+    expect(await ask()).toEqual(["ok"]);
+    expect(groqCalls).toBe(1);
+
+    now += 16_000;
+    expect(await ask()).toEqual(["ok"]);
+    expect(groqCalls).toBe(2);
+
+    resetBenchedProviders();
+    groqCalls = 0;
+    const unauthorized = session("groq", () => {
+      groqCalls++;
+      throw Object.assign(new Error("unauthorized"), { status: 401 });
+    });
+    const authFb = new FallbackSession("main", [unauthorized, nvidia]);
+    const askAuth = async () => {
+      const out: string[] = [];
+      for await (const ev of authFb.streamComplete([{ role: "user", content: "hi" }])) {
+        if (ev.type === "token") out.push(ev.delta);
+      }
+      return out;
+    };
+    expect(await askAuth()).toEqual(["ok"]);
+    now += 16_000;
+    expect(await askAuth()).toEqual(["ok"]);
+    expect(groqCalls).toBe(1);
+    now += 5 * 60_000;
+    expect(await askAuth()).toEqual(["ok"]);
+    expect(groqCalls).toBe(2);
   });
 });

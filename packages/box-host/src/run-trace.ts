@@ -3,6 +3,14 @@ import type { RunStepTiming, RunTimings } from "@agentos/shared";
 
 export type BrowserBoot = { cold: boolean; ms: number };
 
+export type InferenceDecisionNote = {
+  selectedProviderId: string | null;
+  answeredBy: string | null;
+  estimatedTokens: number;
+  rankedProviderIds: string[];
+  skipped: Array<{ providerId: string; code: string; detail: string }>;
+};
+
 /**
  * Clock for one agent turn: first token, model calls, browser cold start, and
  * per-tool duration. The desktop dev panel reads the snapshot off settled/error.
@@ -15,6 +23,7 @@ export class RunTrace {
   private cachedPromptTokens = 0;
   private cacheWritePromptTokens = 0;
   private readonly steps: RunStepTiming[] = [];
+  private readonly inferenceDecisions: InferenceDecisionNote[] = [];
 
   constructor(
     readonly runId: string,
@@ -24,6 +33,22 @@ export class RunTrace {
 
   noteInference(): void {
     this.modelCallCount += 1;
+  }
+
+  noteInferenceDecision(note: InferenceDecisionNote): void {
+    this.inferenceDecisions.push({
+      ...note,
+      rankedProviderIds: [...note.rankedProviderIds],
+      skipped: note.skipped.map((item) => ({ ...item })),
+    });
+  }
+
+  recordedInferenceDecisions(): InferenceDecisionNote[] {
+    return this.inferenceDecisions.map((note) => ({
+      ...note,
+      rankedProviderIds: [...note.rankedProviderIds],
+      skipped: note.skipped.map((item) => ({ ...item })),
+    }));
   }
 
   noteUsage(usage?: { cachedPromptTokens?: number; cacheWritePromptTokens?: number } | null): void {

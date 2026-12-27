@@ -1,8 +1,22 @@
 /**
  * Provider fallback: primary → secondary → tertiary on rate limit / error
- * (ARCHITECTURE.md §6).
+ * (ARCHITECTURE.md §6). Each streamComplete call re-ranks the chain with the
+ * pre-flight Decision API before any network request.
  */
 import type { ModelMessage } from "@agentos/shared";
+import {
+  benchProvider,
+  candidateFromSession,
+  clearProviderCooldown,
+  decideInferenceRoute,
+  emitInferenceDecision,
+  inferenceDecisionNow,
+  isRetryableInferenceError,
+  providerCooldownUntil,
+  recordProviderFailure,
+  recordProviderSuccess,
+  resetDecisionState,
+} from "./decision-router.ts";
 import { MissingApiKeyError } from "./provider-spec.ts";
 import {
   type InferenceRole,
@@ -19,20 +33,8 @@ import type {
   ProviderFactory,
 } from "./session.ts";
 
-export function isRetryableInferenceError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return true;
-  const e = err as { statusCode?: number; status?: number; message?: string };
-  const status = e.statusCode ?? e.status;
-  if (status === 402 || status === 429 || status === 500 || status === 502 || status === 503)
-    return true;
-  const msg = (e.message ?? "").toLowerCase();
-  return (
-    msg.includes("rate limit") ||
-    msg.includes("timeout") ||
-    msg.includes("overloaded") ||
-    msg.includes("econnreset")
-  );
-}
+export { classifyInferenceError, isRetryableInferenceError } from "./decision-router.ts";
+export type { ClassifiedInferenceError, InferenceErrorKind } from "./decision-router.ts";
 
 /** How long a provider may stay silent before the next one in the chain is tried. */
 export function defaultFirstEventTimeoutMs(env: Record<string, string | undefined> = process.env) {
@@ -47,16 +49,15 @@ function defaultBenchMs(env: Record<string, string | undefined> = process.env) {
 
 class SilentProviderError extends Error {}
 
-/** Providers that recently went silent, shared across sessions: providerId → benched until. */
-const benchedUntil = new Map<string, number>();
-
 export function resetBenchedProviders() {
-  benchedUntil.clear();
+  resetDecisionState();
 }
 
 export class FallbackSession implements InferenceSession {
   readonly purpose: InferencePurpose;
   readonly providerId: string;
+  lastDecision: ReturnType<typeof decideInferenceRoute> | null = null;
+  lastAnsweredBy: string | null = null;
   private readonly chain: InferenceSession[];
   private readonly firstEventTimeoutMs: number;
 
@@ -82,19 +83,45 @@ export class FallbackSession implements InferenceSession {
     tools?: InferenceTool[],
   ): AsyncIterable<InferenceStreamEvent> {
     let lastError: unknown;
-    const now = Date.now();
-    const isBenched = (s: InferenceSession) => (benchedUntil.get(s.providerId) ?? 0) > now;
-    const chain = [
-      ...this.chain.filter((s) => !isBenched(s)),
-      ...this.chain.filter((s) => isBenched(s)),
-    ];
+    const decision = decideInferenceRoute(
+      { purpose: this.purpose, messages, tools },
+      this.chain.map((session) => candidateFromSession(session)),
+    );
+    this.lastDecision = decision;
+    this.lastAnsweredBy = null;
+    emitInferenceDecision({ type: "route", purpose: this.purpose, decision });
+
+    const byId = new Map<string, InferenceSession[]>();
+    for (const session of this.chain) {
+      const list = byId.get(session.providerId) ?? [];
+      list.push(session);
+      byId.set(session.providerId, list);
+    }
+    const chain: InferenceSession[] = [];
+    const used = new Set<InferenceSession>();
+    for (const id of decision.rankedProviderIds) {
+      const next = (byId.get(id) ?? []).find((session) => !used.has(session));
+      if (!next) continue;
+      chain.push(next);
+      used.add(next);
+    }
+    for (const session of this.chain) {
+      if (!used.has(session) && decision.restoredBecauseFiltered) {
+        chain.push(session);
+        used.add(session);
+      }
+    }
+    if (chain.length === 0) chain.push(...this.chain);
+
     // Benched only once a later provider proves it can answer, so a slow but working
     // provider is not demoted when everything behind it is worse.
     const wentSilent: string[] = [];
+    const attempted: string[] = [];
     for (let i = 0; i < chain.length; i++) {
       const session = chain[i];
       if (!session) continue;
       const hasNext = i < chain.length - 1;
+      attempted.push(session.providerId);
       // A failure before the first event can fall through. Once any event has
       // been yielded, the caller already observed this provider, so a later
       // error must not be stitched onto another provider's stream.
@@ -107,10 +134,23 @@ export class FallbackSession implements InferenceSession {
         const first = hasNext
           ? await firstWithin(iter, this.firstEventTimeoutMs, session.providerId)
           : await iter.next();
-        if (first.done) return;
-        benchedUntil.delete(session.providerId);
+        if (first.done) {
+          this.lastAnsweredBy = session.providerId;
+          recordProviderSuccess(session.providerId);
+          return;
+        }
+        clearProviderCooldown(session.providerId);
+        recordProviderSuccess(session.providerId);
         const benchMs = defaultBenchMs();
-        for (const id of wentSilent) benchedUntil.set(id, Date.now() + benchMs);
+        for (const id of wentSilent) benchProvider(id, benchMs);
+        this.lastAnsweredBy = session.providerId;
+        emitInferenceDecision({
+          type: "answered",
+          providerId: session.providerId,
+          attempted,
+          fallback: attempted[0] !== session.providerId || attempted.length > 1,
+          estimatedTokens: decision.estimatedTokens,
+        });
         yield first.value;
         yielded = true;
         while (true) {
@@ -120,8 +160,40 @@ export class FallbackSession implements InferenceSession {
         }
       } catch (err) {
         lastError = err;
-        if (err instanceof SilentProviderError) wentSilent.push(session.providerId);
+        if (err instanceof SilentProviderError) {
+          wentSilent.push(session.providerId);
+        } else {
+          const classified = recordProviderFailure(
+            session.providerId,
+            err,
+            candidateFromSession(session).model,
+          );
+          if (yielded || !hasNext || !isRetryableInferenceError(err)) throw err;
+          const cooldownUntil = providerCooldownUntil(session.providerId);
+          emitInferenceDecision({
+            type: "switch",
+            from: session.providerId,
+            to: chain[i + 1]?.providerId,
+            kind: classified.kind,
+            ...(classified.status !== undefined ? { status: classified.status } : {}),
+            message: classified.message,
+            ...(classified.learnedLimit !== undefined
+              ? { learnedLimit: classified.learnedLimit }
+              : {}),
+            ...(cooldownUntil > inferenceDecisionNow()
+              ? { cooldownMs: cooldownUntil - inferenceDecisionNow() }
+              : {}),
+          });
+          continue;
+        }
         if (yielded || !hasNext || !isRetryableInferenceError(err)) throw err;
+        emitInferenceDecision({
+          type: "switch",
+          from: session.providerId,
+          to: chain[i + 1]?.providerId,
+          kind: "timeout",
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
     }
     throw lastError;

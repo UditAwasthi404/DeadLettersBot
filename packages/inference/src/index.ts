@@ -6,6 +6,30 @@ export {
 } from "./compaction.ts";
 export type { CompactionStyle } from "./compaction.ts";
 export {
+  DecisionRouter,
+  candidateFromSession,
+  classifyInferenceError,
+  decideInferenceRoute,
+  estimateInferenceRequestTokens,
+  learnedTokenCap,
+  parseLearnedTokenLimit,
+  recordLearnedTokenCap,
+  resetDecisionState,
+  resolveProviderLimits,
+  subscribeInferenceDecisions,
+} from "./decision-router.ts";
+export type {
+  ClassifiedInferenceError,
+  DecisionCandidate,
+  DecisionReason,
+  InferenceDecisionEvent,
+  InferenceErrorKind,
+  InferenceRouteDecision,
+  InferenceRouteRequest,
+  ProviderLimitProfile,
+  TokenEstimate,
+} from "./decision-router.ts";
+export {
   createFallbackSession,
   createRoleFallbackSession,
   FallbackSession,

@@ -22,6 +22,38 @@ describe("RunTrace", () => {
     expect(snap.steps).toEqual([{ tool: "Computer", durationMs: 910, browserEnsureMs: 4280 }]);
     expect(snap.totalMs).toBe(5_500);
   });
+
+  test("records pre-flight inference decisions for the turn", () => {
+    const trace = new RunTrace("run-2", "open settings", 1_000);
+    trace.noteInferenceDecision({
+      selectedProviderId: "nvidia",
+      answeredBy: "nvidia",
+      estimatedTokens: 11_698,
+      rankedProviderIds: ["nvidia"],
+      skipped: [
+        {
+          providerId: "groq",
+          code: "token_cap",
+          detail: "groq cap 8000 is below estimated 11698 tokens",
+        },
+      ],
+    });
+    expect(trace.recordedInferenceDecisions()).toEqual([
+      {
+        selectedProviderId: "nvidia",
+        answeredBy: "nvidia",
+        estimatedTokens: 11_698,
+        rankedProviderIds: ["nvidia"],
+        skipped: [
+          {
+            providerId: "groq",
+            code: "token_cap",
+            detail: "groq cap 8000 is below estimated 11698 tokens",
+          },
+        ],
+      },
+    ]);
+  });
 });
 
 describe("appendRunLog", () => {
