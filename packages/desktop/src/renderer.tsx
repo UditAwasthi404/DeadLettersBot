@@ -151,7 +151,6 @@ import "./duo.css";
 import "./sidebar.css";
 import "./design/spotify.css";
 import "./design/google.css";
-import "./design/window-clear.css";
 import "./design/run-perf.css";
 import "./design/live-steps.css";
 import "./design/composer-paste.css";
@@ -162,6 +161,8 @@ import "./design/sidebar-rows.css";
 import "./design/composer-send.css";
 import "./design/onboarding.css";
 import "./pet/pet-settings.css";
+import "./design/soft-minimal.css";
+import "./design/window-clear.css";
 
 function agentAccent(name: string): string {
   let hash = 2166136261;

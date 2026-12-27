@@ -1,7 +1,7 @@
 export const tokens = {
   color: {
     app: "var(--bg-base)",
-    sidebar: "var(--bg-card)",
+    sidebar: "var(--bg-sidebar)",
     surface: "var(--bg-card)",
     elevated: "var(--bg-elevated)",
     hover: "var(--bg-row-hover)",
@@ -70,8 +70,8 @@ export type DesignTokens = typeof tokens;
 
 export const nativeWindowTokens = {
   color: {
-    dark: { app: "#101114", sidebar: "#16181e", text: "#c6c8d0" },
-    light: { app: "#f6f6f7", sidebar: "#ffffff", text: "#3f3f46" },
+    dark: { app: "#111214", sidebar: "#14151a", text: "#c4c6ce" },
+    light: { app: "#f5f4f1", sidebar: "#f0efeb", text: "#3f3f46" },
   },
   size: { width: 1280, height: 800, minWidth: 1024, minHeight: 640, titlebar: 40 },
 } as const;

@@ -36,6 +36,7 @@ import "./components.css";
 import "./duo.css";
 import "./design/google.css";
 import "./design/product.css";
+import "./design/soft-minimal.css";
 
 const INITIAL_PLAN: PlanStep[] = [
   { id: "inspect", title: "Inspect the request", state: "completed" },

@@ -1,0 +1,699 @@
+/*
+  Soft-minimal assistant chrome.
+  Loads last so the shell, library, chat, composer, approvals, and settings
+  share one calm surface language. Colors stay on tokens; Ultron and Liquid
+  Glass keep their palettes while inheriting quieter geometry.
+*/
+
+html,
+body,
+#root,
+.radix-themes,
+.app-shell {
+  color: var(--text-base);
+  font-family: var(--font-body);
+  font-weight: var(--weight-normal);
+  letter-spacing: 0;
+}
+
+html[data-window-material="opaque"],
+html[data-window-material="opaque"] body,
+html[data-window-material="opaque"] #root,
+html[data-window-material="opaque"] .radix-themes,
+html[data-window-material="opaque"] .app-shell,
+html:not([data-window-material]),
+html:not([data-window-material]) body,
+html:not([data-window-material]) #root,
+html:not([data-window-material]) .radix-themes,
+html:not([data-window-material]) .app-shell {
+  background: var(--bg-base);
+}
+
+h1,
+h2,
+h3,
+.chat-pill strong,
+.brand,
+.welcome h1,
+.duo-sb-bot-name,
+.duo-sb-brand-copy strong {
+  font-family: var(--font-display);
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.02em;
+}
+
+/* —— Shell: one quiet plane, hairline columns —— */
+
+html[data-window-material="opaque"] .sp-body,
+html:not([data-window-material]) .sp-body {
+  gap: 0 !important;
+  padding: 0 !important;
+  background: var(--bg-base);
+}
+
+html[data-window-material="opaque"] .sp-left,
+html[data-window-material="opaque"] .sp-main,
+html[data-window-material="opaque"] .sp-right,
+html:not([data-window-material]) .sp-left,
+html:not([data-window-material]) .sp-main,
+html:not([data-window-material]) .sp-right {
+  border-radius: 0 !important;
+  background: var(--bg-panel) !important;
+  box-shadow: none !important;
+}
+
+html[data-window-material="opaque"] .sp-left,
+html:not([data-window-material]) .sp-left {
+  background: var(--bg-sidebar) !important;
+  border-right: var(--hairline-width) solid var(--border-subtle);
+}
+
+html[data-window-material="opaque"] .sp-right,
+html:not([data-window-material]) .sp-right {
+  background: var(--bg-sidebar) !important;
+  border-left: var(--hairline-width) solid var(--border-subtle);
+}
+
+html[data-window-material="opaque"] .sp-main.chat-panel,
+html[data-window-material="opaque"] .chat-panel,
+html:not([data-window-material]) .sp-main.chat-panel,
+html:not([data-window-material]) .chat-panel {
+  background: var(--bg-panel) !important;
+}
+
+html[data-window-material="opaque"] .window-titlebar,
+html:not([data-window-material]) .window-titlebar {
+  background: var(--bg-base) !important;
+  border-bottom: var(--hairline-width) solid var(--border-subtle) !important;
+}
+
+.titlebar-name {
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+
+/* —— Library sidebar —— */
+
+.duo-sb {
+  --sb-w: 100%;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  gap: 8px;
+  padding: 12px 10px 10px;
+  border-right: 0 !important;
+}
+
+html[data-window-material="opaque"] .duo-sb,
+html:not([data-window-material]) .duo-sb {
+  background: var(--bg-sidebar) !important;
+}
+
+.duo-sb-mark {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 10px !important;
+  background: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+  font-weight: var(--weight-strong) !important;
+}
+
+.duo-sb-brand-copy strong {
+  font-size: 14px !important;
+  font-weight: var(--weight-strong) !important;
+}
+
+.duo-sb-brand-copy span {
+  font-size: 12px !important;
+  font-weight: var(--weight-normal) !important;
+  color: var(--text-muted) !important;
+}
+
+.duo-sb-icon-btn {
+  width: 32px !important;
+  height: 32px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-icon-btn:hover:not(:disabled) {
+  background: var(--bg-row-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+.duo-sb-icon-btn:active:not(:disabled) {
+  transform: none !important;
+}
+
+.duo-sb-nav {
+  gap: 2px;
+}
+
+.duo-sb-nav-btn {
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  color: var(--text-subdued) !important;
+  font-size: 13px !important;
+  font-weight: var(--weight-medium) !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-nav-btn:hover:not(:disabled):not(.is-active) {
+  background: var(--bg-row-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+.duo-sb-nav-btn.is-active {
+  background: var(--bg-highlight) !important;
+  border-color: transparent !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-nav-icon svg,
+.duo-sb-nav-btn .glyph {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 1.75 !important;
+}
+
+.duo-sb-filters {
+  padding: 3px !important;
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 12px !important;
+  background: color-mix(in srgb, var(--bg-elevated) 70%, transparent) !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-filter {
+  height: 28px !important;
+  border-radius: 9px !important;
+  font-weight: var(--weight-medium) !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-filter.is-active {
+  background: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--shadow-1) !important;
+}
+
+.duo-sb-filter-count {
+  font-weight: var(--weight-medium) !important;
+}
+
+.duo-sb-section-title,
+.duo-sb .sp-overline,
+.duo-sb-chat-group-label {
+  color: var(--text-muted) !important;
+  font-size: 11px !important;
+  font-weight: var(--weight-medium) !important;
+  letter-spacing: 0.04em !important;
+}
+
+.duo-sb-search {
+  min-height: 34px !important;
+  padding: 0 10px !important;
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 10px !important;
+  background: var(--bg-elevated) !important;
+}
+
+.duo-sb-search:focus-within {
+  border-color: var(--accent-line) !important;
+  box-shadow: 0 0 0 3px var(--accent-subtle);
+}
+
+.duo-sb-search input {
+  font-size: 13px !important;
+  font-weight: var(--weight-normal) !important;
+}
+
+.duo-sb-search input::placeholder {
+  font-weight: var(--weight-normal) !important;
+}
+
+.duo-sb-bots {
+  gap: 2px !important;
+}
+
+.duo-sb-bot-row,
+.duo-sb-bot {
+  border-radius: 10px !important;
+}
+
+.duo-sb-bot {
+  min-height: 44px !important;
+  padding: 6px 10px !important;
+}
+
+.duo-sb-bot-row:hover {
+  background: var(--bg-row-hover) !important;
+}
+
+.duo-sb-bot-row.is-selected {
+  background: var(--bg-highlight) !important;
+}
+
+.duo-sb-bot .agent-avatar {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-bot.is-selected .agent-avatar {
+  box-shadow: none !important;
+}
+
+.duo-sb-bot-copy strong {
+  font-weight: var(--weight-medium) !important;
+}
+
+.duo-sb-empty {
+  font-weight: var(--weight-normal) !important;
+}
+
+.duo-sb-footer {
+  border-top: var(--hairline-width) solid var(--border-subtle) !important;
+  padding-top: 8px !important;
+}
+
+.duo-sb .theme-toggle-label {
+  font-weight: var(--weight-medium) !important;
+  letter-spacing: 0.04em !important;
+}
+
+.duo-sb .theme-toggle-track {
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 10px !important;
+  background: var(--bg-elevated) !important;
+}
+
+.duo-sb .theme-toggle-option {
+  font-weight: var(--weight-medium) !important;
+}
+
+.duo-sb-account {
+  min-height: 44px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.duo-sb-account:hover {
+  background: var(--bg-row-hover) !important;
+}
+
+.duo-sb-account-avatar {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 8px !important;
+  background: var(--bg-highlight) !important;
+  color: var(--text-primary) !important;
+  font-weight: var(--weight-medium) !important;
+}
+
+.duo-sb-account-copy strong {
+  font-weight: var(--weight-medium) !important;
+}
+
+.duo-sb-account-copy small {
+  font-weight: var(--weight-normal) !important;
+}
+
+.duo-sb-account-dot {
+  width: 8px !important;
+  height: 8px !important;
+  box-shadow: none !important;
+}
+
+/* —— Chat header and reading column —— */
+
+.chat-header,
+.sp-main-header {
+  height: 52px !important;
+  padding: 0 20px !important;
+  background: transparent !important;
+  border-bottom: 0 !important;
+}
+
+.chat-identity {
+  top: 8px;
+}
+
+.chat-pill {
+  height: 30px;
+  background: var(--bg-elevated);
+  border: var(--hairline-width) solid var(--border-subtle);
+}
+
+.messages {
+  width: min(var(--size-chat-max), calc(100% - 48px)) !important;
+  padding: 20px 4px 12px !important;
+}
+
+.message {
+  margin-bottom: 20px !important;
+}
+
+.message.user .message-bubble {
+  padding: 10px 14px !important;
+  border-radius: 18px 18px 6px 18px !important;
+  border: var(--hairline-width) solid var(--user-bubble-border);
+  box-shadow: none !important;
+}
+
+html[data-window-material="opaque"] .message.user .message-bubble,
+html:not([data-window-material]) .message.user .message-bubble {
+  background: var(--user-bubble-bg) !important;
+}
+
+.message.assistant .message-bubble {
+  padding: 2px 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.message.assistant .message-content,
+.message.user .message-content {
+  font-size: 15px !important;
+  line-height: 1.65 !important;
+  font-weight: var(--weight-normal) !important;
+}
+
+.message.assistant.is-heading .message-label {
+  font-weight: var(--weight-medium) !important;
+  color: var(--text-subdued) !important;
+}
+
+.day-divider {
+  color: var(--text-muted) !important;
+  font-size: 12px !important;
+  font-weight: var(--weight-medium) !important;
+}
+
+/* —— Welcome —— */
+
+.welcome::before {
+  opacity: 0.45;
+  filter: blur(36px);
+}
+
+.welcome-hero {
+  box-shadow: var(--shadow-1) !important;
+  border-radius: 18px !important;
+}
+
+.welcome h1 {
+  background: none !important;
+  -webkit-background-clip: unset !important;
+  background-clip: unset !important;
+  color: var(--text-base) !important;
+  font-weight: var(--weight-strong) !important;
+}
+
+.welcome-eyebrow {
+  background: var(--bg-elevated) !important;
+  border-color: var(--border-subtle) !important;
+  color: var(--text-subdued) !important;
+}
+
+.suggestion-row button,
+.suggestion-row .rt-Button {
+  min-height: 44px !important;
+  border-radius: 14px !important;
+  background: var(--bg-card) !important;
+  box-shadow: none !important;
+}
+
+.suggestion-row button:hover:not(:disabled) {
+  background: var(--bg-row-hover) !important;
+}
+
+/* —— Composer —— */
+
+.composer-dock {
+  padding: 8px 16px 18px;
+}
+
+.composer {
+  width: min(var(--size-chat-max), calc(100% - 32px)) !important;
+  margin: 0 auto !important;
+  padding: 10px 10px 10px 14px !important;
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--shadow-composer) !important;
+}
+
+html[data-window-material="opaque"] .composer,
+html:not([data-window-material]) .composer {
+  background: var(--composer-bg) !important;
+}
+
+.composer.is-multiline {
+  border-radius: 18px !important;
+}
+
+.composer:hover:not(:focus-within) {
+  border-color: var(--border-strong) !important;
+}
+
+.composer:focus-within {
+  border-color: var(--accent-line) !important;
+  box-shadow: 0 0 0 3px var(--accent-subtle), var(--shadow-composer) !important;
+}
+
+html[data-window-material="opaque"] .composer:focus-within,
+html:not([data-window-material]) .composer:focus-within {
+  background: var(--composer-bg) !important;
+}
+
+.composer-mode,
+.composer-icon,
+.composer .icon-button {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  box-shadow: none !important;
+  font-weight: var(--weight-medium) !important;
+}
+
+.composer-mode.is-on,
+.composer-icon.is-listening {
+  background: var(--accent-subtle) !important;
+  color: var(--text-primary) !important;
+}
+
+.composer-footer button.primary,
+.composer button.primary,
+.composer .rt-Button.solid {
+  width: 32px !important;
+  height: 32px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--text-primary) !important;
+  color: var(--bg-base) !important;
+  box-shadow: none !important;
+}
+
+.composer-footer .primary.is-stop,
+.composer-footer button.primary.is-stop {
+  background: var(--text-primary) !important;
+  color: var(--bg-base) !important;
+}
+
+/* —— Tool activity, files, approvals —— */
+
+.activity-row,
+.live-activity,
+.file-card,
+.aos-tool-card,
+.aos-plan,
+.aos-timeline {
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 14px !important;
+  background: var(--bg-card) !important;
+  box-shadow: none !important;
+}
+
+.activity-summary,
+.live-activity {
+  color: var(--text-muted);
+}
+
+.file-card-actions button,
+.artifact-toolbar-actions button {
+  border-radius: 10px !important;
+  background: var(--bg-elevated) !important;
+}
+
+.aos-approval-card {
+  border-color: color-mix(in srgb, var(--warning) 28%, var(--border-subtle)) !important;
+  border-radius: 16px !important;
+  background: color-mix(in srgb, var(--warning-soft) 70%, var(--bg-card)) !important;
+  box-shadow: var(--shadow-1);
+}
+
+.aos-approval-action {
+  border-radius: 10px !important;
+  background: var(--bg-panel) !important;
+}
+
+.inspector-run,
+.inspector-run-actions {
+  border-radius: 14px;
+}
+
+/* —— Artifact / VM viewport —— */
+
+.artifact-panel,
+.agent-screen,
+.agent-screen--docked,
+.agent-screen--expanded {
+  background: var(--bg-panel) !important;
+  border-color: var(--border-subtle) !important;
+  box-shadow: none !important;
+}
+
+.agent-screen-bar {
+  padding: 8px 4px;
+}
+
+.agent-screen-status,
+.chat-status,
+.screen-toggle,
+.share-pill {
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  background: var(--bg-elevated) !important;
+  color: var(--text-subdued) !important;
+  box-shadow: none !important;
+  font-weight: var(--weight-medium) !important;
+}
+
+.screen-toggle:hover:not(:disabled),
+.share-pill:hover {
+  background: var(--bg-row-hover) !important;
+  color: var(--text-primary) !important;
+}
+
+/* —— Settings, connectors, host card —— */
+
+.settings-view,
+.memory-view {
+  padding: 8px 8px 24px;
+}
+
+.memory-entry,
+.settings-card,
+.empty-state,
+.policy-list,
+.mcp-server-form,
+.skill-editor,
+.host-control-card,
+.connector-card {
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 16px !important;
+  background: var(--bg-card) !important;
+  box-shadow: none !important;
+}
+
+.memory-entry:hover,
+.connector-card:hover {
+  transform: none !important;
+  background: var(--bg-elevated) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.panel-heading h2 {
+  font-size: 22px !important;
+  font-weight: var(--weight-strong) !important;
+}
+
+/* —— Overlays —— */
+
+.onboarding,
+.command-content,
+.aos-dialog,
+.aos-popover,
+.aos-menu {
+  border: var(--hairline-width) solid var(--border-subtle) !important;
+  border-radius: 18px !important;
+  background: var(--bg-elevated) !important;
+  box-shadow: var(--shadow-2) !important;
+}
+
+.onboarding-gate {
+  background: var(--surface-scrim);
+}
+
+/* —— Default wallpaper stays almost invisible —— */
+
+:root[data-chat-bg="paper-lines"] .chat-panel::before {
+  opacity: 0.08 !important;
+}
+
+/* —— Light mode refinements —— */
+
+:root[data-theme="light"][data-window-material="opaque"] .sp-left,
+:root[data-theme="light"][data-window-material="opaque"] .duo-sb,
+:root[data-theme="light"]:not([data-window-material]) .sp-left,
+:root[data-theme="light"]:not([data-window-material]) .duo-sb {
+  background: var(--bg-sidebar) !important;
+}
+
+:root[data-theme="light"][data-window-material="opaque"] .sp-main.chat-panel,
+:root[data-theme="light"][data-window-material="opaque"] .chat-panel,
+:root[data-theme="light"]:not([data-window-material]) .sp-main.chat-panel,
+:root[data-theme="light"]:not([data-window-material]) .chat-panel {
+  background: var(--bg-panel) !important;
+}
+
+:root[data-theme="light"][data-window-material="opaque"] .composer,
+:root[data-theme="light"]:not([data-window-material]) .composer {
+  background: var(--bg-card) !important;
+}
+
+:root[data-theme="light"] .duo-sb-filter.is-active {
+  background: var(--bg-card) !important;
+}
+
+:root[data-theme="light"][data-window-material="opaque"] .message.user .message-bubble,
+:root[data-theme="light"]:not([data-window-material]) .message.user .message-bubble {
+  background: var(--user-bubble-bg) !important;
+}
+
+/* —— Keep special editions on their own palettes —— */
+
+:root[data-brand-theme="ultron"] .sp-left,
+:root[data-brand-theme="ultron"] .duo-sb,
+:root[data-palette="ultron"] .sp-left,
+:root[data-palette="ultron"] .duo-sb {
+  background: var(--bg-panel) !important;
+}
+
+:root[data-brand-theme="glass"] .sp-body {
+  background: transparent !important;
+}
+
+:root[data-brand-theme="glass"] .sp-left,
+:root[data-brand-theme="glass"] .sp-main,
+:root[data-brand-theme="glass"] .sp-right {
+  border-radius: 16px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome::before,
+  .welcome-hero,
+  .suggestion-row,
+  .memory-entry {
+    animation: none !important;
+  }
+}

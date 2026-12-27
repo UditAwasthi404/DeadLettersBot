@@ -3,41 +3,42 @@
 @import "@fontsource-variable/jetbrains-mono/index.css";
 
 /*
-  Kitty desktop tokens — Google Material Design 3 Dark (Gemini / Workspace).
+  Soft-minimal assistant tokens.
+  Low-contrast neutral surfaces, quiet hairlines, and a scarce accent.
   All hex palette stops live here so component stylesheets stay token-pure.
 */
 
 :root {
-  /* Surfaces — one neutral scale, accent stays in the brand layer */
-  --bg-base: #101114;
-  --bg-panel: #16181e;
-  --bg-card: #1c1e26;
-  --bg-card-hover: #2a2d38;
-  --bg-row-hover: #24262f;
-  --bg-elevated: #22242d;
-  --bg-highlight: #2c2f3a;
-  --bg-press: #0b0c10;
-  --surface-tonal: #222433;
-  --surface-scrim: rgba(8, 9, 12, 0.62);
-  --surface-glass: rgba(22, 24, 30, 0.88);
-  --surface-glass-strong: rgba(28, 30, 38, 0.94);
-  --surface-specular: rgba(255, 255, 255, 0.05);
+  /* Surfaces — layered charcoal, never pure black */
+  --bg-base: #111214;
+  --bg-panel: #16171b;
+  --bg-card: #1b1c22;
+  --bg-card-hover: #26272f;
+  --bg-row-hover: #212228;
+  --bg-elevated: #1f2027;
+  --bg-highlight: #272833;
+  --bg-press: #0c0d10;
+  --surface-tonal: #1e2030;
+  --surface-scrim: rgba(8, 9, 12, 0.56);
+  --surface-glass: rgba(22, 23, 28, 0.88);
+  --surface-glass-strong: rgba(27, 28, 34, 0.94);
+  --surface-specular: rgba(255, 255, 255, 0.04);
 
   /* Typography inks */
-  --text-base: #f4f4f5;
-  --text-subdued: #c6c8d0;
-  --text-muted: #9aa0ab;
+  --text-base: #f3f3f4;
+  --text-subdued: #c4c6ce;
+  --text-muted: #9396a0;
 
-  /* Indigo accent — readable on near-black, not a toy blue */
-  --accent: #9aa8ff;
-  --accent-hover: #c3ccff;
-  --accent-press: #7d8ef5;
+  /* Soft indigo — readable, never neon */
+  --accent: #a8b4ff;
+  --accent-hover: #c5cdff;
+  --accent-press: #8796f2;
   --accent-contrast: #16182a;
   --accent-iris: #c4b5fd;
   --accent-cyan: #7dd3fc;
-  --accent-subtle: rgba(154, 168, 255, 0.14);
-  --accent-soft: rgba(154, 168, 255, 0.18);
-  --accent-line: rgba(154, 168, 255, 0.42);
+  --accent-subtle: rgba(168, 180, 255, 0.12);
+  --accent-soft: rgba(168, 180, 255, 0.16);
+  --accent-line: rgba(168, 180, 255, 0.34);
 
   /* Google M3 semantic colors */
   --success: #81c995;
@@ -50,18 +51,18 @@
   --info: #8ab4f8;
 
   /* Hairlines & focus */
-  --border-subtle: rgba(227, 232, 239, 0.09);
-  --border-strong: rgba(227, 232, 239, 0.2);
-  --focus-ring-color: #9aa8ff;
+  --border-subtle: rgba(232, 234, 240, 0.08);
+  --border-strong: rgba(232, 234, 240, 0.16);
+  --focus-ring-color: #a8b4ff;
 
   /* Component-specific surfaces */
-  --user-bubble-bg: #243046;
-  --user-bubble-border: rgba(168, 199, 250, 0.18);
-  --progress-track: #343b4a;
-  --composer-bg: #202531;
-  --composer-max: 768px;
-  --scrollbar-thumb: rgba(232, 234, 237, 0.24);
-  --scrollbar-thumb-hover: rgba(232, 234, 237, 0.38);
+  --user-bubble-bg: #262833;
+  --user-bubble-border: rgba(168, 180, 255, 0.14);
+  --progress-track: #343844;
+  --composer-bg: #1c1d24;
+  --composer-max: 720px;
+  --scrollbar-thumb: rgba(232, 234, 237, 0.2);
+  --scrollbar-thumb-hover: rgba(232, 234, 237, 0.34);
 
   /* Nimbus Pet floating glass tokens */
   --pet-surface: rgba(20, 24, 33, 0.9);
@@ -72,7 +73,7 @@
 
   /* Legacy aliases kept synchronized for existing styles */
   --bg-app: var(--bg-base);
-  --bg-sidebar: var(--bg-card);
+  --bg-sidebar: #14151a;
   --bg-surface: var(--bg-card);
   --bg-chip: var(--bg-highlight);
   --bg-chip-hover: var(--bg-card-hover);
@@ -92,7 +93,7 @@
   --hairline-strong: var(--border-strong);
   --bg: var(--bg-base);
   --bg-raised: var(--bg-elevated);
-  --sidebar-bg: var(--bg-card);
+  --sidebar-bg: var(--bg-sidebar);
   --text: var(--text-base);
   --text-2: var(--text-subdued);
   --text-3: var(--text-muted);
@@ -108,16 +109,16 @@
   --tone-blue: var(--accent);
   --tone-amber: var(--warning);
   --tone-rose: var(--danger);
-  --selection: rgba(154, 168, 255, 0.28);
+  --selection: rgba(168, 180, 255, 0.26);
 
-  /* Quiet elevation — borders do the separating, shadows only lift overlays */
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32);
-  --shadow-3: 0 18px 48px rgba(0, 0, 0, 0.4);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  /* Quiet elevation — hairlines separate, shadows only lift overlays */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.24);
+  --shadow-3: 0 20px 48px rgba(0, 0, 0, 0.32);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --shadow-float: var(--shadow-3);
   --shadow-soft: var(--shadow-1);
-  --shadow-composer: var(--shadow-2);
+  --shadow-composer: 0 8px 24px rgba(0, 0, 0, 0.22);
   --focus-ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--focus-ring-color);
 
   /* Spacing */
@@ -132,13 +133,13 @@
   --space-9: 48px;
   --space-10: 56px;
 
-  /* Tight product radii. Pills stay for status chips only. */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
-  --r-2xl: 20px;
+  /* Soft product radii. Pills stay for status chips and the send control. */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-2xl: 22px;
   --r-pill: 9999px;
   --r-full: 9999px;
   --lip: 0px;
@@ -227,7 +228,7 @@
   --size-header: 64px;
   --size-dock-min: 320px;
   --size-dock-max: 440px;
-  --size-chat-max: 768px;
+  --size-chat-max: 720px;
   --size-dialog: 480px;
   --size-menu: 200px;
   --size-popover: 320px;
@@ -281,10 +282,10 @@
   --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
   --glass-shadow-float: 0 8px 32px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.18);
   --glass-tint: color-mix(in srgb, var(--accent) 6%, rgba(0, 0, 0, 0));
-  --r-window: 12px;
-  --r-panel: 20px;
+  --r-window: 14px;
+  --r-panel: 18px;
   --r-card: 16px;
-  --r-control: 10px;
+  --r-control: 12px;
   --spring-snappy: cubic-bezier(0.34, 1.36, 0.64, 1);
   --ease-glass: cubic-bezier(0.2, 0.8, 0.2, 1);
   --d-spring: 280ms;
@@ -299,33 +300,33 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-base: #f6f6f7;
-  --bg-panel: #ffffff;
+  --bg-base: #f5f4f1;
+  --bg-panel: #fbfaf8;
   --bg-card: #ffffff;
-  --bg-card-hover: #ececef;
-  --bg-row-hover: #f3f3f5;
+  --bg-card-hover: #eceae6;
+  --bg-row-hover: #f0efeb;
   --bg-elevated: #ffffff;
-  --bg-highlight: #ececef;
-  --bg-press: #e4e4e7;
-  --surface-tonal: #eef0ff;
-  --surface-scrim: rgba(24, 24, 27, 0.4);
+  --bg-highlight: #eceae6;
+  --bg-press: #e4e2dd;
+  --surface-tonal: #eef0f8;
+  --surface-scrim: rgba(28, 28, 30, 0.36);
   --surface-glass: rgba(255, 255, 255, 0.9);
   --surface-glass-strong: rgba(255, 255, 255, 0.96);
   --surface-specular: rgba(255, 255, 255, 0.8);
 
-  --text-base: #18181b;
+  --text-base: #1c1c1e;
   --text-subdued: #3f3f46;
-  --text-muted: #71717a;
+  --text-muted: #6e6e73;
 
-  --accent: #3b4fd8;
-  --accent-hover: #2f3eb8;
-  --accent-press: #24328f;
+  --accent: #3d4ec4;
+  --accent-hover: #3343ad;
+  --accent-press: #2a3794;
   --accent-contrast: #ffffff;
   --accent-iris: #6d28d9;
   --accent-cyan: #0f766e;
-  --accent-subtle: rgba(59, 79, 216, 0.1);
-  --accent-soft: rgba(59, 79, 216, 0.12);
-  --accent-line: rgba(59, 79, 216, 0.36);
+  --accent-subtle: rgba(61, 78, 196, 0.08);
+  --accent-soft: rgba(61, 78, 196, 0.1);
+  --accent-line: rgba(61, 78, 196, 0.28);
 
   --success: #188038;
   --success-soft: rgba(24, 128, 56, 0.12);
@@ -336,16 +337,16 @@
   --danger-line: rgba(217, 48, 37, 0.28);
   --info: #3b4fd8;
 
-  --border-subtle: rgba(32, 33, 36, 0.1);
-  --border-strong: rgba(32, 33, 36, 0.18);
-  --focus-ring-color: #3b4fd8;
+  --border-subtle: rgba(28, 28, 30, 0.08);
+  --border-strong: rgba(28, 28, 30, 0.14);
+  --focus-ring-color: #3d4ec4;
 
-  --user-bubble-bg: #e8ebff;
-  --user-bubble-border: rgba(59, 79, 216, 0.22);
-  --progress-track: #e4e4e7;
+  --user-bubble-bg: #eceef6;
+  --user-bubble-border: rgba(61, 78, 196, 0.14);
+  --progress-track: #e4e2dd;
   --composer-bg: #ffffff;
-  --scrollbar-thumb: rgba(32, 33, 36, 0.22);
-  --scrollbar-thumb-hover: rgba(32, 33, 36, 0.36);
+  --scrollbar-thumb: rgba(28, 28, 30, 0.18);
+  --scrollbar-thumb-hover: rgba(28, 28, 30, 0.3);
 
   --pet-surface: rgba(255, 255, 255, 0.94);
   --pet-input-bg: rgba(240, 242, 247, 0.9);
@@ -354,7 +355,7 @@
   --pet-shadow: rgba(32, 33, 36, 0.16);
 
   --bg-app: var(--bg-base);
-  --bg-sidebar: var(--bg-card);
+  --bg-sidebar: #f0efeb;
   --bg-surface: var(--bg-card);
   --bg-chip: var(--bg-highlight);
   --bg-chip-hover: var(--bg-card-hover);
@@ -371,7 +372,7 @@
   --hairline-strong: var(--border-strong);
   --bg: var(--bg-base);
   --bg-raised: var(--bg-elevated);
-  --sidebar-bg: var(--bg-card);
+  --sidebar-bg: var(--bg-sidebar);
   --text: var(--text-base);
   --text-2: var(--text-subdued);
   --text-3: var(--text-muted);
@@ -383,16 +384,16 @@
   --ok-soft: var(--success-soft);
   --warn: var(--warning);
   --warn-soft: var(--warning-soft);
-  --selection: rgba(59, 79, 216, 0.2);
+  --selection: rgba(61, 78, 196, 0.16);
   --screen-letterbox: #e8eaed;
 
-  --shadow-1: 0 1px 2px rgba(32, 33, 36, 0.08), 0 2px 8px rgba(32, 33, 36, 0.06);
-  --shadow-2: 0 4px 12px rgba(32, 33, 36, 0.1), 0 8px 24px rgba(32, 33, 36, 0.08);
-  --shadow-3: 0 12px 28px rgba(32, 33, 36, 0.14), 0 20px 48px rgba(32, 33, 36, 0.1);
+  --shadow-1: 0 1px 2px rgba(28, 28, 30, 0.05), 0 4px 12px rgba(28, 28, 30, 0.04);
+  --shadow-2: 0 8px 24px rgba(28, 28, 30, 0.08), 0 2px 6px rgba(28, 28, 30, 0.04);
+  --shadow-3: 0 16px 40px rgba(28, 28, 30, 0.1), 0 4px 12px rgba(28, 28, 30, 0.06);
+  --shadow-composer: 0 10px 28px rgba(28, 28, 30, 0.08), 0 1px 2px rgba(28, 28, 30, 0.04);
   --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --shadow-float: var(--shadow-3);
   --shadow-soft: var(--shadow-1);
-  --shadow-composer: var(--shadow-2);
   --focus-ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--focus-ring-color);
 
   --glass-ultrathin: rgba(255, 255, 255, 0.78);

@@ -38,6 +38,7 @@ import "./design/inspector-run.css";
 import "./design/sidebar-rows.css";
 import "./design/composer-send.css";
 import "./design/onboarding.css";
+import "./design/soft-minimal.css";
 
 const SCENES = ["empty", "streaming", "long", "tools", "error", "offline", "attachments", "inspector", "sidebar", "send", "onboard"] as const;
 
