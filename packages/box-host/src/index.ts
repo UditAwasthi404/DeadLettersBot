@@ -2,7 +2,7 @@
  * Box Host entry — runHostMain (REQ-H01, H03, H04).
  * Startup order per task (stop on first failure).
  */
-import { inferenceReady } from "@agentos/inference";
+import { inferenceReady, subscribeInferenceDecisions } from "@agentos/inference";
 import { BlobStore, adjustGauge, createDb, createRedis } from "@agentos/shared";
 import { NoopVMManager, createVMManager, gcIdleVMs } from "@agentos/vm-manager";
 import { sql } from "drizzle-orm";
@@ -66,6 +66,26 @@ export async function runHostMain(): Promise<void> {
   });
 
   const providers = resolveProviders();
+  subscribeInferenceDecisions((event) => {
+    if (event.type === "route") {
+      logger.info(
+        {
+          purpose: event.purpose,
+          selectedProviderId: event.decision.selectedProviderId,
+          estimatedTokens: event.decision.estimatedTokens,
+          rankedProviderIds: event.decision.rankedProviderIds,
+          reasons: event.decision.reasons,
+        },
+        "inference route decision",
+      );
+      return;
+    }
+    if (event.type === "switch") {
+      logger.warn(event, "inference provider switch");
+      return;
+    }
+    logger.info(event, "inference provider answered");
+  });
 
   // 1. Auth / inference readiness
   await inferenceReady(providers);

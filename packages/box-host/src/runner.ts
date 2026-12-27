@@ -16,6 +16,7 @@ import {
   wrapUntrusted,
 } from "@agentos/agent-core";
 import {
+  FallbackSession,
   type InferenceSession,
   type InferenceTool,
   applyStepUsage,
@@ -858,13 +859,24 @@ function publishRunTimings(
   code?: string,
 ): RunTimings {
   const timings = trace.snapshot();
-  logger.info({ runId: trace.runId, status, ...(code ? { code } : {}), timings }, "run timings");
+  const inferenceDecisions = trace.recordedInferenceDecisions();
+  logger.info(
+    {
+      runId: trace.runId,
+      status,
+      ...(code ? { code } : {}),
+      timings,
+      ...(inferenceDecisions.length ? { inferenceDecisions } : {}),
+    },
+    "run timings",
+  );
   void appendRunLog({
     runId: trace.runId,
     promptPreview: trace.promptPreview,
     status,
     ...(code ? { code } : {}),
     ...timings,
+    ...(inferenceDecisions.length ? { inferenceDecisions } : {}),
   }).catch((err) => logger.warn(loggedError(err), "run log append failed"));
   return timings;
 }
@@ -1785,6 +1797,37 @@ ${server.cachedTools
           (performance.now() - inferenceStartedAt) / 1000,
           { provider: activeStepSession.providerId },
         );
+        if (activeStepSession instanceof FallbackSession && activeStepSession.lastDecision) {
+          const decision = activeStepSession.lastDecision;
+          const skipped = decision.reasons
+            .filter(
+              (reason) => reason.disposition === "skipped" || reason.disposition === "demoted",
+            )
+            .map((reason) => ({
+              providerId: reason.providerId,
+              code: reason.code,
+              detail: reason.detail,
+            }));
+          trace.noteInferenceDecision({
+            selectedProviderId: decision.selectedProviderId,
+            answeredBy: activeStepSession.lastAnsweredBy,
+            estimatedTokens: decision.estimatedTokens,
+            rankedProviderIds: decision.rankedProviderIds,
+            skipped,
+          });
+          logger.info(
+            {
+              runId: ctx.runId,
+              purpose: activeStepSession.purpose,
+              selectedProviderId: decision.selectedProviderId,
+              answeredBy: activeStepSession.lastAnsweredBy,
+              estimatedTokens: decision.estimatedTokens,
+              rankedProviderIds: decision.rankedProviderIds,
+              skipped,
+            },
+            "inference decision",
+          );
+        }
       }
       if (executionAbortController.signal.aborted || (await isCancelled(ctx.redis, ctx.runId))) {
         await finishCancelled();
