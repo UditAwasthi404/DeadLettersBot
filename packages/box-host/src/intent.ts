@@ -3,7 +3,7 @@
  * "Open Edge and search X" means a visible browser session, a few real results opened and read,
  * and a conclusion — not one API search. The brief is guidance; the loop still verifies on screen.
  */
-import { FallbackSession, type InferenceSession } from "@agentos/inference";
+import { FallbackSession, type InferenceSession, resolveRoleRoute } from "@agentos/inference";
 import type { ModelMessage } from "@agentos/shared";
 import { untilAborted } from "./abortable-stream.ts";
 
@@ -91,7 +91,7 @@ const GREETING =
 export function intentModels(
   env: Record<string, string | undefined> = process.env,
 ): Partial<Record<string, string>> {
-  return { xai: env.AGENTOS_INTENT_XAI_MODEL || "grok-4-fast-non-reasoning" };
+  return resolveRoleRoute("intent", env).models;
 }
 
 /**
@@ -100,11 +100,7 @@ export function intentModels(
 export function executorModels(
   env: Record<string, string | undefined> = process.env,
 ): Partial<Record<string, string>> {
-  return {
-    xai: env.XAI_EXECUTOR_MODEL || env.AGENTOS_CHEAP_MODEL || "grok-4-fast-non-reasoning",
-    ...(env.OPENAI_EXECUTOR_MODEL ? { openai: env.OPENAI_EXECUTOR_MODEL } : {}),
-    ...(env.ANTHROPIC_EXECUTOR_MODEL ? { anthropic: env.ANTHROPIC_EXECUTOR_MODEL } : {}),
-  };
+  return resolveRoleRoute("executor", env).models;
 }
 
 /**
@@ -114,7 +110,7 @@ export function executorModels(
 export function verifierModels(
   env: Record<string, string | undefined> = process.env,
 ): Partial<Record<string, string>> {
-  return { xai: env.AGENTOS_VERIFY_XAI_MODEL || env.XAI_MODEL || "grok-4.3" };
+  return resolveRoleRoute("verifier", env).models;
 }
 
 /** Skip trivial chat; everything else gets a brief. */

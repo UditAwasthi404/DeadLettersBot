@@ -4,6 +4,12 @@
  */
 import type { ModelMessage } from "@agentos/shared";
 import { MissingApiKeyError } from "./provider-spec.ts";
+import {
+  type InferenceRole,
+  type RoleRouteOptions,
+  providersForRole,
+  resolveRoleRoute,
+} from "./role-router.ts";
 import type {
   InferencePurpose,
   InferenceSession,
@@ -173,4 +179,22 @@ export function createFallbackSession(
     );
   }
   return new FallbackSession(purpose, sessions);
+}
+
+/** Build a fallback chain for one task role, with that role's provider order and models. */
+export function createRoleFallbackSession(
+  role: InferenceRole,
+  providers: ProviderFactory[],
+  options?: InferenceSessionOptions,
+  skipMissingKeys = true,
+  routeOptions?: RoleRouteOptions,
+): InferenceSession {
+  const route = resolveRoleRoute(role, process.env, routeOptions, providers);
+  return createFallbackSession(
+    route.purpose,
+    providersForRole(providers, route),
+    route.models,
+    options,
+    skipMissingKeys,
+  );
 }

@@ -207,7 +207,8 @@ Order of fields in the user turn message:
 | xAI | grok-4, grok-4.5, grok-3 |
 | Anthropic | claude-opus-4, claude-sonnet-4 |
 | OpenAI | gpt-4o, o3, o4-mini |
-| Google | gemini-2.5-pro, gemini-2.5-flash |
+| Google | gemini-3.8-flash, gemini-3.5-flash-lite |
+| Groq, DeepSeek, Cerebras, Together, Fireworks, NVIDIA NIM | OpenAI-compatible specialist endpoints |
 | Local | any Ollama-compatible model |
 
 #### 2.8.3 Multi-Agent / Parallel Inference

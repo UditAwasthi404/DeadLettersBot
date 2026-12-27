@@ -12,7 +12,7 @@ import {
  * WebSocket gateway + send pipeline (REQ-H06–H09).
  * Auth on Upgrade; frames from packages/shared protocol.ts.
  */
-import { type ProviderFactory, createFallbackSession } from "@agentos/inference";
+import { type ProviderFactory, createRoleFallbackSession } from "@agentos/inference";
 import { isValidCron, matchesCron, nextCronOccurrence } from "@agentos/routines";
 import {
   BUCKETS,
@@ -1478,7 +1478,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       return c.json({ error: "events must contain between 1 and 2000 recorded events" }, 400);
     if (!hasEvents && (!description || description.length > 6000))
       return c.json({ error: "description must contain 1 to 6000 characters" }, 400);
-    const session = createFallbackSession("summarization", deps.providers);
+    const session = createRoleFallbackSession("summarization", deps.providers);
     let output = "";
     const recordedEvents = hasEvents ? JSON.stringify(body.events).slice(0, 48_000) : null;
     const systemPrompt = recordedEvents

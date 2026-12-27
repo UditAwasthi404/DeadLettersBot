@@ -188,6 +188,46 @@ spec:
                 secretKeyRef:
                   name: {{ include "agentos.fullname" . }}
                   key: ANTHROPIC_API_KEY
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: GEMINI_API_KEY
+            - name: NVIDIA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: NVIDIA_API_KEY
+            - name: GROQ_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: GROQ_API_KEY
+            - name: DEEPSEEK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: DEEPSEEK_API_KEY
+            - name: CEREBRAS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: CEREBRAS_API_KEY
+            - name: TOGETHER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: TOGETHER_API_KEY
+            - name: FIREWORKS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: FIREWORKS_API_KEY
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agentos.fullname" . }}
+                  key: OPENROUTER_API_KEY
             - name: OLLAMA_BASE_URL
               value: {{ .Values.inference.ollamaBaseUrl | quote }}
             - name: WEBHOOK_MAX_ATTEMPTS

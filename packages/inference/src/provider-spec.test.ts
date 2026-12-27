@@ -66,7 +66,8 @@ describe("provider configuration", () => {
       { XAI_API_KEY: "x", XAI_MODEL: "grok-4.3" },
       { purpose: "executor" },
     );
-    expect(xaiExec.model).toBe("grok-4-fast-non-reasoning");
+    expect(xaiExec.model).toBe("grok-4.3");
+    expect(xaiExec.reasoningEffort).toBe("none");
     expect(xaiExec.purpose).toBe("executor");
     const xaiExecOverride = resolveProviderSpec(
       "xai",
@@ -90,7 +91,13 @@ describe("provider configuration", () => {
 
     const google = resolveProviderSpec("gemini", { GEMINI_API_KEY: "g" });
     expect(google.id).toBe("google");
-    expect(google.model).toBe("gemini-2.5-flash");
+    expect(google.model).toBe("gemini-3.8-flash");
+    const googleCheap = resolveProviderSpec(
+      "google",
+      { GEMINI_API_KEY: "g" },
+      { purpose: "summarization" },
+    );
+    expect(googleCheap.model).toBe("gemini-3.5-flash-lite");
     expect(google.baseURL).toContain("generativelanguage.googleapis.com");
 
     const router = resolveProviderSpec("openrouter", {
@@ -113,6 +120,41 @@ describe("provider configuration", () => {
     expect(nvidia.capabilities).toMatchObject({ tools: true, vision: true, streaming: true });
     expect(resolveProviderSpec("nvidia-nim", { NGC_API_KEY: "nvapi-ngc" }).id).toBe("nvidia");
     expect(() => resolveProviderSpec("nvidia", {})).toThrow(/NVIDIA_API_KEY/);
+    const nvidiaExec = resolveProviderSpec(
+      "nvidia",
+      { NVIDIA_API_KEY: "nvapi-test" },
+      { purpose: "executor" },
+    );
+    expect(nvidiaExec.model).toBe("z-ai/glm-5.3-flash");
+
+    const groq = resolveProviderSpec("groq", { GROQ_API_KEY: "gsk" });
+    expect(groq).toMatchObject({
+      id: "groq",
+      model: "openai/gpt-oss-120b",
+      baseURL: "https://api.groq.com/openai/v1",
+      wire: "chat",
+    });
+    expect(groq.capabilities.vision).toBe(false);
+    expect(
+      resolveProviderSpec("groq", { GROQ_API_KEY: "gsk" }, { purpose: "executor" }).model,
+    ).toBe("openai/gpt-oss-20b");
+    expect(() => resolveProviderSpec("groq", {})).toThrow(/GROQ_API_KEY/);
+
+    const deepseek = resolveProviderSpec("deepseek", { DEEPSEEK_API_KEY: "dsk" });
+    expect(deepseek.baseURL).toBe("https://api.deepseek.com");
+    expect(deepseek.model).toBe("deepseek-v4-pro");
+    expect(
+      resolveProviderSpec("deepseek", { DEEPSEEK_API_KEY: "dsk" }, { purpose: "summarization" })
+        .model,
+    ).toBe("deepseek-flash");
+
+    expect(resolveProviderSpec("cerebras", { CEREBRAS_API_KEY: "csk" }).baseURL).toBe(
+      "https://api.cerebras.ai/v1",
+    );
+    expect(resolveProviderSpec("together", { TOGETHER_API_KEY: "tsk" }).id).toBe("together");
+    expect(resolveProviderSpec("fireworks", { FIREWORKS_API_KEY: "fsk" }).baseURL).toBe(
+      "https://api.fireworks.ai/inference/v1",
+    );
   });
 
   test("accepts a loopback OpenAI-compatible server without a key", () => {

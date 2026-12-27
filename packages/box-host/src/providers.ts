@@ -2,22 +2,29 @@
  * Resolve inference provider chain from env.
  * INFERENCE_MOCK=1 → mock only.
  * Otherwise INFERENCE_PROVIDERS (or INFERENCE_PROVIDER) is a comma-separated chain.
+ * Extra providers with their own keys join the chain unless AGENTOS_AUTO_ROUTE=0.
  * The default remains xAI so existing installs keep Grok.
  * INFERENCE_MODEL and INFERENCE_BASE_URL apply to the first provider only.
  */
 import {
   type ProviderFactory,
   anthropicProvider,
+  cerebrasProvider,
   compatibleAliasProvider,
   compatibleProvider,
   customProvider,
+  deepseekProvider,
+  fireworksProvider,
   geminiProvider,
   googleProvider,
+  groqProvider,
   mockProvider,
   nvidiaProvider,
   ollamaProvider,
   openaiProvider,
   openrouterProvider,
+  resolvedProviderNames,
+  togetherProvider,
   xaiProvider,
 } from "@agentos/inference";
 
@@ -35,6 +42,13 @@ const REGISTRY: Record<string, ProviderFactory> = {
   compatible: compatibleAliasProvider,
   custom: customProvider,
   ollama: ollamaProvider,
+  groq: groqProvider,
+  deepseek: deepseekProvider,
+  cerebras: cerebrasProvider,
+  together: togetherProvider,
+  "together-ai": togetherProvider,
+  fireworks: fireworksProvider,
+  "fireworks-ai": fireworksProvider,
   mock: mockProvider,
 };
 
@@ -42,10 +56,7 @@ export function resolveProviders(): ProviderFactory[] {
   if (process.env.INFERENCE_MOCK === "1") {
     return [mockProvider];
   }
-  const names = (process.env.INFERENCE_PROVIDERS ?? process.env.INFERENCE_PROVIDER ?? "xai")
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean);
+  const names = resolvedProviderNames();
   const out: ProviderFactory[] = [];
   for (const [index, name] of names.entries()) {
     const provider = REGISTRY[name];

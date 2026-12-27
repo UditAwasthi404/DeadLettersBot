@@ -63,7 +63,12 @@ export const bots = pgTable(
       }>()
       .notNull(),
     inferenceSettings: jsonb("inference_settings")
-      .$type<{ providerId?: string; model?: string }>()
+      .$type<{
+        providerId?: string;
+        model?: string;
+        cheapProviderId?: string;
+        cheapModel?: string;
+      }>()
       .notNull()
       .default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

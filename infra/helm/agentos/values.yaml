@@ -70,6 +70,14 @@ inference:
   xaiApiKey: ""
   openaiApiKey: ""
   anthropicApiKey: ""
+  geminiApiKey: ""
+  nvidiaApiKey: ""
+  groqApiKey: ""
+  deepseekApiKey: ""
+  cerebrasApiKey: ""
+  togetherApiKey: ""
+  fireworksApiKey: ""
+  openrouterApiKey: ""
   ollamaBaseUrl: "http://ollama:11434"
 
 resources:

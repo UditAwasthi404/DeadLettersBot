@@ -50,16 +50,22 @@ docker compose --project-directory . -f infra/docker/docker-compose.yml up -d --
 
 ## Choosing a model provider
 
-`INFERENCE_PROVIDERS` is a comma-separated chain. The first provider answers each turn. A later provider is used when an earlier key is missing, or when a request fails before the first token. The default is `xai`, so an existing `.env` that only sets `XAI_API_KEY` keeps using Grok.
+`INFERENCE_PROVIDERS` is a comma-separated chain. The first provider answers each turn. A later provider is used when an earlier key is missing, or when a request fails before the first token. The default is `xai`, so an existing `.env` that only sets `XAI_API_KEY` keeps using Grok. When several provider keys are present, cheap roles (intent, summarization, System 1 executor) prefer free or low-cost specialists and fall back across the chain on 402/429/5xx/timeout. Override with `AGENTOS_CHEAP_PROVIDER`, `AGENTOS_FRONTIER_PROVIDER`, or per-role vars such as `AGENTOS_INTENT_PROVIDER`. Set `AGENTOS_AUTO_ROUTE=0` to keep the listed chain exclusive.
 
 | Provider | Key | Default model | Base URL |
 | --- | --- | --- | --- |
-| `xai` | `XAI_API_KEY` | `grok-4` | `https://api.x.ai/v1` |
-| `openai` | `OPENAI_API_KEY` | `gpt-4o` | OpenAI default, or `OPENAI_BASE_URL` |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-20250514` | optional `ANTHROPIC_BASE_URL` |
-| `google` (alias `gemini`) | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `GOOGLE_GENERATIVE_AI_API_KEY` | `gemini-2.5-flash` | Gemini's OpenAI-compatible endpoint |
-| `openrouter` | `OPENROUTER_API_KEY` | `openai/gpt-4o-mini` | `https://openrouter.ai/api/v1` |
-| `openai-compatible` (aliases `compatible`, `custom`) | `OPENAI_COMPATIBLE_API_KEY` | `gpt-4o` | `OPENAI_COMPATIBLE_BASE_URL`, required |
+| `xai` | `XAI_API_KEY` | `grok-4.3` | `https://api.x.ai/v1` |
+| `openai` | `OPENAI_API_KEY` | `gpt-4.1` | OpenAI default, or `OPENAI_BASE_URL` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` | optional `ANTHROPIC_BASE_URL` |
+| `google` (alias `gemini`) | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `GOOGLE_GENERATIVE_AI_API_KEY` | `gemini-3.8-flash` (`gemini-3.5-flash-lite` for cheap roles) | Gemini's OpenAI-compatible endpoint |
+| `nvidia` (aliases `nvidia-nim`, `nim`) | `NVIDIA_API_KEY` or `NGC_API_KEY` | `moonshotai/kimi-k3.1-pro` (`z-ai/glm-5.3-flash` for cheap/executor) | `https://integrate.api.nvidia.com/v1` |
+| `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` (`openai/gpt-oss-20b` for cheap roles) | `https://api.groq.com/openai/v1` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-v4-pro` (`deepseek-flash` for cheap roles) | `https://api.deepseek.com` |
+| `cerebras` | `CEREBRAS_API_KEY` | `gpt-oss-120b` | `https://api.cerebras.ai/v1` |
+| `together` | `TOGETHER_API_KEY` | `MiniMaxAI/MiniMax-M3` | `https://api.together.ai/v1` |
+| `fireworks` | `FIREWORKS_API_KEY` | `accounts/fireworks/models/llama-v3p3-70b-instruct` | `https://api.fireworks.ai/inference/v1` |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4.6` | `https://openrouter.ai/api/v1` |
+| `openai-compatible` (aliases `compatible`, `custom`) | `OPENAI_COMPATIBLE_API_KEY` | `gpt-4.1` | `OPENAI_COMPATIBLE_BASE_URL`, required |
 | `ollama` | none | `llama3.2` | `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`, `/v1` is added) |
 
 `INFERENCE_MODEL` and `INFERENCE_BASE_URL` apply only to the first provider. A model saved on the bot wins over both. `INFERENCE_API_KEY` fills in when that provider's own key is empty. A loopback base URL (Ollama, LM Studio, or another local server) does not need a key. A remote `openai-compatible` URL does.

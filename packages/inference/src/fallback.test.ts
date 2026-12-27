@@ -35,6 +35,21 @@ describe("isRetryableInferenceError", () => {
 describe("FallbackSession", () => {
   beforeEach(() => resetBenchedProviders());
 
+  test("falls through to secondary on 5xx before first token", async () => {
+    const primary = session("a", () => {
+      throw Object.assign(new Error("upstream"), { status: 503 });
+    });
+    const secondary = session("b", async function* () {
+      yield { type: "token", delta: "ok" };
+    });
+    const fb = new FallbackSession("main", [primary, secondary]);
+    const out: string[] = [];
+    for await (const ev of fb.streamComplete([{ role: "user", content: "hi" }])) {
+      if (ev.type === "token") out.push(ev.delta);
+    }
+    expect(out).toEqual(["ok"]);
+  });
+
   test("falls through to secondary on rate limit before first token", async () => {
     const primary = session("a", () => {
       throw Object.assign(new Error("rate limit"), { status: 429 });

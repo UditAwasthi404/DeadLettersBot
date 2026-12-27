@@ -7,6 +7,7 @@ export {
 export type { CompactionStyle } from "./compaction.ts";
 export {
   createFallbackSession,
+  createRoleFallbackSession,
   FallbackSession,
   isRetryableInferenceError,
 } from "./fallback.ts";
@@ -24,15 +25,35 @@ export { ollamaProvider, OllamaSession } from "./providers/ollama.ts";
 export { openaiProvider, OpenAISession } from "./providers/openai.ts";
 export { openrouterProvider, OpenRouterSession } from "./providers/openrouter.ts";
 export { xaiProvider, XaiSession } from "./providers/xai.ts";
+export { ChatCompatSession, chatCompatProvider } from "./providers/chat-compat.ts";
+export {
+  cerebrasProvider,
+  deepseekProvider,
+  fireworksProvider,
+  groqProvider,
+  togetherProvider,
+} from "./providers/specialists.ts";
 export {
   MissingApiKeyError,
+  PROVIDER_IDS,
   ProviderConfigError,
+  autoRouteEnabled,
+  canonicalProviderId,
   configuredProviderNames,
   prepareProviderMessages,
   providerConfigErrors,
+  providerIsAvailable,
   resolveProviderSpec,
+  resolvedProviderNames,
 } from "./provider-spec.ts";
 export type { ProviderCapabilities, ProviderSpec } from "./provider-spec.ts";
+export {
+  providersForRole,
+  purposeForRole,
+  resolveRoleRoute,
+  roleTier,
+} from "./role-router.ts";
+export type { InferenceRole, RoleRoute, RoleRouteOptions, RoleTier } from "./role-router.ts";
 export { InferenceNotReadyError, inferenceReady } from "./ready.ts";
 export type {
   InferencePurpose,

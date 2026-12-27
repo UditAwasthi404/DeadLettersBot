@@ -26,7 +26,12 @@ export function compactionStyleForProvider(providerId: string): CompactionStyle 
     id === "openrouter" ||
     id === "openai-compatible" ||
     id === "compatible" ||
-    id === "custom"
+    id === "custom" ||
+    id === "groq" ||
+    id === "deepseek" ||
+    id === "cerebras" ||
+    id === "together" ||
+    id === "fireworks"
   ) {
     return "openai";
   }
