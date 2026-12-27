@@ -20,6 +20,8 @@ describe("compaction carriers", () => {
     expect(compactionStyleForProvider("mock")).toBe("generic");
     expect(compactionStyleForProvider("google")).toBe("openai");
     expect(compactionStyleForProvider("openrouter")).toBe("openai");
+    expect(compactionStyleForProvider("groq")).toBe("openai");
+    expect(compactionStyleForProvider("deepseek")).toBe("openai");
     expect(compactionStyleForProvider("xai>openai")).toBe("xai");
   });
 

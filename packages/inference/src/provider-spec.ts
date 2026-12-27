@@ -16,7 +16,7 @@ export interface ProviderCapabilities {
   streaming: boolean;
 }
 
-export type ReasoningEffort = "low" | "medium" | "high";
+export type ReasoningEffort = "none" | "low" | "medium" | "high";
 
 export interface ProviderSpec {
   id: string;
@@ -66,6 +66,11 @@ export const PROVIDER_IDS = [
   "compatible",
   "custom",
   "ollama",
+  "groq",
+  "deepseek",
+  "cerebras",
+  "together",
+  "fireworks",
   "mock",
 ] as const;
 
@@ -77,6 +82,8 @@ const ALIASES: Record<string, string> = {
   compatible: "openai-compatible",
   custom: "openai-compatible",
   "openai-compat": "openai-compatible",
+  "together-ai": "together",
+  "fireworks-ai": "fireworks",
 };
 
 interface ProviderDefaults {
@@ -95,8 +102,8 @@ interface ProviderDefaults {
 const DEFAULTS: Record<string, ProviderDefaults> = {
   xai: {
     main: "grok-4.3",
-    executor: "grok-4-fast-non-reasoning",
-    summary: "grok-4-fast-non-reasoning",
+    executor: "grok-4.3",
+    summary: "grok-4.3",
     baseURL: "https://api.x.ai/v1",
     wire: "chat",
     keyEnv: ["XAI_API_KEY", "INFERENCE_API_KEY"],
@@ -128,9 +135,9 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
     baseEnv: "ANTHROPIC_BASE_URL",
   },
   google: {
-    main: "gemini-2.5-flash",
-    executor: "gemini-2.5-flash",
-    summary: "gemini-2.5-flash",
+    main: "gemini-3.8-flash",
+    executor: "gemini-3.5-flash-lite",
+    summary: "gemini-3.5-flash-lite",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
     wire: "chat",
     keyEnv: [
@@ -146,8 +153,8 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
   },
   nvidia: {
     main: "moonshotai/kimi-k3.1-pro",
-    executor: "moonshotai/kimi-k3.1-pro",
-    summary: "moonshotai/kimi-k3.1-pro",
+    executor: "z-ai/glm-5.3-flash",
+    summary: "z-ai/glm-5.3-flash",
     baseURL: "https://integrate.api.nvidia.com/v1",
     wire: "chat",
     keyEnv: ["NVIDIA_API_KEY", "NGC_API_KEY", "INFERENCE_API_KEY"],
@@ -191,6 +198,66 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
     executorEnv: "OLLAMA_EXECUTOR_MODEL",
     baseEnv: "OLLAMA_BASE_URL",
   },
+  groq: {
+    main: "openai/gpt-oss-120b",
+    executor: "openai/gpt-oss-20b",
+    summary: "openai/gpt-oss-20b",
+    baseURL: "https://api.groq.com/openai/v1",
+    wire: "chat",
+    keyEnv: ["GROQ_API_KEY", "INFERENCE_API_KEY"],
+    requiresKey: true,
+    modelEnv: "GROQ_MODEL",
+    executorEnv: "GROQ_EXECUTOR_MODEL",
+    baseEnv: "GROQ_BASE_URL",
+  },
+  deepseek: {
+    main: "deepseek-v4-pro",
+    executor: "deepseek-flash",
+    summary: "deepseek-flash",
+    baseURL: "https://api.deepseek.com",
+    wire: "chat",
+    keyEnv: ["DEEPSEEK_API_KEY", "INFERENCE_API_KEY"],
+    requiresKey: true,
+    modelEnv: "DEEPSEEK_MODEL",
+    executorEnv: "DEEPSEEK_EXECUTOR_MODEL",
+    baseEnv: "DEEPSEEK_BASE_URL",
+  },
+  cerebras: {
+    main: "gpt-oss-120b",
+    executor: "gpt-oss-120b",
+    summary: "gpt-oss-120b",
+    baseURL: "https://api.cerebras.ai/v1",
+    wire: "chat",
+    keyEnv: ["CEREBRAS_API_KEY", "INFERENCE_API_KEY"],
+    requiresKey: true,
+    modelEnv: "CEREBRAS_MODEL",
+    executorEnv: "CEREBRAS_EXECUTOR_MODEL",
+    baseEnv: "CEREBRAS_BASE_URL",
+  },
+  together: {
+    main: "MiniMaxAI/MiniMax-M3",
+    executor: "zai-org/GLM-5.3-Flash",
+    summary: "zai-org/GLM-5.3-Flash",
+    baseURL: "https://api.together.ai/v1",
+    wire: "chat",
+    keyEnv: ["TOGETHER_API_KEY", "INFERENCE_API_KEY"],
+    requiresKey: true,
+    modelEnv: "TOGETHER_MODEL",
+    executorEnv: "TOGETHER_EXECUTOR_MODEL",
+    baseEnv: "TOGETHER_BASE_URL",
+  },
+  fireworks: {
+    main: "accounts/fireworks/models/llama-v3p3-70b-instruct",
+    executor: "accounts/fireworks/models/deepseek-v4p1-flash",
+    summary: "accounts/fireworks/models/deepseek-v4p1-flash",
+    baseURL: "https://api.fireworks.ai/inference/v1",
+    wire: "chat",
+    keyEnv: ["FIREWORKS_API_KEY", "INFERENCE_API_KEY"],
+    requiresKey: true,
+    modelEnv: "FIREWORKS_MODEL",
+    executorEnv: "FIREWORKS_EXECUTOR_MODEL",
+    baseEnv: "FIREWORKS_BASE_URL",
+  },
   mock: {
     main: "mock",
     executor: "mock",
@@ -216,6 +283,66 @@ export function configuredProviderNames(env: Env = process.env): string[] {
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean);
+}
+
+const DISCOVERABLE_PROVIDERS = [
+  "xai",
+  "openai",
+  "anthropic",
+  "google",
+  "nvidia",
+  "groq",
+  "deepseek",
+  "cerebras",
+  "together",
+  "fireworks",
+  "openrouter",
+  "openai-compatible",
+  "ollama",
+] as const;
+
+function providerSpecificKey(id: string, env: Env): string {
+  const defaults = DEFAULTS[id];
+  if (!defaults) return "";
+  const specific = defaults.keyEnv.filter((name) => name !== "INFERENCE_API_KEY");
+  return firstSet(env, specific);
+}
+
+/** True when this provider can run from its own key, a local URL, or an explicit Ollama setting. */
+export function providerIsAvailable(name: string, env: Env = process.env): boolean {
+  const id = canonicalProviderId(name);
+  if (!id || id === "mock") return false;
+  if (id === "ollama") {
+    return Boolean(read(env, "OLLAMA_BASE_URL") || read(env, "OLLAMA_MODEL"));
+  }
+  if (id === "openai-compatible") {
+    return Boolean(read(env, "OPENAI_COMPATIBLE_BASE_URL") || read(env, "INFERENCE_BASE_URL"));
+  }
+  return Boolean(providerSpecificKey(id, env));
+}
+
+export function autoRouteEnabled(env: Env = process.env): boolean {
+  return read(env, "AGENTOS_AUTO_ROUTE") !== "0";
+}
+
+/**
+ * Configured chain plus any extra providers that have their own keys.
+ * Single-provider installs stay on the listed chain. Set AGENTOS_AUTO_ROUTE=0
+ * to keep INFERENCE_PROVIDERS exclusive.
+ */
+export function resolvedProviderNames(env: Env = process.env): string[] {
+  const configured = configuredProviderNames(env);
+  if (!autoRouteEnabled(env) || read(env, "INFERENCE_MOCK") === "1") return configured;
+  const names = [...configured];
+  const seen = new Set(
+    configured.map((name) => canonicalProviderId(name) ?? name.trim().toLowerCase()),
+  );
+  for (const id of DISCOVERABLE_PROVIDERS) {
+    if (seen.has(id) || !providerIsAvailable(id, env)) continue;
+    names.push(id);
+    seen.add(id);
+  }
+  return names;
 }
 
 function read(env: Env, name: string): string {
@@ -258,6 +385,9 @@ function defaultVision(id: string, model: string, env: Env): boolean {
   if (read(env, "INFERENCE_VISION") === "1") return true;
   if (id === "mock") return false;
   if (id === "ollama") return /llava|vision|moondream|bakllava|gemma3/i.test(model);
+  if (id === "groq" || id === "cerebras") {
+    return /vision|llava|scout|maverick|qwen.*vl|gemini/i.test(model);
+  }
   return true;
 }
 
@@ -274,7 +404,7 @@ function readReasoningEffort(
   fallback?: ReasoningEffort,
 ): ReasoningEffort | undefined {
   const raw = firstSet(env, names).toLowerCase();
-  if (raw === "low" || raw === "medium" || raw === "high") return raw;
+  if (raw === "none" || raw === "low" || raw === "medium" || raw === "high") return raw;
   return fallback;
 }
 
@@ -328,12 +458,13 @@ export function resolveProviderSpec(
   const lowerModel = model.toLowerCase();
   const supportsReasoningEffort =
     !lowerModel.includes("non-reasoning") && !/^grok-4\.20\b/.test(lowerModel);
+  const cheapXai = id === "xai" && (purpose === "executor" || purpose === "summarization");
   const reasoningEffort = !supportsReasoningEffort
     ? undefined
     : readReasoningEffort(
         env,
         [`${prefix}_REASONING_EFFORT`, "INFERENCE_REASONING_EFFORT"],
-        id === "nvidia" ? "low" : undefined,
+        id === "nvidia" ? "low" : cheapXai ? "none" : undefined,
       );
   const headers =
     id === "openrouter"
@@ -363,7 +494,7 @@ export function resolveProviderSpec(
 /** Startup checks. A keyless provider is allowed when another configured provider can run. */
 export function providerConfigErrors(env: Env = process.env, production = false): string[] {
   if (read(env, "INFERENCE_MOCK") === "1") return [];
-  const names = configuredProviderNames(env);
+  const names = resolvedProviderNames(env);
   if (names.length === 0) return ["INFERENCE_PROVIDERS must contain at least one provider"];
   const errors: string[] = [];
   let usable = 0;

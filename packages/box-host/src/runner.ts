@@ -69,6 +69,7 @@ import {
   noteDualModelStepOutcome,
   presentToolResult,
   readFile,
+  routeModel,
   selectDualModelTier,
   workerFocus,
 } from "@agentos/tools";
@@ -729,8 +730,13 @@ async function compactHistory(
     archivedPrefixCount: archivedHistory.length,
     originalMessages: history,
   };
+  const summaryRoute = routeModel("summary");
+  const summarySession =
+    summaryRoute.tier === "cheap" && ctx.summarizationSession
+      ? ctx.summarizationSession
+      : (ctx.summarizationSession ?? ctx.session);
   const summary = await summarizeHistory(
-    ctx.summarizationSession,
+    summarySession,
     style,
     systemPrompt,
     catalogMessage,
@@ -1299,8 +1305,11 @@ ${server.cachedTools
       label: "Understanding your request",
     });
     const intentTimeout = Number(process.env.AGENTOS_INTENT_TIMEOUT_MS ?? 25_000);
+    const intentRoute = routeModel("validate");
     brief = await interpretRequest(
-      ctx.intentSession ?? ctx.summarizationSession ?? ctx.session,
+      intentRoute.tier === "cheap"
+        ? (ctx.intentSession ?? ctx.summarizationSession ?? ctx.session)
+        : (ctx.intentSession ?? ctx.session),
       hostPrompt,
       {
         history: previousMessages,
@@ -1722,8 +1731,11 @@ ${server.cachedTools
         verifierHeldLastStep,
       });
       verifierHeldLastStep = false;
+      const stepRoute = routeModel(dualDecision.tier === "system1" ? "act" : "plan");
       const activeStepSession =
-        dualDecision.tier === "system1" && ctx.executorSession ? ctx.executorSession : ctx.session;
+        (dualDecision.tier === "system1" || stepRoute.tier === "cheap") && ctx.executorSession
+          ? ctx.executorSession
+          : ctx.session;
       const baseRequestMessages = modelHistory(systemPrompt, userInfoMessage, exchangeMessages);
       const tailHasImage = Boolean(
         baseRequestMessages[baseRequestMessages.length - 1]?.images?.length,
@@ -2698,7 +2710,11 @@ ${server.cachedTools
           // Screen + tool-log completion check before showing an end-turn message to the user.
           const hostActionsCount = countHostActions(toolLog);
           const browserActionsCount = countBrowserActions(toolLog);
-          const verifierSession = ctx.verifierSession ?? ctx.intentSession;
+          const verifyRoute = routeModel("verify");
+          const verifierSession =
+            verifyRoute.tier === "frontier"
+              ? (ctx.verifierSession ?? ctx.intentSession)
+              : (ctx.verifierSession ?? ctx.session);
           if (
             ctx.bot.role !== "subagent" &&
             !activeSkill &&

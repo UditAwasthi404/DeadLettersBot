@@ -3,7 +3,16 @@
  * Config via bot inferenceSettings + env.
  */
 
-export type RouteKind = "validate" | "extract" | "summary" | "plan" | "recover" | "act" | "ground";
+export type RouteKind =
+  | "validate"
+  | "extract"
+  | "summary"
+  | "intent"
+  | "plan"
+  | "recover"
+  | "act"
+  | "ground"
+  | "verify";
 
 export interface RouteTarget {
   kind: RouteKind;
@@ -19,7 +28,7 @@ export interface RouterConfig {
   frontierModel?: string;
 }
 
-const CHEAP: ReadonlySet<RouteKind> = new Set(["validate", "extract", "summary"]);
+const CHEAP: ReadonlySet<RouteKind> = new Set(["validate", "extract", "summary", "intent", "act"]);
 
 export function defaultRouterConfig(): RouterConfig {
   return {

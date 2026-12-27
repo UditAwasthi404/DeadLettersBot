@@ -18,6 +18,10 @@ minio:
 inference:
   providers: xai
   xaiApiKey: "<xAI API key>"
+  # Optional extra keys. When present they join per-role routing automatically.
+  # groqApiKey: "<Groq API key>"
+  # geminiApiKey: "<Gemini API key>"
+  # nvidiaApiKey: "<NVIDIA NIM API key>"
 ```
 
 Install with `helm upgrade --install agentos ./infra/helm/agentos -f deployment-values.yaml`. Set ingress hosts and TLS secrets for public access. To have cert-manager issue the ingress certificate, enable `certManager.enabled`, set an existing `certManager.issuerName`, and set `certManager.secretName` to the TLS secret in `ingress.tls`. The chart then creates one Certificate with all configured ingress hostnames. Back up the PostgreSQL and MinIO PVC data independently; this chart does not configure backup jobs or high availability.

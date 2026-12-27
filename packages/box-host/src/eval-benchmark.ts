@@ -37,25 +37,86 @@ export interface ProviderPricingPerMillion {
   outputUsd: number;
 }
 
+const ZERO_PRICING: ProviderPricingPerMillion = {
+  inputUsd: 0,
+  cachedInputUsd: 0,
+  cacheWriteInputUsd: 0,
+  outputUsd: 0,
+};
+
 const XAI_PRICING: ProviderPricingPerMillion = {
-  inputUsd: 3.0,
-  cachedInputUsd: 0.3,
-  cacheWriteInputUsd: 3.0,
-  outputUsd: 15.0,
+  inputUsd: 1.25,
+  cachedInputUsd: 0.125,
+  cacheWriteInputUsd: 1.25,
+  outputUsd: 2.5,
+};
+
+const GEMINI_FLASH_LITE: ProviderPricingPerMillion = {
+  inputUsd: 0.3,
+  cachedInputUsd: 0.03,
+  cacheWriteInputUsd: 0.3,
+  outputUsd: 2.5,
+};
+
+const GEMINI_FLASH: ProviderPricingPerMillion = {
+  inputUsd: 0.75,
+  cachedInputUsd: 0.075,
+  cacheWriteInputUsd: 0.75,
+  outputUsd: 3.75,
 };
 
 export const BENCHMARK_PRICING_USD_PER_M: Readonly<Record<string, ProviderPricingPerMillion>> = {
   xai: XAI_PRICING,
+  "grok-4.3": XAI_PRICING,
   anthropic: { inputUsd: 3.0, cachedInputUsd: 0.3, cacheWriteInputUsd: 3.75, outputUsd: 15.0 },
   openai: { inputUsd: 2.0, cachedInputUsd: 0.5, cacheWriteInputUsd: 2.0, outputUsd: 8.0 },
+  google: GEMINI_FLASH,
+  gemini: GEMINI_FLASH,
+  "gemini-3.8-flash": GEMINI_FLASH,
+  "gemini-3.5-flash-lite": GEMINI_FLASH_LITE,
+  nvidia: ZERO_PRICING,
+  "nvidia-nim": ZERO_PRICING,
+  nim: ZERO_PRICING,
+  groq: { inputUsd: 0.17, cachedInputUsd: 0.09, cacheWriteInputUsd: 0.17, outputUsd: 0.36 },
+  "openai/gpt-oss-20b": {
+    inputUsd: 0.17,
+    cachedInputUsd: 0.09,
+    cacheWriteInputUsd: 0.17,
+    outputUsd: 0.36,
+  },
+  deepseek: { inputUsd: 0.15, cachedInputUsd: 0.003, cacheWriteInputUsd: 0.15, outputUsd: 0.6 },
+  "deepseek-flash": {
+    inputUsd: 0.15,
+    cachedInputUsd: 0.003,
+    cacheWriteInputUsd: 0.15,
+    outputUsd: 0.6,
+  },
+  cerebras: { inputUsd: 0.25, cachedInputUsd: 0.25, cacheWriteInputUsd: 0.25, outputUsd: 0.69 },
+  together: { inputUsd: 0.2, cachedInputUsd: 0.2, cacheWriteInputUsd: 0.2, outputUsd: 0.2 },
+  fireworks: { inputUsd: 0.2, cachedInputUsd: 0.1, cacheWriteInputUsd: 0.2, outputUsd: 0.8 },
+  openrouter: { inputUsd: 2.0, cachedInputUsd: 0.5, cacheWriteInputUsd: 2.0, outputUsd: 8.0 },
+  ollama: ZERO_PRICING,
+  "openai-compatible": ZERO_PRICING,
 };
+
+function pricingFor(providerId: string, model?: string): ProviderPricingPerMillion {
+  if (model && BENCHMARK_PRICING_USD_PER_M[model]) return BENCHMARK_PRICING_USD_PER_M[model];
+  const head = providerId.split(">")[0] ?? providerId;
+  return (
+    BENCHMARK_PRICING_USD_PER_M[head] ?? BENCHMARK_PRICING_USD_PER_M[providerId] ?? XAI_PRICING
+  );
+}
 
 /**
  * Compute effective USD cost for a turn, discounting `cachedPromptTokens` at
  * provider prefix-cache read pricing.
  */
-export function computeEffectiveTurnCostUsd(usage: TokenUsage, providerId = "xai"): number {
-  const rates = BENCHMARK_PRICING_USD_PER_M[providerId] ?? XAI_PRICING;
+export function computeEffectiveTurnCostUsd(
+  usage: TokenUsage,
+  providerId = "xai",
+  model?: string,
+): number {
+  const rates = pricingFor(providerId, model);
   const cached = Math.max(0, Math.min(usage.cachedPromptTokens ?? 0, usage.promptTokens));
   const cacheWrite = Math.max(
     0,

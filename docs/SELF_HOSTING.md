@@ -58,12 +58,20 @@ The host validates required store credentials, endpoint formats, secret formats,
 | `JWT_SECRET` | HMAC key for account session tokens |
 | `JWT_SECRET_PREVIOUS` | Temporary previous HMAC key during rotation; remove after the 24-hour token overlap |
 | `INFERENCE_MOCK` | Use deterministic mock inference (`1`) or configured providers (`0`) |
-| `INFERENCE_PROVIDERS` | Provider order. `xai`, `openai`, `anthropic`, `google` (`gemini`), `openrouter`, `openai-compatible` (`compatible`, `custom`), `ollama`. Default is `xai`. A provider with no key is skipped when a later one can run |
+| `INFERENCE_PROVIDERS` | Provider order. `xai`, `openai`, `anthropic`, `google` (`gemini`), `nvidia` (`nvidia-nim`, `nim`), `groq`, `deepseek`, `cerebras`, `together`, `fireworks`, `openrouter`, `openai-compatible` (`compatible`, `custom`), `ollama`. Default is `xai`. A provider with no key is skipped when a later one can run. Extra keyed providers join automatically unless `AGENTOS_AUTO_ROUTE=0` |
 | `INFERENCE_MODEL`, `INFERENCE_BASE_URL`, `INFERENCE_API_KEY` | Optional overrides for the first provider. Per-bot model settings win. `INFERENCE_API_KEY` fills a missing provider key |
 | `XAI_API_KEY` | xAI key used for Grok answers (`https://api.x.ai/v1`). `XAI_MODEL` overrides the model when `INFERENCE_MODEL` is unset |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Provider credentials. Optional `OPENAI_BASE_URL`, `OPENAI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
-| `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Gemini. Default model `gemini-2.5-flash` via the OpenAI-compatible endpoint. Optional `GEMINI_MODEL`, `GOOGLE_BASE_URL` |
-| `OPENROUTER_API_KEY` | OpenRouter. Optional `OPENROUTER_MODEL` (default `openai/gpt-4o-mini`) and `OPENROUTER_BASE_URL` |
+| `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Gemini. Default main model `gemini-3.8-flash`; cheap roles use `gemini-3.5-flash-lite`. Optional `GEMINI_MODEL`, `GEMINI_EXECUTOR_MODEL`, `GOOGLE_BASE_URL` |
+| `NVIDIA_API_KEY` or `NGC_API_KEY` | NVIDIA NIM. Default main model `moonshotai/kimi-k3.1-pro`; cheap/executor roles use `z-ai/glm-5.3-flash` |
+| `GROQ_API_KEY` | Groq. Default `openai/gpt-oss-120b`; cheap roles `openai/gpt-oss-20b`. Also used for Whisper STT when OpenAI is unset |
+| `DEEPSEEK_API_KEY` | DeepSeek. Default `deepseek-v4-pro`; cheap roles `deepseek-flash` |
+| `CEREBRAS_API_KEY` | Cerebras. Default `gpt-oss-120b` |
+| `TOGETHER_API_KEY` | Together. Default `MiniMaxAI/MiniMax-M3` |
+| `FIREWORKS_API_KEY` | Fireworks. Default `accounts/fireworks/models/llama-v3p3-70b-instruct` |
+| `OPENROUTER_API_KEY` | OpenRouter. Optional `OPENROUTER_MODEL` (default `anthropic/claude-sonnet-4.6`) and `OPENROUTER_BASE_URL` |
+| `AGENTOS_CHEAP_PROVIDER`, `AGENTOS_FRONTIER_PROVIDER`, `AGENTOS_INTENT_PROVIDER`, `AGENTOS_EXECUTOR_PROVIDER`, `AGENTOS_VERIFIER_PROVIDER` | Optional per-role provider overrides. Matching `*_MODEL` vars set the model |
+| `WHISPER_BASE_URL`, `WHISPER_MODEL`, `WHISPER_API_KEY` | Speech-to-text. A custom/local URL needs no OpenAI key. Otherwise OpenAI Whisper, or Groq `whisper-large-v3-turbo` when only `GROQ_API_KEY` is set |
 | `OPENAI_COMPATIBLE_BASE_URL` | Required for `openai-compatible`. Example: `http://127.0.0.1:11434/v1` or `http://127.0.0.1:1234/v1`. A loopback URL needs no key; set `OPENAI_COMPATIBLE_API_KEY` for a remote server |
 | `OLLAMA_BASE_URL` | Ollama HTTP endpoint. Tool calls go through its `/v1` Chat Completions API. Optional `OLLAMA_MODEL` |
 | `INFERENCE_VISION`, `INFERENCE_TOOLS` | Set to `0` to strip screenshots or refuse tool calls. Ollama vision is off unless the model name is a vision model or `INFERENCE_VISION=1` |

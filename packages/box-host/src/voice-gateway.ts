@@ -15,17 +15,92 @@ export interface VoiceGatewayContext {
   transcribeAudio?: (audioBase64: string, mimeType: string) => Promise<string>;
 }
 
-async function defaultTranscribeAudio(audioBase64: string, mimeType: string): Promise<string> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey || !audioBase64) return "";
-  const baseUrl = (process.env.WHISPER_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, "");
+export interface WhisperTarget {
+  provider: "openai" | "groq" | "custom";
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+function isLoopbackBaseUrl(baseURL: string): boolean {
+  try {
+    const url = new URL(baseURL);
+    const host = url.hostname.toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "0.0.0.0" ||
+      host === "host.docker.internal" ||
+      host.endsWith(".local")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pick the speech-to-text endpoint.
+ * Explicit WHISPER_BASE_URL wins (local Faster-Whisper needs no OpenAI key).
+ * Otherwise OpenAI Whisper if OPENAI_API_KEY is set, else Groq Whisper when GROQ_API_KEY is set.
+ */
+export function resolveWhisperTarget(
+  env: Record<string, string | undefined> = process.env,
+): WhisperTarget | null {
+  const customBase = env.WHISPER_BASE_URL?.replaceAll("\r", "").trim() ?? "";
+  const whisperKey = env.WHISPER_API_KEY?.replaceAll("\r", "").trim() ?? "";
+  const openaiKey = env.OPENAI_API_KEY?.replaceAll("\r", "").trim() ?? "";
+  const groqKey = env.GROQ_API_KEY?.replaceAll("\r", "").trim() ?? "";
+  const explicitModel = env.WHISPER_MODEL?.replaceAll("\r", "").trim() ?? "";
+
+  if (customBase) {
+    const baseUrl = customBase.replace(/\/$/, "");
+    const groqHost = /api\.groq\.com/i.test(baseUrl);
+    const local = isLoopbackBaseUrl(baseUrl);
+    const apiKey = whisperKey || (groqHost ? groqKey : openaiKey) || (local ? "local" : "");
+    if (!apiKey) return null;
+    return {
+      provider: groqHost ? "groq" : local ? "custom" : "custom",
+      baseUrl,
+      apiKey,
+      model: explicitModel || (groqHost ? "whisper-large-v3-turbo" : "whisper-1"),
+    };
+  }
+
+  if (openaiKey) {
+    return {
+      provider: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: whisperKey || openaiKey,
+      model: explicitModel || "whisper-1",
+    };
+  }
+
+  if (groqKey) {
+    return {
+      provider: "groq",
+      baseUrl: "https://api.groq.com/openai/v1",
+      apiKey: whisperKey || groqKey,
+      model: explicitModel || "whisper-large-v3-turbo",
+    };
+  }
+
+  return null;
+}
+
+export async function defaultTranscribeAudio(
+  audioBase64: string,
+  mimeType: string,
+): Promise<string> {
+  const target = resolveWhisperTarget();
+  if (!target || !audioBase64) return "";
   const bytes = Uint8Array.from(Buffer.from(audioBase64, "base64"));
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: mimeType || "audio/webm" }), "utterance.webm");
-  form.append("model", process.env.WHISPER_MODEL || "whisper-1");
-  const resp = await fetch(`${baseUrl}/audio/transcriptions`, {
+  form.append("model", target.model);
+  const resp = await fetch(`${target.baseUrl}/audio/transcriptions`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}` },
+    headers: { Authorization: `Bearer ${target.apiKey}` },
     body: form,
   });
   if (!resp.ok) return "";
