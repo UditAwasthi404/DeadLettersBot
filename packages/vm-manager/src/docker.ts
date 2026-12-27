@@ -18,6 +18,25 @@ const PREWARM_CONTAINER_PREFIX = "agentos-vm-pool-";
 
 type StateFile = Record<string, { accountId: string; vmId: string }>;
 
+type NetworkClient = Pick<Docker, "getNetwork">;
+
+/**
+ * Attach a container to `networkName`. Docker refuses to add a second network while the
+ * container is in `none` mode (prewarmed pool containers start that way), so leave it first.
+ */
+export async function joinNetwork(
+  docker: NetworkClient,
+  containerId: string,
+  networkName: string,
+  attachedNetworks: readonly string[],
+): Promise<void> {
+  if (attachedNetworks.includes(networkName)) return;
+  if (attachedNetworks.includes("none")) {
+    await docker.getNetwork("none").disconnect({ Container: containerId, Force: true });
+  }
+  await docker.getNetwork(networkName).connect({ Container: containerId });
+}
+
 function statePath(): string {
   return process.env.VM_STATE_FILE ?? join(tmpdir(), "agentOS-vms.json");
 }
@@ -419,9 +438,12 @@ export class DockerVMManager implements VMManager {
           if (statusCode === 404 || statusCode === 409) continue;
           throw err;
         }
-        const networks = info.NetworkSettings?.Networks ?? {};
-        if (!networks[networkName])
-          await this.docker.getNetwork(networkName).connect({ Container: container.id });
+        await joinNetwork(
+          this.docker,
+          container.id,
+          networkName,
+          Object.keys(info.NetworkSettings?.Networks ?? {}),
+        );
         void this.reconcilePrewarmPool().catch((err: unknown) =>
           console.warn("[vm-manager] failed to replenish prewarm pool", err),
         );
@@ -473,8 +495,12 @@ export class DockerVMManager implements VMManager {
         .disconnect({ Container: container.id, Force: true });
     }
     const attached = await container.inspect();
-    if (!attached.NetworkSettings?.Networks?.[networkName])
-      await this.docker.getNetwork(networkName).connect({ Container: container.id });
+    await joinNetwork(
+      this.docker,
+      container.id,
+      networkName,
+      Object.keys(attached.NetworkSettings?.Networks ?? {}),
+    );
     if (attached.State?.Paused) await container.unpause();
     else if (attached.State?.Status !== "running") await container.start();
   }
