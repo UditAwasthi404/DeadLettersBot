@@ -14,7 +14,12 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanControlLabel, type HostElement, type HostPointWindow, type PointerSpace } from "./host-computer";
+import {
+  type HostElement,
+  type HostPointWindow,
+  type PointerSpace,
+  cleanControlLabel,
+} from "./host-computer";
 
 /** Full path when it exists, so a stock Windows 11 PATH cannot hide powershell.exe. */
 export function windowsPowershellPath(
@@ -70,6 +75,14 @@ export interface HostDriver {
     lines: Array<{ text: string; x: number; y: number; w: number; h: number }>;
     front: string;
   }>;
+  /** Native UIA pattern action. `used` is fallback when the control lacks the pattern. */
+  uiaAct(input: {
+    name: string;
+    pattern: "invoke" | "setvalue" | "select";
+    value?: string;
+    x?: number;
+    y?: number;
+  }): Promise<{ ok: boolean; used: string }>;
   /** Start the helper and surface compile or launch errors. Safe to call more than once. */
   probe(): Promise<void>;
   onUser(listener: (kind: "mouse" | "key" | "click") => void): () => void;
@@ -85,6 +98,7 @@ type HelperMessage = {
   title?: string;
   detail?: string;
   name?: string;
+  used?: string;
   window?: unknown;
   windows?: Array<{ id?: string; title?: string; app?: string }>;
   elements?: unknown;
@@ -380,6 +394,23 @@ export function createHostDriver(helperDir: string, ignorePid: number = process.
         lines,
         front: typeof message.title === "string" ? message.title : "",
       };
+    },
+    uiaAct: async (input) => {
+      if (process.platform !== "win32") return { ok: false, used: "fallback" };
+      try {
+        const message = await request({
+          op: "uiact",
+          name: input.name,
+          pattern: input.pattern,
+          ...(input.value !== undefined ? { value: input.value } : {}),
+          ...(input.x !== undefined ? { x: Math.round(input.x) } : {}),
+          ...(input.y !== undefined ? { y: Math.round(input.y) } : {}),
+        });
+        const used = typeof message.detail === "string" ? message.detail : "fallback";
+        return { ok: message.ok !== false && used !== "fallback", used };
+      } catch {
+        return { ok: false, used: "fallback" };
+      }
     },
     probe: () => ensure(),
     onUser: (listener) => {
@@ -874,6 +905,8 @@ public static class HostUia {
     cache.Add(AutomationElement.BoundingRectangleProperty);
     cache.Add(AutomationElement.IsEnabledProperty);
     cache.Add(AutomationElement.IsPasswordProperty);
+    cache.Add(ValuePattern.ValueProperty);
+    cache.Add(TogglePattern.ToggleStateProperty);
     cache.AutomationElementMode = AutomationElementMode.Full;
     AutomationElementCollection found;
     using (cache.Activate()) { found = root.FindAll(TreeScope.Descendants, Interactive()); }
@@ -896,7 +929,7 @@ public static class HostUia {
       string tog = "";
       if (!e.Cached.IsPassword && (role == "Edit" || role == "ComboBox")) {
         try {
-          object vp = e.GetCurrentPropertyValue(ValuePattern.ValueProperty, true);
+          object vp = e.GetCachedPropertyValue(ValuePattern.ValueProperty, true);
           if (vp != null && vp != AutomationElement.NotSupported) {
             val = Clean(vp.ToString());
             if (val.Length > 80) val = val.Substring(0, 80);
@@ -905,7 +938,7 @@ public static class HostUia {
       }
       if (role == "Button" || role == "CheckBox" || role == "RadioButton" || role == "SplitButton") {
         try {
-          object tp = e.GetCurrentPropertyValue(TogglePattern.ToggleStateProperty, true);
+          object tp = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
           if (tp != null && tp != AutomationElement.NotSupported) tog = tp.ToString();
         } catch { }
       }
@@ -947,6 +980,56 @@ public static class HostUia {
   }
   public static Task<HostElement[]> ListAsync(IntPtr front, int frontPid, string winTitle) {
     return Task.Run(delegate () { return List(front, frontPid, winTitle); });
+  }
+  static AutomationElement FindNamed(string name, int x, int y) {
+    AutomationElement hit = null;
+    try {
+      if (x != 0 || y != 0) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y));
+    } catch { }
+    if (hit != null) {
+      string n = Clean(hit.Current.Name);
+      if (n.Length > 0 && (string.IsNullOrEmpty(name) || Clean(name) == n || n.IndexOf(Clean(name), StringComparison.OrdinalIgnoreCase) >= 0)) return hit;
+    }
+    if (string.IsNullOrEmpty(name)) return hit;
+    try {
+      var cond = new PropertyCondition(AutomationElement.NameProperty, name);
+      var found = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, cond);
+      if (found != null) return found;
+    } catch { }
+    return hit;
+  }
+  public static string Act(string name, string pattern, string value, int x, int y) {
+    var el = FindNamed(name ?? "", x, y);
+    if (el == null) return "fallback";
+    try {
+      if (pattern == "setvalue") {
+        object raw;
+        if (el.TryGetCurrentPattern(ValuePattern.Pattern, out raw)) {
+          ((ValuePattern)raw).SetValue(value ?? "");
+          return "setvalue";
+        }
+        return "fallback";
+      }
+      if (pattern == "select") {
+        object raw;
+        if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out raw)) {
+          ((SelectionItemPattern)raw).Select();
+          return "select";
+        }
+        return "fallback";
+      }
+      object inv;
+      if (el.TryGetCurrentPattern(InvokePattern.Pattern, out inv)) {
+        ((InvokePattern)inv).Invoke();
+        return "invoke";
+      }
+      object tog;
+      if (el.TryGetCurrentPattern(TogglePattern.Pattern, out tog)) {
+        ((TogglePattern)tog).Toggle();
+        return "invoke";
+      }
+    } catch { }
+    return "fallback";
   }
 }
 "@
@@ -1060,6 +1143,11 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "nameat" {
         if ($uiaError) { throw "UI Automation is unavailable: $uiaError" }
         Emit @{ ok = $true; name = [string][HostUia]::NameAt([int]$msg.x, [int]$msg.y) }
+      }
+      "uiact" {
+        if ($uiaError) { Emit @{ ok = $true; detail = "fallback" }; break }
+        $used = [string][HostUia]::Act([string]$msg.name, [string]$msg.pattern, [string]$msg.value, [int]$msg.x, [int]$msg.y)
+        Emit @{ ok = $true; detail = $used }
       }
       "windowat" {
         Emit @{ ok = $true; window = [HostInput]::InspectPoint([int]$msg.x, [int]$msg.y, $ignorePid) }

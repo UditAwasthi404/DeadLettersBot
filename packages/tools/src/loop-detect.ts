@@ -60,3 +60,89 @@ export function loopForceHint(force: LoopForce): string | null {
   }
   return null;
 }
+
+export interface OscillationSample {
+  fingerprint: string;
+  action: string;
+}
+
+export interface OscillationState {
+  window: OscillationSample[];
+}
+
+export interface OscillationVerdict {
+  state: OscillationState;
+  oscillating: boolean;
+  noProgress: boolean;
+  force: LoopForce;
+  reason: string | null;
+}
+
+const OSCILLATION_WINDOW = 8;
+
+export function emptyOscillation(): OscillationState {
+  return { window: [] };
+}
+
+/**
+ * Sliding window of (screen fingerprint, action) pairs.
+ * A-B-A-B cycles and "no net progress" (screen returns to a prior fingerprint) force a replan.
+ */
+export function noteOscillation(
+  state: OscillationState,
+  sample: OscillationSample,
+): OscillationVerdict {
+  const fingerprint = sample.fingerprint.trim();
+  const action = sample.action.trim();
+  const window = [...state.window, { fingerprint, action }].slice(-OSCILLATION_WINDOW);
+  const next = { window };
+  if (window.length >= 4) {
+    const a = window[window.length - 4];
+    const b = window[window.length - 3];
+    const c = window[window.length - 2];
+    const d = window[window.length - 1];
+    if (
+      a &&
+      b &&
+      c &&
+      d &&
+      a.fingerprint &&
+      b.fingerprint &&
+      a.fingerprint !== b.fingerprint &&
+      a.fingerprint === c.fingerprint &&
+      b.fingerprint === d.fingerprint &&
+      a.action === c.action &&
+      b.action === d.action
+    ) {
+      return {
+        state: next,
+        oscillating: true,
+        noProgress: true,
+        force: "replan",
+        reason: "Oscillation detected (A-B-A-B screen/action cycle). Replan from a fresh snapshot.",
+      };
+    }
+  }
+  if (window.length >= 3 && fingerprint) {
+    const prior = window.slice(0, -1);
+    const seenBefore = prior.some((row) => row.fingerprint === fingerprint);
+    const changedMidway = prior.some((row) => row.fingerprint && row.fingerprint !== fingerprint);
+    if (seenBefore && changedMidway) {
+      return {
+        state: next,
+        oscillating: false,
+        noProgress: true,
+        force: "replan",
+        reason:
+          "No net progress: the screen returned to a prior state. Replan instead of repeating the same loop.",
+      };
+    }
+  }
+  return {
+    state: next,
+    oscillating: false,
+    noProgress: false,
+    force: "none",
+    reason: null,
+  };
+}

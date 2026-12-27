@@ -1130,7 +1130,7 @@ describe("desktop bundle", () => {
     expect(electronCopy).toBe(source);
   });
 
-  test("batch schema accepts omitted action when actions array is provided and skips intermediate screenshots", async () => {
+  test("batch schema accepts omitted action when actions array is provided and captures after each step", async () => {
     const { HOST_COMPUTER_PARAMETERS } = await import("./host-schema.ts");
     const parsedSchema = HOST_COMPUTER_PARAMETERS.safeParse({
       actions: [
@@ -1141,10 +1141,12 @@ describe("desktop bundle", () => {
     expect(parsedSchema.success).toBe(true);
 
     let captures = 0;
+    let seq = 0;
     const actuator = fakeActuator({
       capture: async (display) => {
         captures += 1;
-        return { ...shot(display), hash: `hash-${captures}` };
+        seq += 1;
+        return { ...shot(display), hash: `batch-${seq}` };
       },
     });
     const initShot = await executeHostRequest(
@@ -1173,8 +1175,8 @@ describe("desktop bundle", () => {
     expect(res.ok).toBe(true);
     expect(res.completed).toHaveLength(3);
     expect(typeof res.completed[0]?.durationMs).toBe("number");
-    // Only 1 final compare capture (intermediate steps skipped!)
-    expect(captures).toBe(1);
+    // Early-stop needs a compare capture after each mutating batch step.
+    expect(captures).toBe(3);
   });
 });
 

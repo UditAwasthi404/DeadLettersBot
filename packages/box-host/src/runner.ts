@@ -65,8 +65,10 @@ import {
   createDualModelState,
   createManager,
   detachImage,
+  emptyOscillation,
   managerAfterWorker,
   noteDualModelStepOutcome,
+  noteOscillation,
   presentToolResult,
   readFile,
   routeModel,
@@ -774,6 +776,7 @@ async function ensureBrowser(
   const vmInfo = await ctx.vm.getVMStatus(vmId);
   const { BrowserSession: Session } = await import("@agentos/tools/browser");
   const session = new Session({
+    accountId: ctx.accountId,
     osPointer: async (point) => {
       const activeVmId = ctx.vmId;
       if (!activeVmId) return;
@@ -1403,6 +1406,7 @@ ${server.cachedTools
   await ctx.redis.set(`agent:${ctx.agentId}:activeRun`, ctx.runId, "EX", 86400);
 
   let stepIndex = 0;
+  let oscillation = emptyOscillation();
   let skillProgressIndex = 0;
   let persistedInput = turnRow?.input;
   const approvedSkillSteps = new Set<number>();
@@ -2604,6 +2608,25 @@ ${server.cachedTools
 
         if (!tr.isError && (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer")) {
           desktopUsedThisTurn = true;
+          const payload =
+            unwrappedPayload && typeof unwrappedPayload === "object"
+              ? (unwrappedPayload as Record<string, unknown>)
+              : {};
+          const fingerprint = String(
+            payload.hash ?? payload.url ?? payload.frontWindow ?? payload.outline ?? "",
+          ).slice(0, 200);
+          const actionSig = `${tc.name}:${String(tc.args.action ?? "")}:${String(tc.args.element ?? tc.args.ref ?? tc.args.mark ?? "")}`;
+          const verdict = noteOscillation(oscillation, { fingerprint, action: actionSig });
+          oscillation = verdict.state;
+          if (verdict.force === "replan" && verdict.reason) {
+            exchangeMessages.push({
+              role: "user",
+              content: `[AgentOS runtime]\n${verdict.reason} Take a fresh snapshot and choose a different next step.`,
+            });
+            if (tr.result && typeof tr.result === "object") {
+              (tr.result as Record<string, unknown>).forceReplan = true;
+            }
+          }
         }
 
         const resultFlags = computerResultFlags(tc.args, unwrappedPayload);

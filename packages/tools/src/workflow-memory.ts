@@ -80,12 +80,14 @@ export function induceRecipe(input: {
 function parameterizeSentence(goal: string, params: string[]): string {
   let text = goal.replace(/\s+/g, " ").trim().slice(0, 240);
   for (let i = 0; i < params.length; i++) {
-    const p = params[i]!;
+    const p = params[i];
+    if (!p) continue;
     if (p.length < 2) continue;
     const re = new RegExp(escapeReg(p), "ig");
     text = text.replace(re, `{${i + 1}}`);
   }
-  if (!text) text = params.length ? `Fill ${params.map((_, i) => `{${i + 1}}`).join(", ")}` : "Do the task";
+  if (!text)
+    text = params.length ? `Fill ${params.map((_, i) => `{${i + 1}}`).join(", ")}` : "Do the task";
   return text;
 }
 
@@ -104,7 +106,7 @@ export function embedText(text: string): Float32Array {
     .filter(Boolean);
   for (const tok of tokens) {
     const h = createHash("sha256").update(tok).digest();
-    const idx = h[0]! % dims;
+    const idx = (h[0] ?? 0) % dims;
     out[idx] = (out[idx] ?? 0) + 1;
   }
   let norm = 0;
@@ -162,6 +164,22 @@ export class WorkflowMemory {
 
   lookupRecipe(domain: string, intent: string): FlowRecipe | null {
     return this.book.lookup(domain, intent);
+  }
+
+  inducedEntries(): InducedRecipe[] {
+    return [...this.induced.values()];
+  }
+
+  siteCards(): SiteCard[] {
+    return [...this.cards.values()];
+  }
+
+  loadInduced(recipes: readonly InducedRecipe[]): void {
+    for (const recipe of recipes) this.rememberInduced(recipe);
+  }
+
+  loadCards(cards: readonly SiteCard[]): void {
+    for (const card of cards) this.putSiteCard(card);
   }
 }
 

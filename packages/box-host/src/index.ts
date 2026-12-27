@@ -280,7 +280,23 @@ export async function runHostMain(): Promise<void> {
 }
 
 if (import.meta.main) {
-  if (process.argv.includes("--eval-mode")) {
+  if (process.argv.includes("--live-gui-eval")) {
+    process.env.AGENTOS_LIVE_GUI_EVAL = "1";
+    const { formatBenchmarkMarkdown, runLiveGuiBenchmarkSuite } = await import(
+      "./eval-benchmark.ts"
+    );
+    try {
+      const summary = await runLiveGuiBenchmarkSuite({
+        observe: async (task) => process.env[`AGENTOS_GUI_OBS_${task.id}`] ?? "",
+      });
+      process.stdout.write(formatBenchmarkMarkdown(summary));
+      process.stdout.write(`${JSON.stringify({ subgoalScores: summary.subgoalScores })}\n`);
+      process.exit(0);
+    } catch (err) {
+      logger.fatal(loggedError(err), "live GUI eval failed");
+      process.exit(1);
+    }
+  } else if (process.argv.includes("--eval-mode")) {
     const { parseEvalArgs, runEvalModeFromFiles } = await import("./eval-mode.ts");
     try {
       const paths = parseEvalArgs(process.argv);

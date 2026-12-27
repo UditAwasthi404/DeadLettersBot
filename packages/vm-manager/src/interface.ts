@@ -28,8 +28,8 @@ export interface BrowserEndpoint {
 export interface VMManager {
   provisionVM(accountId: string): Promise<VMInfo>;
   wakeVM(vmId: string): Promise<VMInfo>;
-  /** Stop VM compute while preserving its workspace for the next wake. */
-  suspendVM(vmId: string): Promise<void>;
+  /** Pause VM compute for a short idle; deep suspend may stop the container. */
+  suspendVM(vmId: string, options?: { deep?: boolean }): Promise<void>;
   terminateVM(vmId: string): Promise<void>;
   getVMStatus(vmId: string): Promise<VMInfo>;
   /** Account VMs this process knows about. Empty when no runtime state is recorded. */

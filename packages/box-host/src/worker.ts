@@ -64,7 +64,9 @@ export interface WorkerDeps {
 const draining = new Set<string>();
 const drainRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const IDLE_TIMEOUT_MS = Number(process.env.VM_IDLE_TIMEOUT_MS ?? 600_000);
+const DEEP_IDLE_TIMEOUT_MS = Number(process.env.VM_DEEP_IDLE_TIMEOUT_MS ?? 1_800_000);
 const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const deepIdleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let memoryJobsRunning = false;
 let memorySynthesisRunning = false;
 
@@ -779,9 +781,21 @@ export async function processMemorySynthesisJobs(deps: WorkerDeps, batchSize = 2
   }
 }
 
+export function idleSuspendPlan(input: {
+  idleTimeoutMs?: number;
+  deepIdleTimeoutMs?: number;
+}): { pauseAfterMs: number; stopAfterMs: number } {
+  const pauseAfterMs = input.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  const stopAfterMs = Math.max(pauseAfterMs, input.deepIdleTimeoutMs ?? DEEP_IDLE_TIMEOUT_MS);
+  return { pauseAfterMs, stopAfterMs };
+}
+
 function scheduleIdleSuspend(vm: VMManager, vmId: string): void {
   const existing = idleTimers.get(vmId);
   if (existing) clearTimeout(existing);
+  const existingDeep = deepIdleTimers.get(vmId);
+  if (existingDeep) clearTimeout(existingDeep);
+  const plan = idleSuspendPlan({});
   const timer = setTimeout(async () => {
     idleTimers.delete(vmId);
     try {
@@ -790,8 +804,17 @@ function scheduleIdleSuspend(vm: VMManager, vmId: string): void {
     } catch (err) {
       logger.warn({ ...loggedError(err), vmId }, "idle VM suspend failed");
     }
-  }, IDLE_TIMEOUT_MS);
+  }, plan.pauseAfterMs);
   idleTimers.set(vmId, timer);
+  const deep = setTimeout(async () => {
+    deepIdleTimers.delete(vmId);
+    try {
+      await vm.suspendVM(vmId, { deep: true });
+    } catch (err) {
+      logger.warn({ ...loggedError(err), vmId }, "deep idle VM stop failed");
+    }
+  }, plan.stopAfterMs);
+  deepIdleTimers.set(vmId, deep);
 }
 
 async function completeSubagent(

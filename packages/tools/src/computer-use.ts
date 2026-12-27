@@ -167,7 +167,10 @@ export function repairRef(raw: unknown): string | undefined {
 function coerceStepArgs(record: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...record };
   if (typeof out.action === "string") {
-    const action = out.action.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const action = out.action
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_");
     out.action = ACTION_ALIASES[action] ?? action;
   }
   for (const key of NUMERIC_ARGS) {
@@ -183,13 +186,13 @@ function coerceStepArgs(record: Record<string, unknown>): Record<string, unknown
   if (out.ref !== undefined && out.ref !== null) {
     const ref = repairRef(out.ref);
     if (ref) out.ref = ref;
-    else delete out.ref;
+    else out.ref = undefined;
   }
   if (typeof out.delta === "number" && out.delta < 0) {
     out.delta = Math.abs(out.delta);
     if (out.direction === undefined) out.direction = "up";
   }
-  if (out.delta === 0) delete out.delta;
+  if (out.delta === 0) out.delta = undefined;
   if (typeof out.text !== "string" && typeof out.value === "string") out.text = out.value;
   if (
     out.action === "key" &&
@@ -419,7 +422,8 @@ export function computerBatchStopReason(
   step: { action?: string; expect?: string },
   result: unknown,
 ): string | null {
-  if (!result || typeof result !== "object" || Array.isArray(result)) return "step returned nothing";
+  if (!result || typeof result !== "object" || Array.isArray(result))
+    return "step returned nothing";
   const row = result as Record<string, unknown>;
   if (row.askUser === true) return "askUser";
   if (row.pendingDialog) return "pendingDialog";
@@ -1104,6 +1108,7 @@ export function compactOlderComputerResults(
     if (!message || message.role !== "tool") continue;
     if (
       message.name !== "Computer" &&
+      message.name !== "HostComputer" &&
       message.name !== "BrowserScreenshot" &&
       message.name !== "BrowserClick" &&
       message.name !== "BrowserType"
@@ -1124,10 +1129,17 @@ function shrinkComputerPayload(content: string): string {
     const parsed = JSON.parse(content) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return content;
     const count = Array.isArray(parsed.elements) ? parsed.elements.length : undefined;
-    const { elements: _elements, trace: _trace, image: _image, ...rest } = parsed;
+    const markCount = Array.isArray(parsed.marks) ? parsed.marks.length : undefined;
+    const { elements: _elements, marks: _marks, trace: _trace, image: _image, ...rest } = parsed;
+    const summary =
+      typeof rest.summary === "string"
+        ? rest.summary.replace(/\s*\bMarks:\s[\s\S]*$/, "").trim()
+        : rest.summary;
     return JSON.stringify({
       ...rest,
+      ...(typeof summary === "string" ? { summary } : {}),
       ...(count !== undefined ? { elementsOmitted: count } : {}),
+      ...(markCount !== undefined ? { marksOmitted: markCount } : {}),
       note: "Earlier screen listing omitted. Screenshot again for current marks.",
     });
   } catch {
