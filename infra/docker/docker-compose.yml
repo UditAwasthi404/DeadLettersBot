@@ -113,10 +113,11 @@ services:
       FIREWORKS_API_KEY: ${FIREWORKS_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       # Empty model and base URL values fall back to each provider's built-in default.
+      # The OpenAI and Anthropic SDKs read their base URL env directly and reject an empty string.
       OPENAI_MODEL: ${OPENAI_MODEL:-}
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
-      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com/v1}
       GEMINI_MODEL: ${GEMINI_MODEL:-}
       GEMINI_EXECUTOR_MODEL: ${GEMINI_EXECUTOR_MODEL:-}
       GOOGLE_BASE_URL: ${GOOGLE_BASE_URL:-}
