@@ -82,6 +82,9 @@ export class NoopVMManager implements VMManager {
   async ensureBotVnc(_vmId: string, _botId: string): Promise<number> {
     throw new Error("vnc not available");
   }
+  async ensureBotStream(_vmId: string, _botId: string): Promise<number> {
+    throw new Error("stream sidecar not available");
+  }
   async watchFiles(): Promise<{ stop: () => Promise<void>; done: Promise<void> }> {
     // shortcut: no inotify without a Docker VM; file-change routines stay idle until the VM is running.
     return { stop: async () => {}, done: new Promise(() => {}) };
@@ -822,6 +825,19 @@ export class DockerVMManager implements VMManager {
     const port = Number(result.stdout.trim());
     if (result.exitCode !== 0 || !Number.isInteger(port) || port < 1024 || port > 65535)
       throw new Error(`failed to start vnc: ${result.stderr || result.stdout}`);
+    return port;
+  }
+
+  async ensureBotStream(vmId: string, botId: string): Promise<number> {
+    if (!/^[0-9a-f-]{36}$/i.test(botId)) throw new Error("invalid bot id for stream");
+    const result = await this.execInContainer(vmId, [
+      "bash",
+      "/usr/local/bin/agentos-ensure-stream",
+      botId,
+    ]);
+    const port = Number(result.stdout.trim());
+    if (result.exitCode !== 0 || !Number.isInteger(port) || port < 1024 || port > 65535)
+      throw new Error(`failed to start stream sidecar: ${result.stderr || result.stdout}`);
     return port;
   }
 

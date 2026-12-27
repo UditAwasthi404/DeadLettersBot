@@ -9,6 +9,8 @@ release/
 .DS_Store
 coverage/
 packages/desktop/test-results/
+eval-runs/
+tech-journal/
 *.tsbuildinfo
 .tmp/
 .tmp-*

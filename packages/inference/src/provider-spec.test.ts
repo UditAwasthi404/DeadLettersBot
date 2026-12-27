@@ -56,14 +56,37 @@ describe("provider configuration", () => {
       { OPENAI_API_KEY: "sk" },
       { purpose: "summarization" },
     );
-    expect(openai.model).toBe("gpt-4o-mini");
+    expect(openai.model).toBe("gpt-4.1-mini");
     expect(openai.wire).toBe("responses");
+    const openaiMain = resolveProviderSpec("openai", { OPENAI_API_KEY: "sk" });
+    expect(openaiMain.model).toBe("gpt-4.1");
+
+    const xaiExec = resolveProviderSpec(
+      "xai",
+      { XAI_API_KEY: "x", XAI_MODEL: "grok-4.3" },
+      { purpose: "executor" },
+    );
+    expect(xaiExec.model).toBe("grok-4-fast-non-reasoning");
+    expect(xaiExec.purpose).toBe("executor");
+    const xaiExecOverride = resolveProviderSpec(
+      "xai",
+      { XAI_API_KEY: "x", XAI_EXECUTOR_MODEL: "grok-4.20-0309-non-reasoning" },
+      { purpose: "executor" },
+    );
+    expect(xaiExecOverride.model).toBe("grok-4.20-0309-non-reasoning");
 
     const anthropic = resolveProviderSpec("anthropic", {
       ANTHROPIC_API_KEY: "sk",
       ANTHROPIC_BASE_URL: "https://proxy.example/anthropic",
     });
+    expect(anthropic.model).toBe("claude-sonnet-4-6");
     expect(anthropic.baseURL).toBe("https://proxy.example/anthropic");
+    const anthropicExec = resolveProviderSpec(
+      "anthropic",
+      { ANTHROPIC_API_KEY: "sk" },
+      { purpose: "executor" },
+    );
+    expect(anthropicExec.model).toBe("claude-haiku-4-5");
 
     const google = resolveProviderSpec("gemini", { GEMINI_API_KEY: "g" });
     expect(google.id).toBe("google");

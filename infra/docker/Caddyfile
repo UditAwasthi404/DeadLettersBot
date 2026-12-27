@@ -1,3 +1,7 @@
 {$AGENTOS_DOMAIN:localhost} {
 	reverse_proxy box-host:8787
 }
+
+*.apps.{$AGENTOS_DOMAIN:localhost} {
+	reverse_proxy box-host:8790
+}

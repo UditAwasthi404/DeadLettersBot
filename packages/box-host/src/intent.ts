@@ -95,6 +95,19 @@ export function intentModels(
 }
 
 /**
+ * System 1 fast executor overrides for routine UI / terminal execution steps.
+ */
+export function executorModels(
+  env: Record<string, string | undefined> = process.env,
+): Partial<Record<string, string>> {
+  return {
+    xai: env.XAI_EXECUTOR_MODEL || env.AGENTOS_CHEAP_MODEL || "grok-4-fast-non-reasoning",
+    ...(env.OPENAI_EXECUTOR_MODEL ? { openai: env.OPENAI_EXECUTOR_MODEL } : {}),
+    ...(env.ANTHROPIC_EXECUTOR_MODEL ? { anthropic: env.ANTHROPIC_EXECUTOR_MODEL } : {}),
+  };
+}
+
+/**
  * Completion verification inspects screenshots and multi-step tool logs, so it defaults
  * to the strongest vision + reasoning model rather than the fast intent model.
  */

@@ -97,6 +97,37 @@ export interface HostComputerProgressFrame {
   thumbnail?: string;
 }
 
+export interface RtcIceCandidateInit {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
+export interface RtcOfferFrame {
+  type: "rtcOffer";
+  agentId: string;
+  sessionId: string;
+  sdp: string;
+}
+
+export interface RtcIceFrame {
+  type: "rtcIce";
+  agentId: string;
+  sessionId: string;
+  candidate: RtcIceCandidateInit | null;
+}
+
+export interface VoiceUtteranceFrame {
+  type: "voiceUtterance";
+  agentId: string;
+  runId?: string;
+  utteranceId: string;
+  transcript?: string;
+  audioBase64?: string;
+  mimeType?: string;
+  durationMs?: number;
+}
+
 export type ClientFrame =
   | SendPromptFrame
   | InterruptFrame
@@ -107,7 +138,10 @@ export type ClientFrame =
   | LocalExecResultFrame
   | HostComputerResultFrame
   | HostControlStateFrame
-  | HostComputerProgressFrame;
+  | HostComputerProgressFrame
+  | RtcOfferFrame
+  | RtcIceFrame
+  | VoiceUtteranceFrame;
 
 /** Server → Client */
 
@@ -195,6 +229,10 @@ export interface RunTimings {
   modelCallCount: number;
   /** First cold ensureBrowser of the turn, including VM wake. Null if no browser started. */
   browserColdStartMs: number | null;
+  /** Cumulative prompt tokens served from provider prefix cache across turn steps. */
+  cachedPromptTokens?: number;
+  /** Cumulative prompt tokens written into provider prefix cache across turn steps. */
+  cacheWritePromptTokens?: number;
   steps: RunStepTiming[];
 }
 
@@ -242,6 +280,25 @@ export interface HostComputerRequestFrame {
   approvedCategory?: string;
 }
 
+export interface RtcAnswerFrame {
+  type: "rtcAnswer";
+  agentId: string;
+  sessionId: string;
+  ok: boolean;
+  sdp?: string;
+  fallback?: "rfb";
+  reason?: string;
+}
+
+export interface VoiceSteerAckFrame {
+  type: "voiceSteerAck";
+  agentId: string;
+  runId?: string;
+  utteranceId: string;
+  applied: "steered" | "prompted" | "ignored";
+  transcript?: string;
+}
+
 export type ServerFrame =
   | AcceptedFrame
   | TokenFrame
@@ -256,6 +313,9 @@ export type ServerFrame =
   | SecureHandoffFrame
   | LocalExecRequestFrame
   | HostComputerRequestFrame
-  | HostControlAckFrame;
+  | HostControlAckFrame
+  | RtcAnswerFrame
+  | RtcIceFrame
+  | VoiceSteerAckFrame;
 
 export type WsFrame = ClientFrame | ServerFrame;

@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { PetBridgeEvent, PetSettings } from "./pet/types";
+import type {
+  PetBridgeEvent,
+  PetSettings,
+  PointChatInitPayload,
+  PointChatSubmitPayload,
+} from "./pet/types";
 import type { GlassChrome, WindowMaterial } from "./window-material";
 
 contextBridge.exposeInMainWorld("agentOS", {
@@ -182,5 +187,21 @@ contextBridge.exposeInMainWorld("agentOS", {
       return () => ipcRenderer.removeListener("pet:focus-task", listener);
     },
     settingsOpened: () => ipcRenderer.send("pet:main-settings-opened"),
+  },
+  pointChat: {
+    getInit: () =>
+      ipcRenderer.invoke("point-chat:get-init") as Promise<PointChatInitPayload | null>,
+    submit: (payload: PointChatSubmitPayload) =>
+      ipcRenderer.invoke("point-chat:submit", payload) as Promise<{
+        ok: boolean;
+        error?: string;
+      }>,
+    cancel: () => ipcRenderer.invoke("point-chat:cancel") as Promise<void>,
+    onInit: (handler: (payload: PointChatInitPayload) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: PointChatInitPayload) =>
+        handler(payload);
+      ipcRenderer.on("point-chat:init", listener);
+      return () => ipcRenderer.removeListener("point-chat:init", listener);
+    },
   },
 });

@@ -21,9 +21,106 @@ export const OBSERVATION_MODES: readonly ObservationMode[] = [
 export function parseObservationMode(raw: unknown): ObservationMode | undefined {
   if (typeof raw !== "string") return undefined;
   const v = raw.trim().toLowerCase();
-  return (OBSERVATION_MODES as readonly string[]).includes(v)
-    ? (v as ObservationMode)
-    : undefined;
+  return (OBSERVATION_MODES as readonly string[]).includes(v) ? (v as ObservationMode) : undefined;
+}
+
+export const SEMANTIC_MUTATION_ATTRIBUTES = [
+  "disabled",
+  "aria-disabled",
+  "aria-expanded",
+  "aria-selected",
+  "aria-checked",
+  "open",
+  "hidden",
+  "value",
+] as const;
+
+export interface MutationStatus {
+  method: string;
+  host: string;
+  path: string;
+  status: number;
+  ok: boolean;
+  graphqlError?: boolean;
+  recordedAt: number;
+}
+
+const TELEMETRY_PATTERNS = [
+  "google-analytics",
+  "googletagmanager",
+  "segment.",
+  "api.segment.io",
+  "sentry.io",
+  "datadoghq",
+  "browser-intake-datadoghq",
+  "mixpanel",
+  "amplitude",
+  "doubleclick",
+  "clarity.ms",
+  "/collect",
+  "/telemetry",
+  "/beacon",
+] as const;
+
+/**
+ * Ignore 204 No Content, ping/beacon resource types, and known analytics/telemetry endpoints
+ * so tracking beacons never overwrite a real form/API mutation status or stall page settling.
+ */
+export function isTelemetryOrBeaconUrl(
+  url: string,
+  resourceType?: string,
+  status?: number,
+): boolean {
+  if (status === 204) return true;
+  const rt = (resourceType ?? "").toLowerCase();
+  if (rt === "ping" || rt === "beacon") return true;
+  const lower = url.toLowerCase();
+  for (const pat of TELEMETRY_PATTERNS) {
+    if (lower.includes(pat)) return true;
+  }
+  return false;
+}
+
+/**
+ * Inspect GraphQL or JSON-RPC response bodies (<= 64 KB) for top-level `errors` / `error`
+ * so HTTP 200 responses carrying application-layer failures are never marked ok.
+ */
+export function hasGraphqlOrRpcError(bodyText: string): boolean {
+  if (!bodyText || bodyText.length > 65_536) return false;
+  const trimmed = bodyText.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    const checkOne = (item: unknown): boolean => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const rec = item as Record<string, unknown>;
+      if (Array.isArray(rec.errors) && rec.errors.length > 0) return true;
+      if (
+        rec.error !== undefined &&
+        rec.error !== null &&
+        rec.error !== false &&
+        rec.error !== ""
+      ) {
+        return true;
+      }
+      return false;
+    };
+    if (Array.isArray(parsed)) return parsed.some(checkOne);
+    return checkOne(parsed);
+  } catch {
+    return false;
+  }
+}
+
+export function formatMutationStatus(status: MutationStatus | null | undefined): string {
+  if (!status) return "no mutation response recorded";
+  const path = status.path.length > 36 ? `${status.path.slice(0, 33)}…` : status.path;
+  const suffix = status.graphqlError
+    ? " (graphql/rpc error)"
+    : status.status === 0
+      ? " (network failed)"
+      : "";
+  return `${status.method.toUpperCase()} ${status.host}${path} -> ${status.status}${suffix}`;
 }
 
 export interface ChangeDelta {
@@ -34,6 +131,8 @@ export interface ChangeDelta {
   /** Network: finished request count since action. */
   networkFinished?: number;
   networkFailed?: number;
+  /** Latest non-telemetry mutating HTTP status recorded during the action. */
+  lastMutationStatus?: MutationStatus | null;
   /** Optional a11y outline digest change. */
   outlineChanged?: boolean;
 }
@@ -48,13 +147,14 @@ export function formatChangeObservation(delta: ChangeDelta): string {
   }
   if (delta.mutations) parts.push(delta.mutations);
   if (typeof delta.networkFinished === "number" || typeof delta.networkFailed === "number") {
-    parts.push(
-      `net +${delta.networkFinished ?? 0}/fail ${delta.networkFailed ?? 0}`,
-    );
+    parts.push(`net +${delta.networkFinished ?? 0}/fail ${delta.networkFailed ?? 0}`);
+  }
+  if (delta.lastMutationStatus) {
+    parts.push(`mut ${formatMutationStatus(delta.lastMutationStatus)}`);
   }
   if (delta.outlineChanged === true) parts.push("a11y changed");
   if (delta.outlineChanged === false) parts.push("a11y same");
-  return parts.join("; ").slice(0, 200);
+  return parts.join("; ").slice(0, 240);
 }
 
 function shortUrl(url: string): string {
@@ -147,6 +247,7 @@ export const CHANGE_OBS_INSTALL = `(() => {
     subtree: true,
     childList: true,
     attributes: true,
+    attributeFilter: ["disabled", "aria-disabled", "aria-expanded", "aria-selected", "aria-checked", "open", "hidden", "value"],
     characterData: true,
   });
   w.__kittyChangeObs = {

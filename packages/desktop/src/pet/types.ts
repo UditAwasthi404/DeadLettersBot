@@ -17,6 +17,7 @@ export interface PetSettings {
   /** Active product theme. The pet window reads this on load and on every update. */
   brandTheme: "deadletter" | "kitty" | "ultron" | "glass";
   shortcut: string;
+  pointAndChatShortcut: string;
   sound: boolean;
   doNotDisturb: boolean;
   dndScheduleEnabled: boolean;
@@ -36,6 +37,7 @@ export const DEFAULT_PET_SETTINGS: PetSettings = {
   size: "M",
   brandTheme: "deadletter",
   shortcut: "Ctrl+Shift+Space",
+  pointAndChatShortcut: "CommandOrControl+Alt+S",
   sound: false,
   doNotDisturb: false,
   dndScheduleEnabled: false,
@@ -69,3 +71,17 @@ export type PetBridgeEvent =
   | { type: "settings"; settings: PetSettings }
   | { type: "open-input" }
   | { type: "sleep"; sleeping: boolean };
+
+export interface PointChatInitPayload {
+  previewDataUrl: string;
+  app: string;
+  title: string;
+  pid?: number;
+  displayBounds: { x: number; y: number; width: number; height: number };
+  scaleFactor: number;
+}
+
+export interface PointChatSubmitPayload {
+  rect: { x: number; y: number; width: number; height: number };
+  prompt: string;
+}

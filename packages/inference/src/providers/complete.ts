@@ -4,7 +4,7 @@ import type { ModelMessage } from "@agentos/shared";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { stepCountIs, streamText } from "ai";
-import { toCoreMessages, toToolSet } from "../convert.ts";
+import { applyAnthropicCacheBreakpoints, toCoreMessages, toToolSet } from "../convert.ts";
 import { type ProviderSpec, prepareProviderMessages } from "../provider-spec.ts";
 import type { InferenceSessionOptions, InferenceStreamEvent, InferenceTool } from "../session.ts";
 import { mapFullStream } from "../stream.ts";
@@ -29,7 +29,7 @@ export async function* streamProvider(
   }
   const prepared = prepareProviderMessages(messages, spec.capabilities.vision);
   if (spec.wire === "anthropic") {
-    yield* streamAnthropic(spec, prepared, tools);
+    yield* streamAnthropic(spec, prepared, tools, options);
     return;
   }
   const client = createOpenAI({
@@ -67,26 +67,45 @@ async function* streamAnthropic(
   spec: ProviderSpec,
   messages: ModelMessage[],
   tools: InferenceTool[] | undefined,
+  options?: InferenceSessionOptions,
 ): AsyncIterable<InferenceStreamEvent> {
-  const client = createAnthropic({
-    apiKey: spec.apiKey,
-    ...(spec.baseURL ? { baseURL: spec.baseURL } : {}),
-  });
-  const coreMessages = toCoreMessages(messages);
-  const systemMessage = coreMessages.find((message) => message.role === "system");
-  if (
-    systemMessage &&
-    typeof systemMessage.content === "string" &&
-    systemMessage.content.length >= 1024
-  ) {
-    systemMessage.providerOptions = { anthropic: { cacheControl: { type: "ephemeral" } } };
+  const requestedTtl: "5m" | "1h" =
+    options?.cacheTtl ??
+    (spec.purpose === "executor" || spec.purpose === "summarization" ? "5m" : "1h");
+
+  const runOnce = (ttl: "5m" | "1h") => {
+    const headers: Record<string, string> = {
+      ...(spec.headers ?? {}),
+      ...(ttl === "1h" ? { "anthropic-beta": "extended-cache-ttl-2025-04-11" } : {}),
+    };
+    const client = createAnthropic({
+      apiKey: spec.apiKey,
+      ...(spec.baseURL ? { baseURL: spec.baseURL } : {}),
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    });
+    const coreMessages = applyAnthropicCacheBreakpoints(toCoreMessages(messages), ttl);
+    return streamText({
+      model: client(spec.model),
+      allowSystemInMessages: true,
+      messages: coreMessages,
+      tools: spec.capabilities.tools ? toToolSet(tools, { anthropicCacheTtl: ttl }) : undefined,
+      ...(spec.maxTokens !== undefined ? { maxOutputTokens: spec.maxTokens } : {}),
+      stopWhen: stepCountIs(1),
+    });
+  };
+
+  let yieldedAny = false;
+  try {
+    for await (const event of mapFullStream(runOnce(requestedTtl), spec.id)) {
+      if (event.type === "token" || event.type === "toolCall") yieldedAny = true;
+      yield event;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!yieldedAny && requestedTtl === "1h" && /ttl|extended-cache-ttl|cache_control/i.test(msg)) {
+      yield* mapFullStream(runOnce("5m"), spec.id);
+      return;
+    }
+    throw err;
   }
-  const result = streamText({
-    model: client(spec.model),
-    allowSystemInMessages: true,
-    messages: coreMessages,
-    tools: toToolSet(tools),
-    stopWhen: stepCountIs(1),
-  });
-  yield* mapFullStream(result, spec.id);
 }

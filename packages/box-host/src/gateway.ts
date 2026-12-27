@@ -76,6 +76,7 @@ import {
   syncAutomationShadows,
   upsertAutomationShadow,
 } from "./automation-sync.ts";
+import { registerChatChannelRoutes } from "./channels/chat-channels.ts";
 import {
   configuredOAuthRedirectUri,
   microsoftOAuthClient,
@@ -99,6 +100,7 @@ import { normalizeConnectorEventTrigger } from "./routine-trigger.ts";
 import { enqueue } from "./scheduler.ts";
 import { parseSkillDraft } from "./skill-draft.ts";
 import { currentTraceParent, withSpan } from "./telemetry.ts";
+import { handleVoiceUtteranceFrame } from "./voice-gateway.ts";
 import { deleteWebhookSubscription } from "./webhooks.ts";
 import { acquireRedisLease } from "./worker-lease.ts";
 import { drainAgent } from "./worker.ts";
@@ -295,7 +297,8 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     if (
       c.req.path === "/v1/auth/bootstrap" ||
       c.req.path === "/v1/connectors/oauth/callback" ||
-      c.req.path.startsWith("/v1/webhooks/")
+      c.req.path.startsWith("/v1/webhooks/") ||
+      c.req.path.startsWith("/v1/channels/")
     )
       return next();
     let auth: Awaited<ReturnType<typeof authenticateRequest>>;
@@ -332,6 +335,7 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
   );
   app.use("/v1/*", async (c, next) => {
     const requestPath = new URL(c.req.url).pathname;
+    if (requestPath.startsWith("/v1/channels/")) return next();
     const contentTypeIsJson = c.req.header("content-type")?.toLowerCase().includes("json") === true;
     const bodyDeclared =
       Number(c.req.header("content-length") ?? 0) > 0 ||
@@ -633,6 +637,8 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       });
     return c.json({ ...row, secret }, 201);
   });
+
+  registerChatChannelRoutes(app, deps);
 
   app.delete("/v1/webhook-subscriptions/:subscriptionId", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
@@ -3564,6 +3570,110 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
         ok: true,
         ...(saved.detail ? { detail: saved.detail } : {}),
       });
+      return;
+    }
+    case "rtcOffer": {
+      const sessionId = String(frame.sessionId ?? "").slice(0, 120);
+      const agentId = String(frame.agentId ?? "").slice(0, 120);
+      if (process.env.AGENTOS_WEBRTC !== "1" || !ctx.vm.ensureBotStream) {
+        ctx.send({
+          type: "rtcAnswer",
+          agentId,
+          sessionId,
+          ok: false,
+          fallback: "rfb",
+          reason: "webrtc_disabled",
+        });
+        return;
+      }
+      const [bot] = await ctx.db
+        .select({ id: bots.id, accountId: bots.accountId })
+        .from(bots)
+        .where(eq(bots.id, agentId))
+        .limit(1);
+      if (!bot || bot.accountId !== ctx.accountId) {
+        ctx.send({
+          type: "rtcAnswer",
+          agentId,
+          sessionId,
+          ok: false,
+          fallback: "rfb",
+          reason: "bot_not_found",
+        });
+        return;
+      }
+      try {
+        const vmInfo = await ctx.vm.provisionVM(ctx.accountId);
+        if (!vmInfo.ipAddress) throw new Error("vm_ip_unavailable");
+        await ctx.vm.ensureBotBrowser(vmInfo.vmId, agentId);
+        const streamPort = await ctx.vm.ensureBotStream(vmInfo.vmId, agentId);
+        const abort = new AbortController();
+        const timer = setTimeout(() => abort.abort(), 2_500);
+        try {
+          const resp = await fetch(`http://${vmInfo.ipAddress}:${streamPort}/v1/rtc/offer`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sdp: frame.sdp, sessionId }),
+            signal: abort.signal,
+          });
+          const data = (await resp.json()) as {
+            ok?: boolean;
+            sdp?: string;
+            fallback?: "rfb";
+            reason?: string;
+          };
+          if (data.ok && typeof data.sdp === "string") {
+            ctx.send({ type: "rtcAnswer", agentId, sessionId, ok: true, sdp: data.sdp });
+          } else {
+            ctx.send({
+              type: "rtcAnswer",
+              agentId,
+              sessionId,
+              ok: false,
+              fallback: "rfb",
+              reason: data.reason ?? "sidecar_fallback",
+            });
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (err) {
+        ctx.send({
+          type: "rtcAnswer",
+          agentId,
+          sessionId,
+          ok: false,
+          fallback: "rfb",
+          reason: err instanceof Error ? err.message.slice(0, 80) : "webrtc_error",
+        });
+      }
+      return;
+    }
+    case "rtcIce": {
+      if (process.env.AGENTOS_WEBRTC !== "1" || !ctx.vm.ensureBotStream) return;
+      const agentId = String(frame.agentId ?? "").slice(0, 120);
+      const [bot] = await ctx.db
+        .select({ id: bots.id, accountId: bots.accountId })
+        .from(bots)
+        .where(eq(bots.id, agentId))
+        .limit(1);
+      if (!bot || bot.accountId !== ctx.accountId) return;
+      try {
+        const vmInfo = await ctx.vm.getVMStatus(`agentos-vm-${ctx.accountId}`).catch(() => null);
+        if (!vmInfo?.ipAddress) return;
+        const streamPort = await ctx.vm.ensureBotStream(vmInfo.vmId, agentId);
+        await fetch(`http://${vmInfo.ipAddress}:${streamPort}/v1/rtc/ice`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: frame.sessionId, candidate: frame.candidate }),
+        });
+      } catch {
+        // Non-fatal: ICE failure falls back automatically to RFB on client.
+      }
+      return;
+    }
+    case "voiceUtterance": {
+      await handleVoiceUtteranceFrame(frame, ctx);
       return;
     }
     default:

@@ -9,10 +9,12 @@ RUN set -eux; \
   fi; \
   apt-get update; \
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    openbox xterm x11-utils x11-xserver-utils; \
+    openbox xterm x11-utils x11-xserver-utils ffmpeg; \
   rm -rf /var/lib/apt/lists/*
 COPY infra/docker/ensure-bot-browser.sh /usr/local/bin/agentos-ensure-browser
 COPY infra/docker/ensure-bot-vnc.sh /usr/local/bin/agentos-ensure-vnc
-RUN sed -i 's/\r$//' /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc \
- && chmod 0755 /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc
+COPY infra/docker/ensure-bot-stream.sh /usr/local/bin/agentos-ensure-stream
+COPY infra/docker/agentos-stream.mjs /usr/local/bin/agentos-stream.mjs
+RUN sed -i 's/\r$//' /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc /usr/local/bin/agentos-ensure-stream /usr/local/bin/agentos-stream.mjs \
+ && chmod 0755 /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc /usr/local/bin/agentos-ensure-stream /usr/local/bin/agentos-stream.mjs
 USER agent

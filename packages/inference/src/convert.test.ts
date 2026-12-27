@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { ModelMessage } from "@agentos/shared";
 import { createOpenAI } from "@ai-sdk/openai";
 import { streamText } from "ai";
-import { toCoreMessages } from "./convert.ts";
+import { z } from "zod";
+import { applyAnthropicCacheBreakpoints, toCoreMessages, toToolSet } from "./convert.ts";
 
 describe("toCoreMessages", () => {
   test("lifts tool screenshots into a user image_url message on chat-completions wire", async () => {
@@ -95,5 +96,36 @@ describe("toCoreMessages", () => {
     expect(serialized).toContain("Earlier screenshot omitted");
     expect(serialized).toContain("SU1H2===");
     expect(serialized).toContain("SU1H3===");
+  });
+
+  test("marks Anthropic system prompt with 1h TTL, last tool with 1h TTL, and rolling prefix with 5m ephemeral", () => {
+    const messages: ModelMessage[] = [
+      { role: "system", content: "S".repeat(320) },
+      { role: "user", content: "first instruction" },
+      { role: "assistant", content: "ack", toolCalls: [{ id: "t1", name: "Computer", args: {} }] },
+      { role: "tool", toolCallId: "t1", name: "Computer", content: "step 1 ok" },
+      { role: "assistant", content: "next", toolCalls: [{ id: "t2", name: "Computer", args: {} }] },
+      { role: "tool", toolCallId: "t2", name: "Computer", content: "step 2 ok" },
+    ];
+    const marked = applyAnthropicCacheBreakpoints(toCoreMessages(messages), "1h");
+    expect(marked[0]?.providerOptions).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } },
+    });
+    expect(marked[3]?.providerOptions).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral" } },
+    });
+    expect(marked[5]?.providerOptions).toBeUndefined();
+
+    const toolSet = toToolSet(
+      [
+        { name: "First", description: "first", parameters: z.object({}) },
+        { name: "Last", description: "last", parameters: z.object({}) },
+      ],
+      { anthropicCacheTtl: "1h" },
+    );
+    expect((toolSet?.First as { providerOptions?: unknown })?.providerOptions).toBeUndefined();
+    expect((toolSet?.Last as { providerOptions?: unknown })?.providerOptions).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } },
+    });
   });
 });

@@ -3,13 +3,15 @@
 import { type ModelMessage, type TokenUsage, type ToolCall, observeMillis } from "@agentos/shared";
 import type { ZodTypeAny } from "zod";
 
-export type InferencePurpose = "main" | "summarization";
+export type InferencePurpose = "main" | "executor" | "summarization";
 
 export interface InferenceSessionOptions {
   /** Stable per-agent key used by providers for cache-aware routing. */
   promptCacheKey?: string;
   /** Overrides the provider HTTP base URL for this session. */
   baseURL?: string;
+  /** Static prefix cache TTL hint for providers supporting extended ephemeral caching (e.g. Anthropic). */
+  cacheTtl?: "5m" | "1h";
 }
 
 export interface InferenceTool {

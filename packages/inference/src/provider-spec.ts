@@ -21,6 +21,7 @@ export type ReasoningEffort = "low" | "medium" | "high";
 export interface ProviderSpec {
   id: string;
   model: string;
+  purpose?: InferencePurpose;
   baseURL?: string;
   apiKey?: string;
   wire: ProviderWire;
@@ -80,46 +81,55 @@ const ALIASES: Record<string, string> = {
 
 interface ProviderDefaults {
   main: string;
+  executor: string;
   summary: string;
   baseURL?: string;
   wire: ProviderWire;
   keyEnv: string[];
   requiresKey: boolean;
   modelEnv: string;
+  executorEnv?: string;
   baseEnv: string;
 }
 
 const DEFAULTS: Record<string, ProviderDefaults> = {
   xai: {
     main: "grok-4.3",
+    executor: "grok-4-fast-non-reasoning",
     summary: "grok-4-fast-non-reasoning",
     baseURL: "https://api.x.ai/v1",
     wire: "chat",
     keyEnv: ["XAI_API_KEY", "INFERENCE_API_KEY"],
     requiresKey: true,
     modelEnv: "XAI_MODEL",
+    executorEnv: "XAI_EXECUTOR_MODEL",
     baseEnv: "XAI_BASE_URL",
   },
   openai: {
-    main: "gpt-4o",
-    summary: "gpt-4o-mini",
+    main: "gpt-4.1",
+    executor: "gpt-4.1-mini",
+    summary: "gpt-4.1-mini",
     wire: "responses",
     keyEnv: ["OPENAI_API_KEY", "INFERENCE_API_KEY"],
     requiresKey: true,
     modelEnv: "OPENAI_MODEL",
+    executorEnv: "OPENAI_EXECUTOR_MODEL",
     baseEnv: "OPENAI_BASE_URL",
   },
   anthropic: {
-    main: "claude-sonnet-4-20250514",
-    summary: "claude-sonnet-4-20250514",
+    main: "claude-sonnet-4-6",
+    executor: "claude-haiku-4-5",
+    summary: "claude-haiku-4-5",
     wire: "anthropic",
     keyEnv: ["ANTHROPIC_API_KEY", "INFERENCE_API_KEY"],
     requiresKey: true,
     modelEnv: "ANTHROPIC_MODEL",
+    executorEnv: "ANTHROPIC_EXECUTOR_MODEL",
     baseEnv: "ANTHROPIC_BASE_URL",
   },
   google: {
     main: "gemini-2.5-flash",
+    executor: "gemini-2.5-flash",
     summary: "gemini-2.5-flash",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
     wire: "chat",
@@ -131,49 +141,59 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
     ],
     requiresKey: true,
     modelEnv: "GEMINI_MODEL",
+    executorEnv: "GEMINI_EXECUTOR_MODEL",
     baseEnv: "GOOGLE_BASE_URL",
   },
   nvidia: {
     main: "moonshotai/kimi-k3.1-pro",
+    executor: "moonshotai/kimi-k3.1-pro",
     summary: "moonshotai/kimi-k3.1-pro",
     baseURL: "https://integrate.api.nvidia.com/v1",
     wire: "chat",
     keyEnv: ["NVIDIA_API_KEY", "NGC_API_KEY", "INFERENCE_API_KEY"],
     requiresKey: true,
     modelEnv: "NVIDIA_MODEL",
+    executorEnv: "NVIDIA_EXECUTOR_MODEL",
     baseEnv: "NVIDIA_BASE_URL",
   },
   openrouter: {
-    main: "openai/gpt-4o-mini",
-    summary: "openai/gpt-4o-mini",
+    main: "anthropic/claude-sonnet-4.6",
+    executor: "openai/gpt-4.1-mini",
+    summary: "openai/gpt-4.1-mini",
     baseURL: "https://openrouter.ai/api/v1",
     wire: "chat",
     keyEnv: ["OPENROUTER_API_KEY", "INFERENCE_API_KEY"],
     requiresKey: true,
     modelEnv: "OPENROUTER_MODEL",
+    executorEnv: "OPENROUTER_EXECUTOR_MODEL",
     baseEnv: "OPENROUTER_BASE_URL",
   },
   "openai-compatible": {
-    main: "gpt-4o",
-    summary: "gpt-4o",
+    main: "gpt-4.1",
+    executor: "gpt-4.1-mini",
+    summary: "gpt-4.1-mini",
     wire: "chat",
     keyEnv: ["OPENAI_COMPATIBLE_API_KEY", "INFERENCE_API_KEY"],
     requiresKey: true,
     modelEnv: "OPENAI_COMPATIBLE_MODEL",
+    executorEnv: "OPENAI_COMPATIBLE_EXECUTOR_MODEL",
     baseEnv: "OPENAI_COMPATIBLE_BASE_URL",
   },
   ollama: {
     main: "llama3.2",
+    executor: "llama3.2",
     summary: "llama3.2",
     baseURL: "http://127.0.0.1:11434/v1",
     wire: "chat",
     keyEnv: [],
     requiresKey: false,
     modelEnv: "OLLAMA_MODEL",
+    executorEnv: "OLLAMA_EXECUTOR_MODEL",
     baseEnv: "OLLAMA_BASE_URL",
   },
   mock: {
     main: "mock",
+    executor: "mock",
     summary: "mock",
     wire: "mock",
     keyEnv: [],
@@ -275,9 +295,14 @@ export function resolveProviderSpec(
   }
   const purpose = options?.purpose ?? "main";
   const model =
-    options?.model?.trim() ||
-    read(env, defaults.modelEnv) ||
-    (purpose === "summarization" ? defaults.summary : defaults.main);
+    purpose === "executor"
+      ? options?.model?.trim() ||
+        (defaults.executorEnv ? read(env, defaults.executorEnv) : "") ||
+        read(env, "INFERENCE_EXECUTOR_MODEL") ||
+        defaults.executor
+      : options?.model?.trim() ||
+        read(env, defaults.modelEnv) ||
+        (purpose === "summarization" ? defaults.summary : defaults.main);
   let baseURL = options?.baseURL?.trim() || read(env, defaults.baseEnv) || defaults.baseURL;
   if (id === "ollama" && baseURL) baseURL = withV1(baseURL);
   if (id === "openai-compatible" && !baseURL) {
@@ -317,6 +342,7 @@ export function resolveProviderSpec(
   return {
     id,
     model,
+    purpose,
     ...(baseURL ? { baseURL } : {}),
     ...(apiKey ? { apiKey } : local ? { apiKey: "local" } : {}),
     wire: defaults.wire,

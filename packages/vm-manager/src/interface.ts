@@ -48,6 +48,8 @@ export interface VMManager {
   getBotBrowserEndpoint?(vmId: string, botId: string): BrowserEndpoint;
   /** Start or reuse x11vnc on that bot's Xvfb display and return its RFB port. */
   ensureBotVnc(vmId: string, botId: string): Promise<number>;
+  /** Start or reuse the cgroup-bounded WebRTC/ring-buffer sidecar and return its port. */
+  ensureBotStream?(vmId: string, botId: string): Promise<number>;
   /**
    * Watch a VM path with inotify. `done` settles when the watcher exits.
    * `stop` ends the watch.

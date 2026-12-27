@@ -52,6 +52,8 @@ COPY agentos-tint2rc /etc/agentos/tint2rc
 COPY chromium-initial-preferences.json /etc/agentos/chromium-initial-preferences.json
 COPY ensure-bot-browser.sh /usr/local/bin/agentos-ensure-browser
 COPY ensure-bot-vnc.sh /usr/local/bin/agentos-ensure-vnc
+COPY ensure-bot-stream.sh /usr/local/bin/agentos-ensure-stream
+COPY agentos-stream.mjs /usr/local/bin/agentos-stream.mjs
 COPY agentos-pointer.sh /usr/local/bin/agentos-pointer
 COPY agentos-desktop-focus.sh /usr/local/bin/agentos-desktop-focus
 COPY controlled-exec.sh /usr/local/bin/agentos-controlled-exec
@@ -59,7 +61,8 @@ COPY agentos-vm-entrypoint.mjs /usr/local/bin/agentos-vm-entrypoint.mjs
 COPY agentos-vm-entrypoint.sh /usr/local/bin/agentos-vm-entrypoint.sh
 COPY --from=file-tools-build /usr/local/bin/agentos-file /usr/local/bin/agentos-file
 COPY --from=file-tools-build /usr/local/bin/agentos-shell /usr/local/bin/agentos-shell
-RUN chmod 0755 /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc /usr/local/bin/agentos-pointer /usr/local/bin/agentos-desktop-focus /usr/local/bin/agentos-controlled-exec /usr/local/bin/agentos-vm-entrypoint.mjs /usr/local/bin/agentos-vm-entrypoint.sh /usr/local/bin/agentos-file /usr/local/bin/agentos-shell \
+RUN sed -i 's/\r$//' /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc /usr/local/bin/agentos-ensure-stream /usr/local/bin/agentos-stream.mjs /usr/local/bin/agentos-pointer /usr/local/bin/agentos-desktop-focus /usr/local/bin/agentos-controlled-exec /usr/local/bin/agentos-vm-entrypoint.mjs /usr/local/bin/agentos-vm-entrypoint.sh \
+    && chmod 0755 /usr/local/bin/agentos-ensure-browser /usr/local/bin/agentos-ensure-vnc /usr/local/bin/agentos-ensure-stream /usr/local/bin/agentos-stream.mjs /usr/local/bin/agentos-pointer /usr/local/bin/agentos-desktop-focus /usr/local/bin/agentos-controlled-exec /usr/local/bin/agentos-vm-entrypoint.mjs /usr/local/bin/agentos-vm-entrypoint.sh /usr/local/bin/agentos-file /usr/local/bin/agentos-shell \
     && node --version \
     && npm --version \
     && chromium --version

@@ -1129,6 +1129,53 @@ describe("desktop bundle", () => {
     const electronCopy = readFileSync(join(here, "../../desktop/src/host-computer.ts"), "utf8");
     expect(electronCopy).toBe(source);
   });
+
+  test("batch schema accepts omitted action when actions array is provided and skips intermediate screenshots", async () => {
+    const { HOST_COMPUTER_PARAMETERS } = await import("./host-schema.ts");
+    const parsedSchema = HOST_COMPUTER_PARAMETERS.safeParse({
+      actions: [
+        { action: "click", x: 120, y: 80 },
+        { action: "type", text: "hello" },
+      ],
+    });
+    expect(parsedSchema.success).toBe(true);
+
+    let captures = 0;
+    const actuator = fakeActuator({
+      capture: async (display) => {
+        captures += 1;
+        return { ...shot(display), hash: `hash-${captures}` };
+      },
+    });
+    const initShot = await executeHostRequest(
+      { action: "screenshot" },
+      readyState({ confirmCategories: [] }),
+      actuator,
+    );
+    expect(initShot.ok).toBe(true);
+    captures = 0;
+    const state = readyState({
+      confirmCategories: [],
+      frame: initShot.frame,
+      hash: initShot.hash,
+    });
+    const res = await executeHostRequest(
+      {
+        actions: [
+          { action: "click", x: 100, y: 100 },
+          { action: "type", text: "world" },
+          { action: "key", key: "enter" },
+        ],
+      },
+      state,
+      actuator,
+    );
+    expect(res.ok).toBe(true);
+    expect(res.completed).toHaveLength(3);
+    expect(typeof res.completed[0]?.durationMs).toBe("number");
+    // Only 1 final compare capture (intermediate steps skipped!)
+    expect(captures).toBe(1);
+  });
 });
 
 function shot(display: HostDisplay) {

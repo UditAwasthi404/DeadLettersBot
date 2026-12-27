@@ -146,14 +146,80 @@ export function toCoreMessages(
   return out;
 }
 
-export function toToolSet(tools: InferenceTool[] | undefined): ToolSet | undefined {
+export interface ToolSetOptions {
+  anthropicCacheTtl?: "5m" | "1h" | false;
+}
+
+export function toToolSet(
+  tools: InferenceTool[] | undefined,
+  options?: ToolSetOptions,
+): ToolSet | undefined {
   if (!tools?.length) return undefined;
   const set: ToolSet = {};
-  for (const t of tools) {
+  const lastIndex = tools.length - 1;
+  for (let i = 0; i < tools.length; i += 1) {
+    const t = tools[i];
+    if (!t) continue;
+    const cacheLast = i === lastIndex && options?.anthropicCacheTtl;
+    const cacheControl =
+      cacheLast === "1h"
+        ? { type: "ephemeral" as const, ttl: "1h" as const }
+        : cacheLast === "5m"
+          ? { type: "ephemeral" as const }
+          : undefined;
     set[t.name] = tool({
       description: t.description,
       inputSchema: t.parameters as never,
+      ...(cacheControl ? { providerOptions: { anthropic: { cacheControl } } } : {}),
     }) as Tool;
   }
   return set;
+}
+
+/**
+ * Attach Anthropic prompt-caching breakpoints:
+ * 1) Static prefix (`system` prompt) gets `staticTtl` ("1h" for System 2 so it stays warm
+ *    across >5m System 1 runs; "5m" fallback).
+ * 2) Rolling prefix (second-to-last user/tool block) gets 5m ephemeral cache so multi-step
+ *    history reads from cache at 5-10% cost without re-writing every prior step.
+ */
+export function applyAnthropicCacheBreakpoints(
+  coreMessages: AIModelMessage[],
+  staticTtl: "5m" | "1h" = "1h",
+): AIModelMessage[] {
+  const cloned = coreMessages.map((msg) => ({ ...msg }));
+  const staticControl =
+    staticTtl === "1h"
+      ? { type: "ephemeral" as const, ttl: "1h" as const }
+      : { type: "ephemeral" as const };
+  const systemMessage = cloned.find((message) => message.role === "system");
+  if (
+    systemMessage &&
+    typeof systemMessage.content === "string" &&
+    systemMessage.content.length >= 256
+  ) {
+    systemMessage.providerOptions = {
+      ...(systemMessage.providerOptions ?? {}),
+      anthropic: { cacheControl: staticControl },
+    };
+  }
+
+  const turnBoundaryIndices: number[] = [];
+  for (let i = 0; i < cloned.length; i += 1) {
+    const role = cloned[i]?.role;
+    if (role === "user" || role === "tool") {
+      turnBoundaryIndices.push(i);
+    }
+  }
+  if (turnBoundaryIndices.length >= 2) {
+    const prefixIdx = turnBoundaryIndices[turnBoundaryIndices.length - 2];
+    const target = prefixIdx !== undefined ? cloned[prefixIdx] : undefined;
+    if (target) {
+      target.providerOptions = {
+        ...(target.providerOptions ?? {}),
+        anthropic: { cacheControl: { type: "ephemeral" } },
+      };
+    }
+  }
+  return cloned;
 }

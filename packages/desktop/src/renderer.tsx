@@ -134,6 +134,7 @@ import {
 } from "./run-timing.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
 import { WindowTitlebar } from "./titlebar.tsx";
+import { startVoiceSteerController } from "./voice-steer.ts";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
@@ -644,6 +645,8 @@ interface Frame {
   thumbnail?: string;
   modality?: string;
   timings?: unknown;
+  applied?: string;
+  transcript?: string;
 }
 
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
@@ -711,16 +714,25 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [botDraftMaster, setBotDraftMaster] = useState(false);
   const [petSettings, setPetSettings] = useState<PetSettings>(DEFAULT_PET_SETTINGS);
   const [petShortcutDraft, setPetShortcutDraft] = useState(DEFAULT_PET_SETTINGS.shortcut);
+  const [pointShortcutDraft, setPointShortcutDraft] = useState(
+    DEFAULT_PET_SETTINGS.pointAndChatShortcut,
+  );
   useEffect(() => {
     let active = true;
     void window.agentOS.pet.getSettings().then((settings) => {
       if (!active) return;
       setPetSettings(settings);
       setPetShortcutDraft(settings.shortcut);
+      setPointShortcutDraft(
+        settings.pointAndChatShortcut || DEFAULT_PET_SETTINGS.pointAndChatShortcut,
+      );
     });
     const stopSettings = window.agentOS.pet.onSettings((settings) => {
       setPetSettings(settings);
       setPetShortcutDraft(settings.shortcut);
+      setPointShortcutDraft(
+        settings.pointAndChatShortcut || DEFAULT_PET_SETTINGS.pointAndChatShortcut,
+      );
     });
     const stopOpen = window.agentOS.pet.onOpenSettings(() => showWorkspace("pet"));
     const stopTask = window.agentOS.pet.onFocusTask(({ agentId, runId }) => {
@@ -1070,6 +1082,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const screenInteractive = screenMode === "control" || screenMode === "handoff";
   const screenModeRef = useRef(screenMode);
   screenModeRef.current = screenMode;
+  const activeRunRef = useRef(activeRun);
+  activeRunRef.current = activeRun;
 
   useEffect(() => {
     const flushTokens = (reason: "paint" | "boundary") => {
@@ -1330,6 +1344,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         runStartedAt.current = 0;
         setAgentActivity("");
         setAgentPointer(null);
+      } else if (frame.type === "voiceSteerAck") {
+        if (
+          frame.applied === "steered" &&
+          typeof frame.transcript === "string" &&
+          frame.transcript.trim()
+        ) {
+          setNotice(`Voice redirect: "${frame.transcript.trim().slice(0, 96)}"`);
+        } else if (
+          frame.applied === "prompted" &&
+          typeof frame.transcript === "string" &&
+          frame.transcript.trim()
+        ) {
+          const text = frame.transcript.trim();
+          setDraft((current) => (current ? `${current} ${text}` : text));
+        }
       }
     });
     const stopStatus = window.agentOS.onStatus(setStatus);
@@ -2304,6 +2333,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       const next = await window.agentOS.pet.updateSettings(patch);
       setPetSettings(next);
       setPetShortcutDraft(next.shortcut);
+      setPointShortcutDraft(next.pointAndChatShortcut || DEFAULT_PET_SETTINGS.pointAndChatShortcut);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -4354,7 +4384,28 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     };
     const Ctor = host.SpeechRecognition ?? host.webkitSpeechRecognition;
     if (!Ctor) {
-      setNotice("Voice input isn't available in this window.");
+      if (!botIdRef.current) {
+        setNotice("Connect and choose a bot before starting voice steering.");
+        return;
+      }
+      try {
+        const controller = await startVoiceSteerController({
+          agentId: botIdRef.current,
+          getActiveRunId: () =>
+            activeRunRef.current && activeRunRef.current !== "pending"
+              ? activeRunRef.current
+              : undefined,
+          sendFrame: (frame) => window.agentOS.send(frame),
+          onSpeechStateChange: (speaking) => {
+            setVoiceInterim(speaking ? "Listening…" : "");
+            setVoiceLevels(speaking ? [0.4, 0.85, 0.65, 0.9, 0.5] : [0, 0, 0, 0, 0]);
+          },
+        });
+        speechRef.current = { stop: () => controller.stop() };
+        setListening(true);
+      } catch {
+        setNotice("Allow microphone access to use voice steering.");
+      }
       return;
     }
     try {
@@ -4391,8 +4442,19 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         if (row?.isFinal) finalText += said;
         else interim += said;
       }
-      if (finalText.trim()) {
-        setDraft((current) => (current ? `${current} ${finalText.trim()}` : finalText.trim()));
+      const cleanFinal = finalText.trim();
+      if (cleanFinal) {
+        if (activeRunRef.current && activeRunRef.current !== "pending" && botIdRef.current) {
+          void window.agentOS.send({
+            type: "voiceUtterance",
+            agentId: botIdRef.current,
+            runId: activeRunRef.current,
+            utteranceId: crypto.randomUUID(),
+            transcript: cleanFinal,
+          });
+        } else {
+          setDraft((current) => (current ? `${current} ${cleanFinal}` : cleanFinal));
+        }
       }
       setVoiceInterim(interim.trim());
     };
@@ -5260,6 +5322,28 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                         }
                       }}
                       placeholder="Ctrl+Shift+Space"
+                      className="app-field"
+                    />
+                  </label>
+                  <label htmlFor="nimbus-kitty-point-shortcut">
+                    Point &amp; Chat region shortcut
+                    <TextField.Root
+                      id="nimbus-kitty-point-shortcut"
+                      value={pointShortcutDraft}
+                      onChange={(event) => setPointShortcutDraft(event.target.value)}
+                      onBlur={() => {
+                        if (pointShortcutDraft.trim() !== petSettings.pointAndChatShortcut)
+                          void savePetSettings({
+                            pointAndChatShortcut: pointShortcutDraft.trim(),
+                          });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                      placeholder="CommandOrControl+Alt+S"
                       className="app-field"
                     />
                   </label>

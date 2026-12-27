@@ -37,3 +37,5 @@ jobs:
         run: pnpm test
       - name: Eval suite
         run: node scripts/run-eval-suite.mjs
+      - name: CI benchmark gate (pass^3 & cost per success)
+        run: bun run scripts/ci-eval-gate.mjs

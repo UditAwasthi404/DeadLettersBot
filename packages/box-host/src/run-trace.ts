@@ -12,6 +12,8 @@ export class RunTrace {
   private modelCallCount = 0;
   private browserColdStartMs: number | null = null;
   private pendingEnsureMs = 0;
+  private cachedPromptTokens = 0;
+  private cacheWritePromptTokens = 0;
   private readonly steps: RunStepTiming[] = [];
 
   constructor(
@@ -22,6 +24,16 @@ export class RunTrace {
 
   noteInference(): void {
     this.modelCallCount += 1;
+  }
+
+  noteUsage(usage?: { cachedPromptTokens?: number; cacheWritePromptTokens?: number } | null): void {
+    if (!usage) return;
+    if (usage.cachedPromptTokens && usage.cachedPromptTokens > 0) {
+      this.cachedPromptTokens += usage.cachedPromptTokens;
+    }
+    if (usage.cacheWritePromptTokens && usage.cacheWritePromptTokens > 0) {
+      this.cacheWritePromptTokens += usage.cacheWritePromptTokens;
+    }
   }
 
   noteToken(at = Date.now()): void {
@@ -49,6 +61,10 @@ export class RunTrace {
       timeToFirstTokenMs: this.firstTokenAt == null ? null : this.firstTokenAt - this.startedAt,
       modelCallCount: this.modelCallCount,
       browserColdStartMs: this.browserColdStartMs,
+      ...(this.cachedPromptTokens > 0 ? { cachedPromptTokens: this.cachedPromptTokens } : {}),
+      ...(this.cacheWritePromptTokens > 0
+        ? { cacheWritePromptTokens: this.cacheWritePromptTokens }
+        : {}),
       steps: this.steps.map((step) => ({ ...step })),
     };
   }

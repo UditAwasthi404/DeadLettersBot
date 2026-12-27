@@ -376,6 +376,12 @@ export async function actOnRef(
     })) as { object?: { objectId?: string } };
     const objectId = resolved.object?.objectId;
     if (!objectId) throw new Error("STALE_REF: element is gone");
+    const connected = await callOn<boolean>(
+      client,
+      objectId,
+      "function() { return Boolean(this && this.isConnected !== false); }",
+    );
+    if (!connected) throw new Error("STALE_REF: element detached from DOM");
     if (action === "type" || action === "select") {
       const wrote = (await client.send("Runtime.callFunctionOn", {
         objectId,
@@ -991,7 +997,41 @@ export async function actFormOnRef(
   }
 }
 
-export async function captureJpeg(page: Page): Promise<{ data: string; bytes: number }> {
+export interface RingBufferFrame {
+  damageSeq: number;
+  capturedAtMs: number;
+  bytes: number;
+  jpegBase64: string;
+}
+
+/**
+ * Monotonic X11 damage guard: only accept a ring-buffer JPEG when its `damageSeq`
+ * strictly exceeds `preActionDamageSeq` and `capturedAtMs >= actionDoneAtMs`,
+ * guaranteeing we never return a stale pre-click frame.
+ */
+export function selectFreshRingFrame(
+  ring: RingBufferFrame | null | undefined,
+  preActionDamageSeq: number,
+  actionDoneAtMs: number,
+): { data: string; bytes: number } | null {
+  if (!ring || !ring.jpegBase64) return null;
+  if (ring.damageSeq <= preActionDamageSeq) return null;
+  if (ring.capturedAtMs < actionDoneAtMs) return null;
+  return { data: ring.jpegBase64, bytes: ring.jpegBase64.length };
+}
+
+export async function captureJpeg(
+  page: Page,
+  ringCheck?: { ring: RingBufferFrame | null; preActionDamageSeq: number; actionDoneAtMs: number },
+): Promise<{ data: string; bytes: number }> {
+  if (ringCheck) {
+    const fast = selectFreshRingFrame(
+      ringCheck.ring,
+      ringCheck.preActionDamageSeq,
+      ringCheck.actionDoneAtMs,
+    );
+    if (fast) return fast;
+  }
   const buffer = await page.screenshot({ type: "jpeg", quality: 40, scale: "css", timeout: 5_000 });
   const data = buffer.toString("base64");
   return { data, bytes: data.length };

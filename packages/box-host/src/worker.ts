@@ -42,7 +42,7 @@ import type { AccountFrameTransport } from "./account-frames.ts";
 import { isSubagentReadOnlyConnectorAction } from "./connector-availability.ts";
 import { accessTokenForConnection } from "./connector-token.ts";
 import { conversationTranscriptScope } from "./conversation-fork.ts";
-import { intentModels, verifierModels } from "./intent.ts";
+import { executorModels, intentModels, verifierModels } from "./intent.ts";
 import { loggedError, logger } from "./logger.ts";
 import { peerHopBudgetExceeded } from "./peer-hops.ts";
 import { queueRoutine } from "./routine-queue.ts";
@@ -1073,7 +1073,14 @@ export async function drainAgent(
             ...deps.providers.filter((provider) => provider.id !== inferenceSettings.providerId),
           ]
         : deps.providers;
+      const cacheKeyFor = (role: string) =>
+        createHash("sha256")
+          .update(`agentos:${item.payload.accountId}:${item.payload.botId}:${role}`)
+          .digest("hex")
+          .slice(0, 32);
+      const loopCacheKey = cacheKeyFor("loop");
       let session: InferenceSession;
+      let executorSession: InferenceSession | undefined;
       try {
         session = createFallbackSession(
           "main",
@@ -1084,14 +1091,26 @@ export async function drainAgent(
               : {}),
           },
           {
-            promptCacheKey: createHash("sha256")
-              .update(`agentos:${item.payload.accountId}:${item.payload.botId}`)
-              .digest("hex")
-              .slice(0, 32),
+            promptCacheKey: loopCacheKey,
+            cacheTtl: "1h",
           },
           // A bot that pins a provider should hear about a missing key, not silently switch.
           !inferenceSettings.providerId,
         );
+        try {
+          executorSession = createFallbackSession(
+            "executor",
+            orderedProviders,
+            executorModels(),
+            {
+              promptCacheKey: loopCacheKey,
+              cacheTtl: "5m",
+            },
+            !inferenceSettings.providerId,
+          );
+        } catch {
+          executorSession = undefined;
+        }
       } catch (err) {
         // Retrying cannot help until the provider is configured, so end the turn visibly.
         const message = err instanceof Error ? err.message : String(err);
@@ -1126,11 +1145,23 @@ export async function drainAgent(
         redis: deps.redis,
         blob: deps.blob,
         session,
-        summarizationSession: createFallbackSession("summarization", deps.providers, {
-          xai: process.env.XAI_SUMMARY_MODEL || "grok-4-fast-non-reasoning",
+        executorSession,
+        summarizationSession: createFallbackSession(
+          "summarization",
+          deps.providers,
+          {
+            xai: process.env.XAI_SUMMARY_MODEL || "grok-4-fast-non-reasoning",
+          },
+          { promptCacheKey: cacheKeyFor("summary"), cacheTtl: "5m" },
+        ),
+        intentSession: createFallbackSession("summarization", deps.providers, intentModels(), {
+          promptCacheKey: cacheKeyFor("intent"),
+          cacheTtl: "5m",
         }),
-        intentSession: createFallbackSession("summarization", deps.providers, intentModels()),
-        verifierSession: createFallbackSession("main", orderedProviders, verifierModels()),
+        verifierSession: createFallbackSession("main", orderedProviders, verifierModels(), {
+          promptCacheKey: cacheKeyFor("verifier"),
+          cacheTtl: "1h",
+        }),
         send: accountSend,
         vm: deps.vm,
         vmId,

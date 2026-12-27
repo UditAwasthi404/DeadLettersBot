@@ -13,6 +13,7 @@ import {
 export const BUCKETS = {
   conversationBlobs: "conversation-blobs",
   summaryArchives: "summary-archives",
+  publishedApps: "published-apps",
 } as const;
 
 export type BlobBucket = (typeof BUCKETS)[keyof typeof BUCKETS];

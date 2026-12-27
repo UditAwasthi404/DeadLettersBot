@@ -122,6 +122,12 @@ window.hostChipState = function (state) {
 export interface HostSession {
   start(): void;
   publishState(): void;
+  inspectForegroundWindow(): Promise<{
+    title: string;
+    app: string;
+    pid?: number;
+    masterBotId: string | null;
+  }>;
   onGatewayFrame(frame: { type?: string }): void;
   onRunFinished(runId: string): void;
   destroy(): void;
@@ -993,6 +999,28 @@ export function createHostSession(options: {
   return {
     start,
     publishState,
+    inspectForegroundWindow: async () => {
+      const masterBotId = settings.masterBotId ?? null;
+      if (!settings.optedIn) {
+        return { title: "", app: "", masterBotId };
+      }
+      try {
+        const [frontTitle, wins] = await Promise.all([
+          driver.frontWindow().catch(() => ""),
+          driver.windows().catch(() => []),
+        ]);
+        const active = wins.find((w) => frontTitle && w.title === frontTitle) ?? wins[0] ?? null;
+        const parsedPid = active?.id ? Number.parseInt(active.id, 10) : Number.NaN;
+        return {
+          title: (active?.title || frontTitle || "").trim(),
+          app: (active?.app || "").trim(),
+          ...(Number.isFinite(parsedPid) && parsedPid > 0 ? { pid: parsedPid } : {}),
+          masterBotId,
+        };
+      } catch {
+        return { title: "", app: "", masterBotId };
+      }
+    },
     onGatewayFrame: (frameMessage) => {
       if (frameMessage.type === "hostControlAck") {
         const ack = frameMessage as { ok?: boolean; detail?: string };

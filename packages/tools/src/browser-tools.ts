@@ -11,6 +11,8 @@ import {
   type Download,
   type FileChooser,
   type Page,
+  type Request,
+  type Response,
   chromium,
 } from "playwright";
 import {
@@ -38,6 +40,7 @@ import {
   readableFromSnapshot,
   searchSnapshot,
 } from "./a11y-snapshot.ts";
+import { ActionCache } from "./action-cache.ts";
 import {
   CredentialVault,
   RecipeBook,
@@ -48,9 +51,6 @@ import {
   retryPauseMs,
   taskBudget,
 } from "./agent-harness.ts";
-import { ActionCache } from "./action-cache.ts";
-import { WorkflowMemory } from "./workflow-memory.ts";
-import { classifyInjections, NavAllowList } from "./safety-gates.ts";
 import {
   type ComputerRuntime,
   emptyRuntime,
@@ -58,6 +58,17 @@ import {
   runComputerAction,
   setMarkSource,
 } from "./browser-actions.ts";
+import {
+  CHANGE_OBS_INSTALL,
+  type MutationStatus,
+  applyObservationMode,
+  formatChangeObservation,
+  formatMutationStatus,
+  hasGraphqlOrRpcError,
+  isTelemetryOrBeaconUrl,
+  parseObservationMode,
+  summarizeMutations,
+} from "./change-observation.ts";
 import {
   alternateTarget,
   autoRecoveryFromNextAction,
@@ -76,24 +87,17 @@ import {
   computerBatchStopReason,
   cssToScreen,
   emptyStuck,
+  nextActionFromStuck,
   normalizeComputerRequest,
   normalizeNavigateUrl,
   noteProgress,
   noteStuck,
-  nextActionFromStuck,
   parseComputerRequest,
   rebaseStuck,
   refActionSignature,
   screenFingerprint,
   treeStuckFingerprint,
 } from "./computer-use.ts";
-import {
-  applyObservationMode,
-  formatChangeObservation,
-  parseObservationMode,
-  summarizeMutations,
-  CHANGE_OBS_INSTALL,
-} from "./change-observation.ts";
 import {
   clearMarkOverlay,
   dismissOverlays,
@@ -109,7 +113,6 @@ import {
   waitForText,
   writeClipboard,
 } from "./harness-session.ts";
-import { extractStructured, normalizeExtractRequest } from "./page-extract.ts";
 import {
   attachRefsToModel,
   buildFormModel,
@@ -120,8 +123,10 @@ import {
   setField,
   submitMismatch,
 } from "./interaction-harness.ts";
+import { extractStructured, normalizeExtractRequest } from "./page-extract.ts";
 import { extractPdfText } from "./pdf-text.ts";
 import { RECORDING_EVENT_CAP, RECORDING_LIMIT_MS, recordingAccepts } from "./recording.ts";
+import { NavAllowList, classifyInjections } from "./safety-gates.ts";
 import {
   VISUAL_GROUNDING_HINT,
   type VisualTarget,
@@ -134,6 +139,7 @@ import {
   visualTargetsToMarks,
 } from "./visual-grounding.ts";
 import { readWindowsDesktop } from "./windows-desktop.ts";
+import { WorkflowMemory } from "./workflow-memory.ts";
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -362,7 +368,53 @@ export class BrowserSession {
   private changeUrlBefore = "";
   private netFinished = 0;
   private netFailed = 0;
+  private lastMutationStatus: MutationStatus | null = null;
+  private actionMutationStatus: MutationStatus | null = null;
+  private changeObsCleanup: (() => void) | null = null;
+  private pendingResponseInspects: Promise<void>[] = [];
   private changeObsEnabled = process.env.AGENTOS_A1_CHANGE_OBS !== "0";
+
+  getLastMutationStatus(): MutationStatus | null {
+    return this.lastMutationStatus;
+  }
+
+  /**
+   * Capture a fresh browser screenshot + structural modal/mutation state for pre-delivery turn verification.
+   * Returns immediately without calling CDP screenshot if a JS modal dialog is currently held.
+   */
+  async captureVerifierProbe(): Promise<{
+    url: string;
+    title: string;
+    pendingDialog: { type: string; message: string } | null;
+    lastMutationStatus: string;
+    image?: { mediaType: "image/jpeg"; data: string };
+  } | null> {
+    const page = this.page;
+    if (!page || page.isClosed()) return null;
+    const url = page.url();
+    const lastMut = formatMutationStatus(this.lastMutationStatus);
+    if (this.pendingDialog) {
+      return {
+        url,
+        title: "",
+        pendingDialog: {
+          type: this.pendingDialog.type(),
+          message: this.pendingDialog.message().slice(0, 240),
+        },
+        lastMutationStatus: lastMut,
+      };
+    }
+    await settlePage(page, 400, 80).catch(() => null);
+    const title = await page.title().catch(() => "");
+    const shot = await captureJpeg(page).catch(() => null);
+    return {
+      url,
+      title,
+      pendingDialog: null,
+      lastMutationStatus: lastMut,
+      ...(shot?.data ? { image: { mediaType: "image/jpeg" as const, data: shot.data } } : {}),
+    };
+  }
 
   setPerception(mode: "tree" | "screenshot"): void {
     this.perception = mode;
@@ -680,13 +732,17 @@ export class BrowserSession {
       request.action === "plan" ||
       request.action === "tabs" ||
       request.action === "dialog" ||
+      (result && typeof result === "object" && "settle" in result) ||
       (result &&
         typeof result === "object" &&
         ("budget" in result || "error" in result) &&
         !("ok" in result && (result as { ok?: boolean }).ok));
     if (!skipSettle && this.page && !this.page.isClosed()) {
       const watch = this.watchDialogHold();
-      const raced = await this.raceDialog(settlePage(this.page).catch(() => null), watch);
+      const raced = await this.raceDialog(
+        settlePage(this.page).catch(() => null),
+        watch,
+      );
       if (raced.kind === "dialog") {
         if (!result || typeof result !== "object") return result;
         const { pendingDialog, lastDialog, hint } = this.pendingDialogResult(request.action);
@@ -830,6 +886,9 @@ export class BrowserSession {
     let stopReason: string | undefined;
     const startPage = this.page && !this.page.isClosed() && !this.pendingDialog ? this.page : null;
     const startPrint = startPage ? await this.pageFingerprint(startPage) : null;
+    const beforeBatchOutline = this.axOutline;
+    const beforeBatchSnapshotId = this.axSnapshot?.snapshotId ?? null;
+    const beforeBatchUrl = startPage?.url() ?? "";
     for (let index = 0; index < planned.length; index += 1) {
       const step = planned[index];
       const action = step?.action ? String(step.action) : "";
@@ -850,12 +909,42 @@ export class BrowserSession {
         break;
       }
     }
-    const assembled = assembleComputerBatch({
+    let assembled = assembleComputerBatch({
       planned: planned.length,
       results,
       stoppedEarly,
       ...(stopReason ? { stopReason } : {}),
     });
+    if (
+      this.perception === "tree" &&
+      beforeBatchOutline &&
+      this.axSnapshot &&
+      this.axOutline &&
+      !isDisconnectResult(assembled)
+    ) {
+      const batchDiff = diffOutlines(beforeBatchOutline, this.axOutline);
+      const currUrl = this.page && !this.page.isClosed() ? this.page.url() : "";
+      const compact = this.compactPostActionOutline({
+        prevSnapshotId: beforeBatchSnapshotId,
+        prevUrl: beforeBatchUrl,
+        currSnapshotId: this.axSnapshot.snapshotId,
+        currUrl,
+        before: beforeBatchOutline,
+        fullOutline: this.axOutline,
+        diff: batchDiff,
+        poor: this.axSnapshot.poor,
+        forceFull: stoppedEarly,
+      });
+      const fresh = freshInteractive(batchDiff);
+      assembled = {
+        ...assembled,
+        outline: compact.outline,
+        outlineMode: compact.outlineMode,
+        snapshotId: this.axSnapshot.snapshotId,
+        diff: batchDiff,
+        ...(fresh.length ? { fresh } : {}),
+      };
+    }
     if (stoppedEarly || isDisconnectResult(assembled)) return this.scrubBatchDisconnect(assembled);
     return this.noteBatchLoop(planned, startPrint, assembled);
   }
@@ -872,7 +961,10 @@ export class BrowserSession {
       ...rest,
       ok: false,
       stoppedEarly: true,
-      stopReason: typeof rest.stopReason === "string" && rest.stopReason ? rest.stopReason : "browser disconnected",
+      stopReason:
+        typeof rest.stopReason === "string" && rest.stopReason
+          ? rest.stopReason
+          : "browser disconnected",
       message: "The browser disconnected before the batch finished.",
     };
   }
@@ -919,7 +1011,13 @@ export class BrowserSession {
 
   private async routeComputer(request: ComputerRequest): Promise<unknown> {
     try {
-      if (this.page && !this.page.isClosed() && this.changeObsEnabled) {
+      if (
+        this.page &&
+        !this.page.isClosed() &&
+        this.changeObsEnabled &&
+        !this.pendingDialog &&
+        request.action !== "dialog"
+      ) {
         await this.armChangeObservation(this.page);
       }
       if (!this.isConnected()) {
@@ -1045,6 +1143,37 @@ export class BrowserSession {
     return { seen: () => latest, stop: () => setMarkSource(page, null) };
   }
 
+  private compactPostActionOutline(input: {
+    prevSnapshotId?: string | null;
+    prevUrl?: string;
+    currSnapshotId: string;
+    currUrl: string;
+    before: string;
+    fullOutline: string;
+    diff: string;
+    poor: boolean;
+    forceFull?: boolean;
+  }): { outline: string; outlineMode: "full" | "diff" } {
+    const diffEnabled = process.env.AGENTOS_AX_DIFF_ONLY !== "0";
+    const sameUrl = !input.prevUrl || input.prevUrl === input.currUrl;
+    const lowChurn =
+      input.fullOutline.length > 0 && input.diff.length < input.fullOutline.length * 0.6;
+    if (
+      diffEnabled &&
+      !input.forceFull &&
+      !input.poor &&
+      input.before.length > 0 &&
+      sameUrl &&
+      lowChurn
+    ) {
+      return {
+        outline: `[ax-diff ${input.prevSnapshotId ?? "prev"}->${input.currSnapshotId}; call snapshot for full tree]\n${input.diff}`,
+        outlineMode: "diff",
+      };
+    }
+    return { outline: input.fullOutline, outlineMode: "full" };
+  }
+
   /** Tree mode: replace the screenshot path's DOM numbering with the fresh tree. */
   private async treeFollowUp(
     page: Page,
@@ -1055,14 +1184,26 @@ export class BrowserSession {
     const view = seen ?? (await snapshotPage(page).catch(() => null));
     const row = swapDomRefs(result, view?.refs ?? null);
     if (!view) return row;
+    const prevSnapshotId = this.axSnapshot?.snapshotId ?? null;
     const before = this.axOutline;
     this.axSnapshot = view;
     this.axOutline = view.outline;
     const diff = diffOutlines(before, view.outline);
     const fresh = freshInteractive(diff);
+    const compact = this.compactPostActionOutline({
+      prevSnapshotId,
+      currSnapshotId: view.snapshotId,
+      currUrl: page.url(),
+      before,
+      fullOutline: view.outline,
+      diff,
+      poor: view.poor,
+      forceFull: Boolean(result.image),
+    });
     return {
       ...row,
-      outline: view.outline,
+      outline: compact.outline,
+      outlineMode: compact.outlineMode,
       snapshotId: view.snapshotId,
       refCount: view.refs.length,
       diff,
@@ -1100,7 +1241,8 @@ export class BrowserSession {
         this.visualTargets = await visualGrounding(page, boxes).catch(() => this.visualTargets);
       }
       const visual = needsVisual ? visualTargetsToMarks(this.visualTargets) : [];
-      if (boxes.length || visual.length) return await paintMarksForShot(page, [...visual, ...boxes]);
+      if (boxes.length || visual.length)
+        return await paintMarksForShot(page, [...visual, ...boxes]);
       // DOM-order badges would reuse @eN numbers that tree refs resolve to other controls.
       const fromRuntime =
         this.perception === "tree" ? [] : markBoxesFromElements(this.runtime.elements);
@@ -1375,8 +1517,7 @@ export class BrowserSession {
     );
     // Snapshot walls: only real secret fields / captcha. Login URLs alone stay browsable
     // so vault_fill can run; typing a password still hits credentialWall in actByRef.
-    const wall =
-      hasSecretField || hasCaptcha ? needsUser(page.url(), refNames) : null;
+    const wall = hasSecretField || hasCaptcha ? needsUser(page.url(), refNames) : null;
     if (wall) {
       hint = `${hint ? `${hint} ` : ""}${wall}`.trim();
     }
@@ -1384,9 +1525,7 @@ export class BrowserSession {
       ? { askUser: true as const, message: wall, pausedForUser: true as const }
       : {};
     // A2: observationMode filters what the model sees.
-    const mode = parseObservationMode(
-      (request as { observationMode?: unknown }).observationMode,
-    );
+    const mode = parseObservationMode((request as { observationMode?: unknown }).observationMode);
     const scoped = applyObservationMode(mode ?? "full_marks", {
       outline: explicit ? withFields(tree.outline) : textBody,
       textBody: tree.outline,
@@ -1447,9 +1586,9 @@ export class BrowserSession {
     }
     const outline =
       mode === "text_only"
-        ? scoped.textBody ?? textBody
+        ? (scoped.textBody ?? textBody)
         : mode === "inputs_only"
-          ? scoped.outline ?? textBody
+          ? (scoped.outline ?? textBody)
           : textBody;
     return {
       ok: true,
@@ -1745,33 +1884,127 @@ export class BrowserSession {
     return out;
   }
 
-  /** A1: install MutationObserver counters and arm network delta for the next action. */
+  /** A1: install MutationObserver counters and arm filtered HTTP mutation listeners for the next action. */
   private async armChangeObservation(page: Page): Promise<void> {
+    this.changeObsCleanup?.();
+    this.changeObsCleanup = null;
+    this.pendingResponseInspects = [];
+    this.actionMutationStatus = null;
     if (!this.changeObsEnabled) return;
     this.changeUrlBefore = page.url();
     this.netFinished = 0;
     this.netFailed = 0;
-    const onFin = () => {
+    const parseHostPath = (rawUrl: string): { host: string; path: string } => {
+      try {
+        const u = new URL(rawUrl);
+        return { host: u.host, path: u.pathname || "/" };
+      } catch {
+        return { host: rawUrl.slice(0, 48), path: "" };
+      }
+    };
+    const isMutatingMethod = (method: string): boolean =>
+      method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+
+    const onResponse = (resp: Response) => {
+      const req = resp.request();
+      const url = resp.url();
+      const status = resp.status();
+      if (isTelemetryOrBeaconUrl(url, req.resourceType(), status)) return;
       this.netFinished += 1;
+      const method = req.method().toUpperCase();
+      if (!isMutatingMethod(method)) return;
+      const { host, path } = parseHostPath(url);
+      const entry: MutationStatus = {
+        method,
+        host,
+        path,
+        status,
+        ok: status >= 200 && status < 400,
+        recordedAt: Date.now(),
+      };
+      this.actionMutationStatus = entry;
+      this.lastMutationStatus = entry;
+
+      const contentType = (resp.headers()["content-type"] ?? "").toLowerCase();
+      const lowerPath = path.toLowerCase();
+      if (
+        method === "POST" &&
+        (lowerPath.includes("graphql") ||
+          lowerPath.includes("rpc") ||
+          contentType.includes("application/json"))
+      ) {
+        const inspect = Promise.race([
+          resp.text().catch(() => ""),
+          new Promise<string>((resolve) => setTimeout(() => resolve(""), 120)),
+        ]).then((body) => {
+          if (body && body.length <= 65_536 && hasGraphqlOrRpcError(body)) {
+            const updated: MutationStatus = {
+              ...entry,
+              ok: false,
+              graphqlError: true,
+            };
+            if (this.actionMutationStatus === entry) this.actionMutationStatus = updated;
+            if (this.lastMutationStatus === entry) this.lastMutationStatus = updated;
+          }
+        });
+        this.pendingResponseInspects.push(inspect);
+      }
     };
-    const onFail = () => {
+
+    const onFail = (req: Request) => {
+      const url = req.url();
+      if (isTelemetryOrBeaconUrl(url, req.resourceType())) return;
       this.netFailed += 1;
+      const method = req.method().toUpperCase();
+      if (!isMutatingMethod(method)) return;
+      const { host, path } = parseHostPath(url);
+      const entry: MutationStatus = {
+        method,
+        host,
+        path,
+        status: 0,
+        ok: false,
+        recordedAt: Date.now(),
+      };
+      this.actionMutationStatus = entry;
+      this.lastMutationStatus = entry;
     };
-    page.once("requestfinished", onFin);
-    page.once("requestfailed", onFail);
+
+    page.on("response", onResponse);
+    page.on("requestfailed", onFail);
+    this.changeObsCleanup = () => {
+      page.off("response", onResponse);
+      page.off("requestfailed", onFail);
+    };
     await page.evaluate(CHANGE_OBS_INSTALL).catch(() => {});
   }
 
-  /** A1: one-line changeObservation attached to Computer results. */
+  /** A1: one-line changeObservation + HTTP mutation status attached to Computer results. */
   private async attachChangeObservation(
     page: Page,
     result: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    if (!this.changeObsEnabled) return result;
+    this.changeObsCleanup?.();
+    this.changeObsCleanup = null;
+    if (this.pendingResponseInspects.length > 0) {
+      await Promise.race([
+        Promise.allSettled(this.pendingResponseInspects),
+        new Promise<void>((resolve) => setTimeout(resolve, 150)),
+      ]);
+      this.pendingResponseInspects = [];
+    }
+    const mutSummary = this.actionMutationStatus
+      ? formatMutationStatus(this.actionMutationStatus)
+      : undefined;
+    if (!this.changeObsEnabled || this.pendingDialog || "pendingDialog" in result) {
+      return mutSummary ? { ...result, lastMutationStatus: mutSummary } : result;
+    }
     const counts = await page
       .evaluate(() => {
         const w = window as Window & {
-          __kittyChangeObs?: { take: () => { childList: number; attributes: number; characterData: number } };
+          __kittyChangeObs?: {
+            take: () => { childList: number; attributes: number; characterData: number };
+          };
         };
         return w.__kittyChangeObs?.take() ?? { childList: 0, attributes: 0, characterData: 0 };
       })
@@ -1783,10 +2016,14 @@ export class BrowserSession {
       mutations: summarizeMutations(counts),
       networkFinished: this.netFinished,
       networkFailed: this.netFailed,
-      outlineChanged:
-        typeof result.diff === "string" ? result.diff !== "no change" : undefined,
+      lastMutationStatus: this.actionMutationStatus,
+      outlineChanged: typeof result.diff === "string" ? result.diff !== "no change" : undefined,
     });
-    return { ...result, changeObservation };
+    return {
+      ...result,
+      changeObservation,
+      ...(mutSummary ? { lastMutationStatus: mutSummary } : {}),
+    };
   }
 
   /** Attach dialog / popup / download side effects that fired during an action. */
@@ -1997,6 +2234,7 @@ export class BrowserSession {
     const url = page.url();
     const moved = url !== urlBefore;
     if (this.perception !== "tree") return { changed: true, fields: { url } };
+    const prevSnapshotId = this.axSnapshot?.snapshotId ?? null;
     const view = await snapshotPage(page).catch(() => null);
     if (!view) return { changed: moved, fields: { url } };
     this.axSnapshot = view;
@@ -2004,11 +2242,23 @@ export class BrowserSession {
     const diff = diffOutlines(before, view.outline);
     const fresh = freshInteractive(diff);
     const changed = moved || diff !== "no change";
+    const compact = this.compactPostActionOutline({
+      prevSnapshotId,
+      prevUrl: urlBefore,
+      currSnapshotId: view.snapshotId,
+      currUrl: url,
+      before,
+      fullOutline: view.outline,
+      diff,
+      poor: view.poor,
+      forceFull: moved,
+    });
     return {
       changed,
       fields: {
         url,
-        outline: view.outline,
+        outline: compact.outline,
+        outlineMode: compact.outlineMode,
         snapshotId: view.snapshotId,
         changed,
         diff,
@@ -2019,7 +2269,8 @@ export class BrowserSession {
 
   private async bindTreeRef(request: ComputerRequest): Promise<ComputerRequest> {
     // Tree outlines print @eN; a bare eN would otherwise hit the DOM list, which numbers differently.
-    const bare = this.perception === "tree" && request.ref ? /^e(\d+)$/i.exec(request.ref.trim()) : null;
+    const bare =
+      this.perception === "tree" && request.ref ? /^e(\d+)$/i.exec(request.ref.trim()) : null;
     if (bare?.[1] && this.axSnapshot?.refs.some((ref) => ref.ref === `@e${bare[1]}`)) {
       return { ...request, ref: `@e${bare[1]}` };
     }
@@ -2086,11 +2337,11 @@ export class BrowserSession {
   }
 
   /** Resolve @vN to the stored DOM box, then run the coordinate path. */
-  private async actVisualViaCoordinates(request: ComputerRequest): Promise<Record<string, unknown>> {
+  private async actVisualViaCoordinates(
+    request: ComputerRequest,
+  ): Promise<Record<string, unknown>> {
     const parsed = parseVisualRef(request.ref ?? "");
-    const target = parsed
-      ? this.visualTargets.find((item) => item.ref === parsed.key)
-      : undefined;
+    const target = parsed ? this.visualTargets.find((item) => item.ref === parsed.key) : undefined;
     if (!parsed || !target) {
       return {
         ok: false,
@@ -2160,9 +2411,10 @@ export class BrowserSession {
       }),
     );
     if (raced.kind === "dialog") {
-      return (await this.withChromeEffects(
-        this.pendingDialogResult(request.action),
-      )) as Record<string, unknown>;
+      return (await this.withChromeEffects(this.pendingDialogResult(request.action))) as Record<
+        string,
+        unknown
+      >;
     }
     const outcome = raced.value;
     this.runtime = outcome.runtime;
@@ -2240,9 +2492,10 @@ export class BrowserSession {
       }),
     ).finally(() => marks?.stop());
     if (raced.kind === "dialog") {
-      return (await this.withChromeEffects(
-        this.pendingDialogResult(request.action),
-      )) as Record<string, unknown>;
+      return (await this.withChromeEffects(this.pendingDialogResult(request.action))) as Record<
+        string,
+        unknown
+      >;
     }
     const outcome = raced.value;
     this.runtime = outcome.runtime;
@@ -2273,8 +2526,8 @@ export class BrowserSession {
         modalityReason: "stale ref",
       };
     }
-    const target = current.refs.find((ref) => ref.ref === parsed.key);
-    if (!target) {
+    const foundTarget = current.refs.find((ref) => ref.ref === parsed.key);
+    if (!foundTarget) {
       return {
         ok: false,
         action: request.action,
@@ -2282,6 +2535,10 @@ export class BrowserSession {
         modality: "text",
       };
     }
+    let target: AxRef = foundTarget;
+    const preActionUrl = this.requirePage().url();
+    const prevSnapshotId = current.snapshotId;
+    let reboundFromStale = false;
     if (
       request.action === "type" ||
       request.action === "select" ||
@@ -2376,10 +2633,42 @@ export class BrowserSession {
           modality: "text",
         };
       }
-      const submitBlocked = await this.submitGuard(kind, `${request.query ?? ""} ${target.name}`, request);
+      const submitBlocked = await this.submitGuard(
+        kind,
+        `${request.query ?? ""} ${target.name}`,
+        request,
+      );
       if (submitBlocked) return submitBlocked;
       // Never refuse solely because the tree said disabled — try once, then verify.
-      const landed = await performOnce();
+      let landed: "done" | "dialog" | Record<string, unknown>;
+      try {
+        landed = await performOnce();
+      } catch (firstErr) {
+        const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        const isDetachedRef =
+          firstMsg.startsWith("STALE_REF") ||
+          /does not belong to the document|Cannot find context|No node with given id/i.test(
+            firstMsg,
+          );
+        const livePage = this.requirePage();
+        if (isDetachedRef && target.name.trim().length > 0 && livePage.url() === preActionUrl) {
+          const refreshed = await snapshotPage(livePage).catch(() => null);
+          const rebound = refreshed?.refs.find(
+            (candidate) => candidate.role === target.role && candidate.name === target.name,
+          );
+          if (refreshed && rebound) {
+            this.axSnapshot = refreshed;
+            this.axOutline = refreshed.outline;
+            target = rebound;
+            reboundFromStale = true;
+            landed = await performOnce();
+          } else {
+            throw firstErr;
+          }
+        } else {
+          throw firstErr;
+        }
+      }
       if (landed !== "done") {
         if (landed !== "dialog") this.axMisses += 1;
         return landed === "dialog"
@@ -2389,9 +2678,6 @@ export class BrowserSession {
             >)
           : landed;
       }
-      await this.requirePage()
-        .waitForTimeout(200)
-        .catch(() => {});
     } catch (err) {
       this.axMisses += 1;
       const message = err instanceof Error ? err.message : String(err);
@@ -2415,7 +2701,7 @@ export class BrowserSession {
     }
     const page = this.requirePage();
     // Settle before observing so diffs reflect the landed page (browser-use / Skyvern).
-    await settlePage(page).catch(() => null);
+    const settled = await settlePage(page).catch(() => null);
     await page.waitForLoadState("domcontentloaded", { timeout: 2_000 }).catch(() => {});
     const before = this.axOutline;
     let view = await snapshotPage(page);
@@ -2486,9 +2772,10 @@ export class BrowserSession {
         if (step === "retry") {
           const again = await performOnce().catch(() => null);
           if (again === "dialog") {
-            return (await this.withChromeEffects(
-              this.pendingDialogResult(kind),
-            )) as Record<string, unknown>;
+            return (await this.withChromeEffects(this.pendingDialogResult(kind))) as Record<
+              string,
+              unknown
+            >;
           }
           if (again !== "done") continue;
           await settlePage(page).catch(() => null);
@@ -2529,12 +2816,26 @@ export class BrowserSession {
     const title = await page.title().catch(() => "");
     const fresh = freshInteractive(diff);
     const taken = recoveryTaken.join("+");
+    const compact = this.compactPostActionOutline({
+      prevSnapshotId,
+      prevUrl: preActionUrl,
+      currSnapshotId: view.snapshotId,
+      currUrl: url,
+      before,
+      fullOutline: view.outline,
+      diff,
+      poor: view.poor,
+      forceFull: reboundFromStale || expectMissed || noopLoop || url !== preActionUrl,
+    });
     const base = {
       action: kind,
       ref: target.ref,
+      ...(reboundFromStale ? { reboundFromStale: true } : {}),
+      ...(settled ? { settle: settled.why, settleMs: settled.ms } : {}),
       url,
       title,
-      outline: view.outline,
+      outline: compact.outline,
+      outlineMode: compact.outlineMode,
       snapshotId: view.snapshotId,
       ...(css ? { css } : {}),
       verified: expected && !noopLoop,
@@ -2571,9 +2872,7 @@ export class BrowserSession {
           : {}),
       ...(request.expect
         ? {
-            expectation: expected
-              ? `Saw "${request.expect}".`
-              : `Did not see "${request.expect}".`,
+            expectation: expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`,
           }
         : {}),
     };
@@ -2607,7 +2906,11 @@ export class BrowserSession {
   }
 
   /** Expect text in the URL, title, tree, or rendered body text. */
-  private async expectOnPage(page: Page, tree: AxSnapshot | null, expect: string): Promise<boolean> {
+  private async expectOnPage(
+    page: Page,
+    tree: AxSnapshot | null,
+    expect: string,
+  ): Promise<boolean> {
     const needle = expect.trim().toLowerCase();
     if (!needle) return true;
     if (page.url().toLowerCase().includes(needle)) return true;
@@ -2965,7 +3268,8 @@ export class BrowserSession {
     request: ComputerRequest,
   ): Promise<Record<string, unknown> | null> {
     if (kind !== "click" || !looksLikeSubmitName(name)) return null;
-    if (!Object.keys(this.formIntent).length || this.formIntentOrigin !== this.intentOrigin()) return null;
+    if (!Object.keys(this.formIntent).length || this.formIntentOrigin !== this.intentOrigin())
+      return null;
     if (!request.allowSubmitMismatch) {
       const mismatches = submitMismatch(await buildFormModel(this.requirePage()), this.formIntent);
       if (mismatches.length) {
@@ -3339,7 +3643,8 @@ export class BrowserSession {
         : {
             error: !passField
               ? "no password field on this page"
-              : [user?.reason, pass?.reason].filter(Boolean).join(" | ") || "login fields did not take",
+              : [user?.reason, pass?.reason].filter(Boolean).join(" | ") ||
+                "login fields did not take",
           }),
     };
   }

@@ -3,6 +3,7 @@ import type { InferenceSession, InferenceStreamEvent } from "@agentos/inference"
 import type { ModelMessage } from "@agentos/shared";
 import {
   MAX_COMPLETION_HOLDS,
+  appendUnavailableVerificationNote,
   appendUnverifiedNote,
   parseVerificationVerdict,
   renderVerificationNudge,
@@ -142,7 +143,7 @@ describe("verifyTurnCompletion", () => {
       },
     );
 
-    const verdict = await verifyTurnCompletion(session, {
+    const outcome = await verifyTurnCompletion(session, {
       userPrompt:
         "First open OBS Studio and start recording, then open Edge and search headphones under 10000 and open 2-3 results",
       brief: null,
@@ -162,18 +163,29 @@ describe("verifyTurnCompletion", () => {
         },
       ],
       screenshot: { mediaType: "image/jpeg", data: "REAL_SCREEN_JPEG" },
+      structuralState: {
+        pendingDialog: { type: "confirm", message: "Submit order?" },
+        browserUrl: "https://shop.example.com/checkout",
+        lastMutationStatus: "POST api.example.com/graphql -> 200 (graphql/rpc error)",
+      },
     });
 
-    if (!verdict) throw new Error("expected verdict");
+    expect(outcome.status).toBe("ok");
+    if (outcome.status !== "ok") throw new Error("expected ok outcome");
+    const verdict = outcome.verdict;
     expect(verdict.done).toBe(false);
     expect(verdict.missing).toHaveLength(2);
     expect(seenMessages[1]?.images?.[0]?.data).toBe("REAL_SCREEN_JPEG");
+    expect(String(seenMessages[1]?.content)).toContain("BLOCKING BROWSER DIALOG OPEN");
+    expect(String(seenMessages[1]?.content)).toContain(
+      "POST api.example.com/graphql -> 200 (graphql/rpc error)",
+    );
     const nudge = renderVerificationNudge(verdict);
     expect(nudge).toContain("NOT sent");
     expect(nudge).toContain("Start Recording");
   });
 
-  test("returns null on malformed output so a transient verifier glitch fails open", () => {
+  test("returns unavailable outcome on malformed output or timeout and preserves lastMutationStatus in banner", async () => {
     expect(parseVerificationVerdict("not json")).toBeNull();
     expect(parseVerificationVerdict('{"done":false,"missing":[],"nextStep":""}')).toBeNull();
     expect(parseVerificationVerdict('{"done":true,"missing":["ignored"],"nextStep":"x"}')).toEqual({
@@ -181,6 +193,45 @@ describe("verifyTurnCompletion", () => {
       missing: [],
       nextStep: "",
     });
+
+    const malformed = await verifyTurnCompletion(sessionReplying("not valid json"), {
+      userPrompt: "submit form",
+      brief: null,
+      proposedReply: "Submitted!",
+      toolLog: [],
+    });
+    expect(malformed).toEqual({
+      status: "unavailable",
+      reason: "malformed verifier response",
+    });
+
+    const slowSession: InferenceSession = {
+      providerId: "mock",
+      purpose: "summarization",
+      async *streamComplete(): AsyncIterable<InferenceStreamEvent> {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        yield { type: "token", delta: '{"done":true}' };
+      },
+    };
+    const timedOut = await verifyTurnCompletion(slowSession, {
+      userPrompt: "submit form",
+      brief: null,
+      proposedReply: "Submitted!",
+      toolLog: [],
+      timeoutMs: 25,
+    });
+    expect(timedOut).toEqual({
+      status: "unavailable",
+      reason: "verifier timed out",
+    });
+
+    const banner = appendUnavailableVerificationNote(
+      "Order submitted.",
+      timedOut.status === "unavailable" ? timedOut.reason : "",
+      "POST api.example.com/orders -> 200",
+    );
+    expect(banner).toContain("Screen verification unavailable (verifier timed out)");
+    expect(banner).toContain("`POST api.example.com/orders -> 200`");
   });
 
   test("out of holds, the reply ships with what was not confirmed", () => {

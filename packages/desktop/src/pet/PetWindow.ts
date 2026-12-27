@@ -13,6 +13,7 @@ import {
   ipcMain,
   screen,
 } from "electron";
+import { type ForegroundWindowMetadata, PointAndChatOverlay } from "./PointAndChatOverlay";
 import { dragOffset, nextDragBounds } from "./drag-math";
 import { createTrayIcon } from "./icon";
 import {
@@ -44,6 +45,7 @@ interface PetWindowOptions {
     agentId: string,
     file: { name: string; mimeType: string; dataBase64: string },
   ) => Promise<PetAttachment>;
+  inspectForegroundWindow?: () => Promise<ForegroundWindowMetadata>;
   localDecision: (decision: ApprovalChoice, frame: { runId: string; actionId: string }) => void;
   devUrl?: string;
 }
@@ -120,6 +122,8 @@ export class PetWindow {
   private dragSafetyCleanup: (() => void) | null = null;
   private positionSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private shortcut = "";
+  private pointAndChatShortcut = "";
+  private readonly pointAndChatOverlay: PointAndChatOverlay;
   private lastStep = "";
   private lastStepAt = 0;
   private queuedNoticeCount = 0;
@@ -132,6 +136,28 @@ export class PetWindow {
     this.options = options;
     this.settings = readSettings(this.settingsPath);
     this.positions = readPositions(this.positionsPath);
+    this.pointAndChatOverlay = new PointAndChatOverlay({
+      devUrl: options.devUrl,
+      getSelectedAgentId: () => this.selectedAgentId,
+      inspectForegroundWindow: options.inspectForegroundWindow,
+      addAttachment: options.addAttachment,
+      sendPrompt: options.sendPrompt,
+      onDispatched: (prompt, agentId) => {
+        this.showPet();
+        this.publish({ type: "prompt-sent", prompt });
+        this.publishNotice(
+          {
+            id: crypto.randomUUID(),
+            kind: "info",
+            title: "Point & Chat sent",
+            summary: "Inspecting selected screen region…",
+            agentId,
+            transient: true,
+          },
+          "step",
+        );
+      },
+    });
     this.createTray();
     this.applyLaunchSetting();
     this.registerShortcut();
@@ -277,7 +303,9 @@ export class PetWindow {
           kind: "info",
           title: "Task failed",
           summary:
-            typeof frame.message === "string" ? frame.message : "DeadLetterBot could not finish the task.",
+            typeof frame.message === "string"
+              ? frame.message
+              : "DeadLetterBot could not finish the task.",
           runId,
           agentId,
           transient: true,
@@ -291,6 +319,8 @@ export class PetWindow {
     if (this.scheduleTimer) clearInterval(this.scheduleTimer);
     this.scheduleTimer = null;
     if (this.shortcut) globalShortcut.unregister(this.shortcut);
+    if (this.pointAndChatShortcut) globalShortcut.unregister(this.pointAndChatShortcut);
+    this.pointAndChatOverlay.destroy();
     this.tray?.destroy();
     this.tray = null;
     this.petWindow?.destroy();
@@ -382,13 +412,17 @@ export class PetWindow {
   private updateSettings(patch: Partial<PetSettings>): PetSettings {
     const next = { ...this.settings, ...patch };
     next.size = next.size === "S" || next.size === "L" ? next.size : "M";
+    const shortcutPattern =
+      /^(?:Ctrl|Alt|Shift|Super|CommandOrControl)(?:\+(?:Ctrl|Alt|Shift|AltGraph|Super|Space|[A-Za-z0-9]+)){1,3}$/;
     const shortcut = typeof next.shortcut === "string" ? next.shortcut.trim().slice(0, 80) : "";
-    next.shortcut =
-      /^(?:Ctrl|Alt|Shift|Super|CommandOrControl)(?:\+(?:Ctrl|Alt|Shift|AltGraph|Super|Space|[A-Za-z0-9]+)){1,3}$/.test(
-        shortcut,
-      )
-        ? shortcut
-        : this.settings.shortcut;
+    next.shortcut = shortcutPattern.test(shortcut) ? shortcut : this.settings.shortcut;
+    const pointShortcut =
+      typeof next.pointAndChatShortcut === "string"
+        ? next.pointAndChatShortcut.trim().slice(0, 80)
+        : "";
+    next.pointAndChatShortcut = shortcutPattern.test(pointShortcut)
+      ? pointShortcut
+      : this.settings.pointAndChatShortcut || DEFAULT_PET_SETTINGS.pointAndChatShortcut;
     next.dndStart = validClock(next.dndStart, this.settings.dndStart);
     next.dndEnd = validClock(next.dndEnd, this.settings.dndEnd);
     next.recentPrompts = this.settings.recentPrompts.slice(0, 3);
@@ -410,8 +444,10 @@ export class PetWindow {
 
   private registerShortcut(): void {
     if (this.shortcut) globalShortcut.unregister(this.shortcut);
+    if (this.pointAndChatShortcut) globalShortcut.unregister(this.pointAndChatShortcut);
     if (!this.settings.enabled) {
       this.shortcut = "";
+      this.pointAndChatShortcut = "";
       return;
     }
     const accelerator =
@@ -424,6 +460,24 @@ export class PetWindow {
         console.warn(`[desktop] DeadLetterBot shortcut unavailable: ${accelerator}`);
     } catch (error) {
       console.warn(`[desktop] invalid DeadLetterBot shortcut: ${accelerator}`, error);
+    }
+
+    const rawPointShortcut =
+      this.settings.pointAndChatShortcut || DEFAULT_PET_SETTINGS.pointAndChatShortcut;
+    const pointAccelerator =
+      process.platform === "darwin"
+        ? rawPointShortcut.replace(/^Ctrl\+/, "CommandOrControl+")
+        : rawPointShortcut;
+    if (pointAccelerator && pointAccelerator !== accelerator) {
+      this.pointAndChatShortcut = pointAccelerator;
+      try {
+        if (!globalShortcut.register(pointAccelerator, () => void this.pointAndChatOverlay.open()))
+          console.warn(`[desktop] Point & Chat shortcut unavailable: ${pointAccelerator}`);
+      } catch (error) {
+        console.warn(`[desktop] invalid Point & Chat shortcut: ${pointAccelerator}`, error);
+      }
+    } else {
+      this.pointAndChatShortcut = "";
     }
   }
 
@@ -439,6 +493,7 @@ export class PetWindow {
     const visible = Boolean(this.petWindow?.isVisible()) && !this.manualHidden;
     const menu = Menu.buildFromTemplate([
       { label: visible ? "Hide companion" : "Show companion", click: () => this.togglePet() },
+      { label: "Point & Chat region", click: () => void this.pointAndChatOverlay.open() },
       { type: "separator" },
       {
         label: "Do Not Disturb",

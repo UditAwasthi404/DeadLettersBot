@@ -20,6 +20,18 @@ export interface VerificationVerdict {
   nextStep: string;
 }
 
+export interface StructuralVerificationState {
+  pendingDialog?: { type: string; message: string } | null;
+  browserUrl?: string;
+  browserTitle?: string;
+  lastMutationStatus?: string;
+  hostBlocker?: string;
+}
+
+export type VerificationOutcome =
+  | { status: "ok"; verdict: VerificationVerdict }
+  | { status: "unavailable"; reason: string };
+
 const VERIFIER_SYSTEM_PROMPT = `You are a strict completion verifier for a desktop/browser assistant.
 The assistant wants to end its turn and send a final reply to the user. Decide whether the user's task is ACTUALLY complete based on the executed tool log and the current screenshot (if attached) — never trust claims in the assistant's draft reply unless backed by tool results or visible on the screenshot.
 
@@ -225,6 +237,16 @@ export function appendUnverifiedNote(reply: string, verdict: VerificationVerdict
   return `${reply.trim()}\n\n**Not confirmed on screen:**\n${list}`;
 }
 
+/** Verifier timed out or returned malformed JSON: preserve unverified HTTP mutation status explicitly. */
+export function appendUnavailableVerificationNote(
+  reply: string,
+  reason: string,
+  lastMutationStatus?: string,
+): string {
+  const mutationLine = lastMutationStatus?.trim() || "no mutation response recorded";
+  return `${reply.trim()}\n\n**Screen verification unavailable (${reason}):**\n- Latest HTTP mutation status: \`${mutationLine}\` (check before retrying side-effecting actions)`;
+}
+
 export async function verifyTurnCompletion(
   session: InferenceSession,
   input: {
@@ -233,13 +255,18 @@ export async function verifyTurnCompletion(
     proposedReply: string;
     toolLog: readonly ToolLogEntry[];
     screenshot?: ModelImage | null;
+    structuralState?: StructuralVerificationState;
     timeoutMs?: number;
     providerTimeoutMs?: number;
     signal?: AbortSignal;
   },
-): Promise<VerificationVerdict | null> {
+): Promise<VerificationOutcome> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), input.timeoutMs ?? 45_000);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, input.timeoutMs ?? 45_000);
   const onOuterAbort = () => controller.abort();
   input.signal?.addEventListener("abort", onOuterAbort, { once: true });
   const brisk =
@@ -262,14 +289,35 @@ export async function verifyTurnCompletion(
         .join("\n")
     : "";
 
+  const structuralLines: string[] = [];
+  if (input.structuralState?.pendingDialog) {
+    structuralLines.push(
+      `BLOCKING BROWSER DIALOG OPEN: ${input.structuralState.pendingDialog.type} ("${input.structuralState.pendingDialog.message}") — page interaction/submission is paused until answered!`,
+    );
+  }
+  if (input.structuralState?.browserUrl) {
+    structuralLines.push(
+      `Current browser URL: ${input.structuralState.browserUrl}${input.structuralState.browserTitle ? ` | Title: "${input.structuralState.browserTitle}"` : ""}`,
+    );
+  }
+  if (input.structuralState?.lastMutationStatus) {
+    structuralLines.push(
+      `Latest HTTP mutation status: ${input.structuralState.lastMutationStatus}`,
+    );
+  }
+  if (input.structuralState?.hostBlocker) {
+    structuralLines.push(`Host modal/blocker state: ${input.structuralState.hostBlocker}`);
+  }
+
   const userContent = [
     `User request:\n${input.userPrompt.slice(0, 2_500)}`,
     briefSection ? `Task brief:\n${briefSection}` : "",
+    structuralLines.length ? `Live structural state:\n${structuralLines.join("\n")}` : "",
     `Executed tool log (${input.toolLog.length} calls):\n${formatToolLogForVerifier(input.toolLog)}`,
     `Assistant's proposed final reply:\n${input.proposedReply.slice(0, 2_000)}`,
     input.screenshot
       ? "Current screen screenshot is attached. Check what is actually visible on screen."
-      : "No screenshot attached; judge from the executed tool log.",
+      : "No screenshot attached; judge from the executed tool log and live structural state.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -289,12 +337,34 @@ export async function verifyTurnCompletion(
       if (event.type === "token") raw += event.delta;
       if (raw.length > 4_000) break;
     }
-  } catch {
-    return null;
+  } catch (err) {
+    if (input.signal?.aborted) {
+      return { status: "unavailable", reason: "run aborted" };
+    }
+    if (timedOut) {
+      return { status: "unavailable", reason: "verifier timed out" };
+    }
+    return {
+      status: "unavailable",
+      reason: err instanceof Error ? err.message.slice(0, 120) : "verifier request failed",
+    };
   } finally {
     clearTimeout(timeout);
     input.signal?.removeEventListener("abort", onOuterAbort);
   }
-  if (controller.signal.aborted && !raw.includes("}")) return null;
-  return parseVerificationVerdict(raw);
+  if (controller.signal.aborted && !raw.includes("}")) {
+    return {
+      status: "unavailable",
+      reason: input.signal?.aborted
+        ? "run aborted"
+        : timedOut
+          ? "verifier timed out"
+          : "verifier aborted",
+    };
+  }
+  const verdict = parseVerificationVerdict(raw);
+  if (!verdict) {
+    return { status: "unavailable", reason: "malformed verifier response" };
+  }
+  return { status: "ok", verdict };
 }

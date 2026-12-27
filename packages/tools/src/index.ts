@@ -57,17 +57,23 @@ export {
 } from "./webvoyager-subset.ts";
 export {
   formatChangeObservation,
+  formatMutationStatus,
+  hasGraphqlOrRpcError,
+  isTelemetryOrBeaconUrl,
+  SEMANTIC_MUTATION_ATTRIBUTES,
   applyObservationMode,
   parseObservationMode,
   summarizeMutations,
 } from "./change-observation.ts";
-export type { ObservationMode } from "./change-observation.ts";
+export type { ObservationMode, MutationStatus, ChangeDelta } from "./change-observation.ts";
 export { validateSubgoal, validatorPrompt, validateListAnswer } from "./validator.ts";
 export type { ValidatorVerdict, ValidatorResult } from "./validator.ts";
 export {
   truncationFooter,
   outlineHasMorePages,
 } from "./a11y-snapshot.ts";
+export { selectFreshRingFrame } from "./a11y-browser.ts";
+export type { RingBufferFrame } from "./a11y-browser.ts";
 export {
   extractStructured,
   normalizeExtractRequest,
@@ -94,8 +100,19 @@ export {
   routerConfigFromInference,
   defaultRouterConfig,
   isCheapKind,
+  createDualModelState,
+  selectDualModelTier,
+  noteDualModelStepOutcome,
+  formatSystem1Handoff,
 } from "./model-router.ts";
-export type { RouteKind, RouterConfig } from "./model-router.ts";
+export type {
+  RouteKind,
+  RouterConfig,
+  DualModelControllerState,
+  DualModelDecision,
+  DualModelSelectInput,
+  System1CallRecord,
+} from "./model-router.ts";
 export {
   ActionCache,
   pickDeterminismLevel,
@@ -142,7 +159,12 @@ export {
   writeFfmpegList,
   scrubHint,
 } from "./run-replay.ts";
-export { mixtureOfGrounding, localOcrPlan, ocrEnabled, visionEnabled } from "./mixture-grounding.ts";
+export {
+  mixtureOfGrounding,
+  localOcrPlan,
+  ocrEnabled,
+  visionEnabled,
+} from "./mixture-grounding.ts";
 export {
   TeachRecorder,
   lookaheadCritic,

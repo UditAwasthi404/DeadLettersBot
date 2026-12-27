@@ -273,4 +273,40 @@ describe.skipIf(!ready)("wave3 computer batch", () => {
     },
     timeout,
   );
+
+  test(
+    "silently re-snapshots and re-binds a detached SPA @ref on the same URL without failing STALE_REF",
+    async () => {
+      const snap = (await session.computer({ action: "navigate", url: base })) as {
+        outline?: string;
+      };
+      const goRef = /@(e\d+)\s+button\s+"Go"/i.exec(snap.outline ?? "")?.[1];
+      expect(goRef).toBeTruthy();
+      // Simulate React/Vue remount replacing the button DOM node at the same URL
+      await session.evaluate(`(() => {
+        const btn = Array.from(document.querySelectorAll("button")).find(
+          (el) => el.textContent?.trim() === "Go",
+        );
+        if (btn && btn.parentElement) {
+          const clone = btn.cloneNode(true);
+          clone.addEventListener("click", () => {
+            document.body.dataset.reboundClicked = "1";
+          });
+          btn.parentElement.replaceChild(clone, btn);
+        }
+      })()`);
+      const clicked = (await session.computer({
+        action: "click",
+        ref: `@${goRef}`,
+      })) as { ok?: boolean; reboundFromStale?: boolean; error?: string };
+      expect(clicked.ok).toBe(true);
+      expect(clicked.error).toBeUndefined();
+      expect(clicked.reboundFromStale).toBe(true);
+      const checked = (await session.evaluate("document.body.dataset.reboundClicked ?? ''")) as {
+        result?: string;
+      };
+      expect(checked.result).toBe("1");
+    },
+    timeout,
+  );
 });

@@ -78,7 +78,7 @@ export const HOST_COMPUTER_STEP = z.object({
 });
 
 export const HOST_COMPUTER_PARAMETERS = z.object({
-  action: z.enum([...HOST_ACTIONS, "batch"]),
+  action: z.enum([...HOST_ACTIONS, "batch"]).optional(),
   actions: z.array(HOST_COMPUTER_STEP).max(HOST_BATCH_LIMIT).optional(),
   ...hostFields,
 });

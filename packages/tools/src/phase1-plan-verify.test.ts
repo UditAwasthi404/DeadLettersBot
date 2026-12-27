@@ -1,23 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import {
-  formatChangeObservation,
   applyObservationMode,
+  formatChangeObservation,
+  formatMutationStatus,
+  hasGraphqlOrRpcError,
+  isTelemetryOrBeaconUrl,
   parseObservationMode,
   summarizeMutations,
 } from "./change-observation.ts";
-import { validateSubgoal } from "./validator.ts";
-import {
-  createManager,
-  assignNext,
-  applyValidator,
-  workerFocus,
-  checklistFrames,
-  managerAfterWorker,
-} from "./manager-worker.ts";
-import { classifyError, policyFor } from "./error-taxonomy.ts";
-import { scanIdempotency, shouldGuardResubmit } from "./idempotency.ts";
-import { routeModel, routerConfigFromInference, isCheapKind } from "./model-router.ts";
 import { COMPUTER_BATCH_LIMIT, normalizeComputerRequest } from "./computer-use.ts";
+import { classifyError, policyFor } from "./error-taxonomy.ts";
+import { type HostActuator, waitForHostSettle } from "./host-computer.ts";
+import { scanIdempotency, shouldGuardResubmit } from "./idempotency.ts";
+import {
+  applyValidator,
+  assignNext,
+  checklistFrames,
+  createManager,
+  managerAfterWorker,
+  workerFocus,
+} from "./manager-worker.ts";
+import { isCheapKind, routeModel, routerConfigFromInference } from "./model-router.ts";
+import { validateSubgoal } from "./validator.ts";
 
 describe("A1 changeObservation", () => {
   test("formats url/mutation/network delta", () => {
@@ -32,6 +36,57 @@ describe("A1 changeObservation", () => {
     expect(line).toContain("url→");
     expect(line).toContain("+2 nodes");
     expect(line).toContain("a11y changed");
+  });
+
+  test("filters 204/beacons/analytics and detects GraphQL/JSON-RPC errors on HTTP 200", () => {
+    expect(isTelemetryOrBeaconUrl("https://www.google-analytics.com/g/collect", "xhr", 200)).toBe(
+      true,
+    );
+    expect(isTelemetryOrBeaconUrl("https://api.example.com/events", "beacon", 200)).toBe(true);
+    expect(isTelemetryOrBeaconUrl("https://api.example.com/orders", "fetch", 204)).toBe(true);
+    expect(isTelemetryOrBeaconUrl("https://api.example.com/orders", "fetch", 201)).toBe(false);
+
+    expect(hasGraphqlOrRpcError('{"data":null,"errors":[{"message":"Unauthorized"}]}')).toBe(true);
+    expect(hasGraphqlOrRpcError('{"jsonrpc":"2.0","error":{"code":-32600,"message":"Bad"}}')).toBe(
+      true,
+    );
+    expect(hasGraphqlOrRpcError('{"data":{"order":{"id":"123"}}}')).toBe(false);
+
+    const obs = formatChangeObservation({
+      urlBefore: "https://shop.example.com/checkout",
+      urlAfter: "https://shop.example.com/checkout",
+      lastMutationStatus: {
+        method: "POST",
+        host: "api.shop.example.com",
+        path: "/graphql",
+        status: 200,
+        ok: false,
+        graphqlError: true,
+        recordedAt: Date.now(),
+      },
+    });
+    expect(obs).toContain("mut POST api.shop.example.com/graphql -> 200 (graphql/rpc error)");
+    expect(formatMutationStatus(null)).toBe("no mutation response recorded");
+  });
+
+  test("waitForHostSettle exits early when frontWindow switches", async () => {
+    let waitedMs = 0;
+    let calls = 0;
+    const mockActuator = {
+      async frontWindow() {
+        calls += 1;
+        return calls >= 2 ? "OBS 33.0.1" : "Program Manager";
+      },
+      async wait(ms: number) {
+        waitedMs += ms;
+      },
+    } as unknown as HostActuator;
+
+    const settled = await waitForHostSettle(mockActuator, "Program Manager", 450, {
+      expectWindowChange: true,
+    });
+    expect(settled).toBe("OBS 33.0.1");
+    expect(waitedMs).toBeLessThanOrEqual(120);
   });
 });
 
@@ -143,8 +198,8 @@ describe("C4 idempotency", () => {
     });
     expect(scan.skipResubmit).toBe(true);
     expect(shouldGuardResubmit("timeout", "click")).toBe(true);
-    expect(scanIdempotency("Still on the form", { action: "click", targetName: "Submit" }).skipResubmit).toBe(
-      false,
-    );
+    expect(
+      scanIdempotency("Still on the form", { action: "click", targetName: "Submit" }).skipResubmit,
+    ).toBe(false);
   });
 });

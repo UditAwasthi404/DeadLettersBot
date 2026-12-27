@@ -1,4 +1,5 @@
-import type { Page } from "playwright";
+import type { Page, Request } from "playwright";
+import { SEMANTIC_MUTATION_ATTRIBUTES, isTelemetryOrBeaconUrl } from "./change-observation.ts";
 import { placeMarksNonOverlapping } from "./mark-placement.ts";
 
 const DISMISS =
@@ -43,7 +44,11 @@ async function seekNeedle(page: Page, needle: string, jump: boolean): Promise<Ne
       const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
           for (let el = node.parentElement; el && el !== body; el = el.parentElement) {
-            if (skipped.has(el.tagName) || el.id === "__kitty_marks" || el.id === "__agentos_marks") {
+            if (
+              skipped.has(el.tagName) ||
+              el.id === "__kitty_marks" ||
+              el.id === "__agentos_marks"
+            ) {
               return NodeFilter.FILTER_REJECT;
             }
           }
@@ -75,10 +80,16 @@ async function seekNeedle(page: Page, needle: string, jump: boolean): Promise<Ne
       const clipBox = (holder: Element | null): Box | null => {
         if (!holder || getComputedStyle(holder).visibility !== "visible") return null;
         const box: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-        for (let el: Element | null = holder; el && el !== document.documentElement; el = el.parentElement) {
+        for (
+          let el: Element | null = holder;
+          el && el !== document.documentElement;
+          el = el.parentElement
+        ) {
           const style = getComputedStyle(el);
-          if (style.opacity === "0" || style.getPropertyValue("content-visibility") === "hidden") return null;
-          if (/^inset\((50|100)%/.test(style.clipPath) || style.clip === "rect(0px, 0px, 0px, 0px)") return null;
+          if (style.opacity === "0" || style.getPropertyValue("content-visibility") === "hidden")
+            return null;
+          if (/^inset\((50|100)%/.test(style.clipPath) || style.clip === "rect(0px, 0px, 0px, 0px)")
+            return null;
           const clipsX = style.overflowX !== "visible";
           const clipsY = style.overflowY !== "visible";
           if ((clipsX || clipsY) && (el !== body || bodyClips)) {
@@ -121,7 +132,9 @@ async function seekNeedle(page: Page, needle: string, jump: boolean): Promise<Ne
           const range = document.createRange();
           range.setStart(node, from);
           range.setEnd(node, to);
-          const rects = Array.from(range.getClientRects()).filter((r) => r.width >= 1 && r.height >= 1);
+          const rects = Array.from(range.getClientRects()).filter(
+            (r) => r.width >= 1 && r.height >= 1,
+          );
           if (!rects.length) continue;
           if (rects.some((rect) => shows(rect, box))) return "visible";
           const rect = rects[0];
@@ -137,13 +150,17 @@ async function seekNeedle(page: Page, needle: string, jump: boolean): Promise<Ne
       // Scroll panes from the inside out, then the window; overflow:hidden is never scrolled.
       for (let el = goal.startContainer.parentElement; el && el !== body; el = el.parentElement) {
         const style = getComputedStyle(el);
-        const scrollsY = /auto|scroll|overlay/.test(style.overflowY) && el.scrollHeight > el.clientHeight;
-        const scrollsX = /auto|scroll|overlay/.test(style.overflowX) && el.scrollWidth > el.clientWidth;
+        const scrollsY =
+          /auto|scroll|overlay/.test(style.overflowY) && el.scrollHeight > el.clientHeight;
+        const scrollsX =
+          /auto|scroll|overlay/.test(style.overflowX) && el.scrollWidth > el.clientWidth;
         if (!scrollsY && !scrollsX) continue;
         const pane = el.getBoundingClientRect();
         const now = goal.getBoundingClientRect();
         el.scrollTo({
-          top: scrollsY ? el.scrollTop + (now.top + now.bottom - pane.top - pane.bottom) / 2 : el.scrollTop,
+          top: scrollsY
+            ? el.scrollTop + (now.top + now.bottom - pane.top - pane.bottom) / 2
+            : el.scrollTop,
           left:
             scrollsX && (now.right > pane.right || now.left < pane.left)
               ? el.scrollLeft + now.left - pane.left - 16
@@ -399,10 +416,7 @@ export async function paintMarks(page: Page, boxes: readonly MarkBox[]): Promise
  * Paint marks, run a screenshot capture callback, leave marks on for agent-watch VNC.
  * Returns how many badges were painted.
  */
-export async function paintMarksForShot(
-  page: Page,
-  boxes: readonly MarkBox[],
-): Promise<number> {
+export async function paintMarksForShot(page: Page, boxes: readonly MarkBox[]): Promise<number> {
   if (!boxes.length) {
     await clearMarkOverlay(page);
     return 0;
@@ -411,17 +425,19 @@ export async function paintMarksForShot(
 }
 
 /**
- * Wait until the DOM has been quiet and no request is in flight.
- * The wait is capped so a long-poll cannot stall the agent.
+ * Wait until semantic DOM state has been quiet, non-telemetry requests have settled,
+ * and one animation frame has painted. Hard-capped at 750ms by default so blinking
+ * cursors, ad carousels, or analytics long-polls never starve the agent.
  */
 export async function settlePage(
   page: Page,
-  capMs = 800,
+  capMs = 750,
   quietMs = 80,
 ): Promise<{ why: "quiet" | "cap" | "error"; ms: number }> {
   const started = Date.now();
+  const effectiveCapMs = Math.max(40, capMs);
   await page
-    .evaluate(() => {
+    .evaluate((attrFilter) => {
       const view = window as Window & {
         __kittySettle?: { last: number; stop: () => void };
       };
@@ -434,6 +450,7 @@ export async function settlePage(
         subtree: true,
         childList: true,
         attributes: true,
+        attributeFilter: [...attrFilter],
         characterData: true,
       });
       view.__kittySettle = {
@@ -442,21 +459,22 @@ export async function settlePage(
         },
         stop: () => observer.disconnect(),
       };
-    })
+    }, SEMANTIC_MUTATION_ATTRIBUTES)
     .catch(() => {});
-  let pending = 0;
-  const startRequest = () => {
-    pending += 1;
+  const trackedRequests = new Set<Request>();
+  const startRequest = (req: Request) => {
+    if (isTelemetryOrBeaconUrl(req.url(), req.resourceType())) return;
+    trackedRequests.add(req);
   };
-  const finishRequest = () => {
-    pending = Math.max(0, pending - 1);
+  const finishRequest = (req: Request) => {
+    trackedRequests.delete(req);
   };
   page.on("request", startRequest);
   page.on("requestfinished", finishRequest);
   page.on("requestfailed", finishRequest);
   let why: "quiet" | "cap" | "error" = "cap";
   try {
-    const deadline = Date.now() + capMs;
+    const deadline = Date.now() + effectiveCapMs;
     while (Date.now() < deadline) {
       const idle = await page
         .evaluate(() => {
@@ -465,11 +483,23 @@ export async function settlePage(
           return typeof last === "number" ? performance.now() - last : 0;
         })
         .catch(() => 0);
-      if (idle >= quietMs && pending === 0) {
+      if (idle >= quietMs && trackedRequests.size === 0) {
+        await page
+          .evaluate(
+            () =>
+              new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 40);
+                requestAnimationFrame(() => {
+                  clearTimeout(timer);
+                  resolve();
+                });
+              }),
+          )
+          .catch(() => {});
         why = "quiet";
         break;
       }
-      await page.waitForTimeout(40).catch(() => {});
+      await page.waitForTimeout(25).catch(() => {});
     }
   } catch {
     why = "error";
@@ -477,9 +507,17 @@ export async function settlePage(
     page.off("request", startRequest);
     page.off("requestfinished", finishRequest);
     page.off("requestfailed", finishRequest);
+    await page
+      .evaluate(() => {
+        const view = window as Window & { __kittySettle?: { stop: () => void } };
+        view.__kittySettle?.stop();
+      })
+      .catch(() => {});
   }
   return { why, ms: Date.now() - started };
 }
+
+export const waitForSettle = settlePage;
 
 export async function setZoom(page: Page, percent: number): Promise<number> {
   const scale = Math.min(200, Math.max(50, percent)) / 100;

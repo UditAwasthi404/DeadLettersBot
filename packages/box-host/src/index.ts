@@ -8,6 +8,7 @@ import { NoopVMManager, createVMManager, gcIdleVMs } from "@agentos/vm-manager";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { AccountFrameRouter } from "./account-frames.ts";
+import { createIsolatedAppHost } from "./app-publisher.ts";
 import { reconcileAutomationShadows } from "./automation-sync.ts";
 import { validateRuntimeConfig } from "./config.ts";
 import { pollConnectorEvents } from "./connector-events.ts";
@@ -30,6 +31,7 @@ import {
 } from "./worker.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
+const APP_HOST_PORT = Number(process.env.APP_HOST_PORT ?? 8790);
 let closeExecutionDaemon = () => {};
 
 function installCrashHandlers(): void {
@@ -261,13 +263,20 @@ export async function runHostMain(): Promise<void> {
   }, 30_000);
   vmMetricsTimer.unref();
 
-  // 7. Listen
+  // 7. Listen (primary gateway on PORT + strictly isolated hosted-app origin on APP_HOST_PORT)
   Bun.serve({
     port: PORT,
     fetch: app.fetch,
     websocket,
   });
-  logger.info({ port: PORT, telemetryEnabled }, "box-host ready");
+  if (APP_HOST_PORT !== PORT && APP_HOST_PORT > 0) {
+    const isolatedAppHost = createIsolatedAppHost({ db, blob });
+    Bun.serve({
+      port: APP_HOST_PORT,
+      fetch: isolatedAppHost.fetch,
+    });
+  }
+  logger.info({ port: PORT, appHostPort: APP_HOST_PORT, telemetryEnabled }, "box-host ready");
 }
 
 if (import.meta.main) {

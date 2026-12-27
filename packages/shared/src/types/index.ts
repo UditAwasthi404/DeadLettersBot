@@ -36,6 +36,10 @@ export type {
   MessageFrame,
   NeedsApprovalFrame,
   ReturnToBotFrame,
+  RtcAnswerFrame,
+  RtcIceCandidateInit,
+  RtcIceFrame,
+  RtcOfferFrame,
   SecureHandoffFrame,
   SendPromptFrame,
   ServerFrame,
@@ -43,6 +47,8 @@ export type {
   TokenFrame,
   ToolEndFrame,
   ToolStartFrame,
+  VoiceSteerAckFrame,
+  VoiceUtteranceFrame,
   WsFrame,
 } from "./protocol.ts";
 export type {

@@ -1,5 +1,10 @@
 import type { HostLogUi, HostUiState } from "./host-ui";
-import type { PetBridgeEvent, PetSettings } from "./pet/types";
+import type {
+  PetBridgeEvent,
+  PetSettings,
+  PointChatInitPayload,
+  PointChatSubmitPayload,
+} from "./pet/types";
 import type { GlassChrome, WindowMaterial } from "./window-material.ts";
 
 declare global {
@@ -93,6 +98,12 @@ declare global {
         onOpenSettings(handler: () => void): () => void;
         onFocusTask(handler: (task: { agentId?: string; runId?: string }) => void): () => void;
         settingsOpened(): void;
+      };
+      pointChat: {
+        getInit(): Promise<PointChatInitPayload | null>;
+        submit(payload: PointChatSubmitPayload): Promise<{ ok: boolean; error?: string }>;
+        cancel(): Promise<void>;
+        onInit(handler: (payload: PointChatInitPayload) => void): () => void;
       };
     };
   }

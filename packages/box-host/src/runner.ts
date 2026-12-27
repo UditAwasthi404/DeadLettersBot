@@ -56,16 +56,21 @@ import {
 } from "@agentos/shared";
 import {
   type ManagerState,
+  type System1CallRecord,
   X11_POINTER_SCRIPT,
   assignNext,
   checklistFrames,
   checklistFromMemory,
   compactOlderComputerResults,
+  createDualModelState,
   createManager,
   detachImage,
   managerAfterWorker,
+  noteDualModelStepOutcome,
   presentToolResult,
   readFile,
+  selectDualModelTier,
+  workerFocus,
 } from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import {
@@ -86,6 +91,7 @@ import type { VMManager } from "@agentos/vm-manager";
 import { type Span, SpanStatusCode } from "@opentelemetry/api";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import { untilAborted } from "./abortable-stream.ts";
+import { type AppBundleFile, publishHostedApp } from "./app-publisher.ts";
 import { MAX_ATTACHMENT_BYTES, attachmentKey, guessMimeFromName } from "./attachments.ts";
 import {
   TRUNCATED_SNAPSHOT_NUDGE,
@@ -123,6 +129,8 @@ import { RunTrace, appendRunLog } from "./run-trace.ts";
 import { withSpan, withTraceParent } from "./telemetry.ts";
 import {
   MAX_COMPLETION_HOLDS,
+  type StructuralVerificationState,
+  appendUnavailableVerificationNote,
   appendUnverifiedNote,
   renderVerificationNudge,
   shouldVerifyCompletion,
@@ -186,6 +194,7 @@ export interface RunContext {
   redis: RedisClient;
   blob: BlobStore;
   session: InferenceSession;
+  executorSession?: InferenceSession;
   summarizationSession?: InferenceSession;
   intentSession?: InferenceSession;
   verifierSession?: InferenceSession;
@@ -1418,7 +1427,14 @@ ${server.cachedTools
     state: "pending" | "running" | "completed" | "failed";
   }> = [];
   /** B1/B2 Manager + Validator — checklist advances only on Validator DONE. */
-  let managerState: ManagerState | null = null;
+  let managerState: ManagerState | null = brief?.steps.length
+    ? assignNext(createManager(brief.goal || livePlan, brief.steps))
+    : null;
+  if (managerState) {
+    liveChecklist = checklistFrames(managerState);
+  }
+  const dualModelState = createDualModelState();
+  let verifierHeldLastStep = false;
   const validatorEnabled = process.env.AGENTOS_B2_VALIDATOR !== "0";
   let skillFailureNotice: string | null = null;
   let skillFailureNoticePersisted = false;
@@ -1692,7 +1708,36 @@ ${server.cachedTools
       trace.noteInference();
       compactOlderComputerResults(exchangeMessages);
       retainRecentImages(exchangeMessages, 1);
-      const requestMessages = modelHistory(systemPrompt, userInfoMessage, exchangeMessages);
+      const activeItemKey =
+        (managerState ? workerFocus(managerState) : null) ??
+        brief?.goal ??
+        livePlan.split("\n")[0] ??
+        "default";
+      const dualDecision = selectDualModelTier(dualModelState, {
+        stepIndex,
+        hasExecutor: Boolean(ctx.executorSession),
+        hasActivePlan: Boolean(managerState || (brief && brief.steps.length > 0) || livePlan),
+        activeItemKey,
+        redirectedThisStep: redirects.length > 0,
+        verifierHeldLastStep,
+      });
+      verifierHeldLastStep = false;
+      const activeStepSession =
+        dualDecision.tier === "system1" && ctx.executorSession ? ctx.executorSession : ctx.session;
+      const baseRequestMessages = modelHistory(systemPrompt, userInfoMessage, exchangeMessages);
+      const tailHasImage = Boolean(
+        baseRequestMessages[baseRequestMessages.length - 1]?.images?.length,
+      );
+      const requestMessages = dualDecision.handoffNote
+        ? [
+            ...baseRequestMessages,
+            {
+              role: "user" as const,
+              content: dualDecision.handoffNote,
+              ...(!tailHasImage && latestScreenImage ? { images: [latestScreenImage] } : {}),
+            },
+          ]
+        : baseRequestMessages;
       let providerUsage: TokenUsage | null = null;
       let completionEstimate = 0;
       try {
@@ -1701,7 +1746,7 @@ ${server.cachedTools
             ? inferenceTools.filter((tool) => !BROWSER_TOOLS.has(tool.name))
             : inferenceTools;
         for await (const ev of untilAborted(
-          observeInferenceStream(ctx.session, requestMessages, stepInferenceTools),
+          observeInferenceStream(activeStepSession, requestMessages, stepInferenceTools),
           executionAbortController.signal,
         )) {
           if (ev.type === "token") {
@@ -1722,7 +1767,7 @@ ${server.cachedTools
         observeHistogram(
           "agentos_inference_request_duration_seconds",
           (performance.now() - inferenceStartedAt) / 1000,
-          { provider: ctx.session.providerId },
+          { provider: activeStepSession.providerId },
         );
       }
       if (executionAbortController.signal.aborted || (await isCancelled(ctx.redis, ctx.runId))) {
@@ -1734,6 +1779,7 @@ ${server.cachedTools
         completionEstimate,
         provider: providerUsage,
       });
+      trace.noteUsage(providerUsage);
       usage.promptTokens = accounted.promptTokens;
       usage.completionTokens = accounted.completionTokens;
       usage.totalTokens = accounted.totalTokens;
@@ -1767,6 +1813,12 @@ ${server.cachedTools
         });
         if (earlyNudge && !activeSkill && stepIndex + 1 < stepBudget) {
           computerUseNudgeSent = true;
+          verifierHeldLastStep = true;
+          noteDualModelStepOutcome(dualModelState, {
+            activeItemKey,
+            calls: [],
+            verifierHeld: true,
+          });
           exchangeMessages.push({ role: "user", content: earlyNudge });
           ctx.send({
             type: "activity",
@@ -1785,6 +1837,8 @@ ${server.cachedTools
       const toolResults: ToolResult[] = [];
       let stopAfterCheckpoint: string | null = null;
       const sendToUserContents: string[] = [];
+      const stepCallRecords: System1CallRecord[] = [];
+      let stepVerifierHeld = false;
       for (const tc of toolCalls) {
         if (await isCancelled(ctx.redis, ctx.runId)) {
           await finishCancelled();
@@ -2020,23 +2074,35 @@ ${server.cachedTools
                             };
                           }
                         })()
-                      : tc.name === "ConnectorCall"
+                      : tc.name === "PublishApp"
                         ? await (async () => {
                             try {
-                              if (!ctx.connectorCall)
-                                throw new Error("connector service unavailable");
-                              const result = await ctx.connectorCall(
-                                String(tc.args.service ?? ""),
-                                String(tc.args.action ?? ""),
-                                typeof tc.args.params === "object" && tc.args.params !== null
-                                  ? (tc.args.params as Record<string, unknown>)
-                                  : {},
-                              );
+                              const rawFiles = Array.isArray(tc.args.files) ? tc.args.files : [];
+                              const files: AppBundleFile[] = rawFiles
+                                .filter((f): f is Record<string, unknown> =>
+                                  Boolean(f && typeof f === "object"),
+                                )
+                                .map((f) => ({
+                                  path: String(f.path ?? ""),
+                                  content: String(f.content ?? ""),
+                                  ...(typeof f.contentType === "string"
+                                    ? { contentType: f.contentType }
+                                    : {}),
+                                }));
+                              const published = await publishHostedApp({
+                                db: ctx.db,
+                                blob: ctx.blob,
+                                accountId: ctx.accountId,
+                                botId: ctx.botId,
+                                slug: String(tc.args.slug ?? ""),
+                                title: String(tc.args.title ?? ""),
+                                files,
+                              });
                               return {
                                 toolCallId: tc.id,
                                 name: tc.name,
-                                result: wrapUntrusted("connected_service", result),
-                                isError: false,
+                                result: published,
+                                isError: !published.ok,
                               };
                             } catch (err) {
                               return {
@@ -2047,19 +2113,22 @@ ${server.cachedTools
                               };
                             }
                           })()
-                        : tc.name === "ReadMemory" ||
-                            tc.name === "WriteMemory" ||
-                            tc.name === "DeleteMemory"
+                        : tc.name === "ConnectorCall"
                           ? await (async () => {
                               try {
-                                if (!ctx.memoryCall) throw new Error("memory service unavailable");
+                                if (!ctx.connectorCall)
+                                  throw new Error("connector service unavailable");
+                                const result = await ctx.connectorCall(
+                                  String(tc.args.service ?? ""),
+                                  String(tc.args.action ?? ""),
+                                  typeof tc.args.params === "object" && tc.args.params !== null
+                                    ? (tc.args.params as Record<string, unknown>)
+                                    : {},
+                                );
                                 return {
                                   toolCallId: tc.id,
                                   name: tc.name,
-                                  result: await ctx.memoryCall(
-                                    tc.name as "ReadMemory" | "WriteMemory" | "DeleteMemory",
-                                    tc.args as Record<string, unknown>,
-                                  ),
+                                  result: wrapUntrusted("connected_service", result),
                                   isError: false,
                                 };
                               } catch (err) {
@@ -2073,117 +2142,117 @@ ${server.cachedTools
                                 };
                               }
                             })()
-                          : tc.name === "GetDynamicTools"
-                            ? (() => {
-                                const requestedServerId = String(tc.args.serverId ?? "");
-                                const offset = Number(tc.args.offset ?? 0);
-                                const pageSize = requestedServerId ? 12 : 20;
-                                const requested = requestedServerId
-                                  ? mcpConnections.find((server) => server.id === requestedServerId)
-                                  : undefined;
-                                if (requestedServerId && !requested)
+                          : tc.name === "ReadMemory" ||
+                              tc.name === "WriteMemory" ||
+                              tc.name === "DeleteMemory"
+                            ? await (async () => {
+                                try {
+                                  if (!ctx.memoryCall)
+                                    throw new Error("memory service unavailable");
+                                  return {
+                                    toolCallId: tc.id,
+                                    name: tc.name,
+                                    result: await ctx.memoryCall(
+                                      tc.name as "ReadMemory" | "WriteMemory" | "DeleteMemory",
+                                      tc.args as Record<string, unknown>,
+                                    ),
+                                    isError: false,
+                                  };
+                                } catch (err) {
                                   return {
                                     toolCallId: tc.id,
                                     name: tc.name,
                                     result: {
-                                      error: "MCP server is not connected to this account",
+                                      error: err instanceof Error ? err.message : String(err),
                                     },
                                     isError: true,
                                   };
-                                const page = mcpConnections.slice(offset, offset + pageSize);
-                                const catalog = requested
-                                  ? {
-                                      serverId: requested.id,
-                                      serverName: requested.name.slice(0, 100),
-                                      status: requested.lastHealth,
-                                      tools: requested.cachedTools
-                                        .slice(offset, offset + pageSize)
-                                        .map((tool) => ({
-                                          name: tool.name.slice(0, 120),
-                                          description: String(tool.description ?? "").slice(0, 300),
-                                          ...(tool.inputSchema !== undefined
-                                            ? { inputSchema: boundedMcpSchema(tool.inputSchema) }
-                                            : {}),
-                                          ...(tool.warning
-                                            ? { warning: String(tool.warning).slice(0, 200) }
-                                            : {}),
-                                        })),
-                                      ...(offset + pageSize < requested.cachedTools.length
-                                        ? { nextOffset: offset + pageSize }
-                                        : {}),
-                                    }
-                                  : {
-                                      servers: page.map((server) => ({
-                                        serverId: server.id,
-                                        serverName: server.name.slice(0, 100),
-                                        status: server.lastHealth,
-                                        toolCount: server.cachedTools.length,
-                                      })),
-                                      ...(offset + pageSize < mcpConnections.length
-                                        ? { nextOffset: offset + pageSize }
-                                        : {}),
-                                    };
-                                return {
-                                  toolCallId: tc.id,
-                                  name: tc.name,
-                                  result: wrapUntrusted("mcp_tool_catalog", catalog),
-                                  isError: false,
-                                };
+                                }
                               })()
-                            : tc.name === "MCPCall" || tc.name === "CallDynamicTool"
-                              ? await (async () => {
-                                  try {
-                                    if (!ctx.mcpCall) throw new Error("MCP service unavailable");
-                                    const callArguments =
-                                      tc.name === "CallDynamicTool"
-                                        ? tc.args.args
-                                        : tc.args.arguments;
-                                    const args =
-                                      typeof callArguments === "object" && callArguments !== null
-                                        ? (callArguments as Record<string, unknown>)
-                                        : {};
-                                    return {
-                                      toolCallId: tc.id,
-                                      name: tc.name,
-                                      result: wrapUntrusted(
-                                        "mcp_server",
-                                        await ctx.mcpCall(
-                                          String(tc.args.serverId ?? ""),
-                                          String(tc.args.toolName ?? ""),
-                                          args,
-                                        ),
-                                      ),
-                                      isError: false,
-                                    };
-                                  } catch (err) {
+                            : tc.name === "GetDynamicTools"
+                              ? (() => {
+                                  const requestedServerId = String(tc.args.serverId ?? "");
+                                  const offset = Number(tc.args.offset ?? 0);
+                                  const pageSize = requestedServerId ? 12 : 20;
+                                  const requested = requestedServerId
+                                    ? mcpConnections.find(
+                                        (server) => server.id === requestedServerId,
+                                      )
+                                    : undefined;
+                                  if (requestedServerId && !requested)
                                     return {
                                       toolCallId: tc.id,
                                       name: tc.name,
                                       result: {
-                                        error: err instanceof Error ? err.message : String(err),
+                                        error: "MCP server is not connected to this account",
                                       },
                                       isError: true,
                                     };
-                                  }
+                                  const page = mcpConnections.slice(offset, offset + pageSize);
+                                  const catalog = requested
+                                    ? {
+                                        serverId: requested.id,
+                                        serverName: requested.name.slice(0, 100),
+                                        status: requested.lastHealth,
+                                        tools: requested.cachedTools
+                                          .slice(offset, offset + pageSize)
+                                          .map((tool) => ({
+                                            name: tool.name.slice(0, 120),
+                                            description: String(tool.description ?? "").slice(
+                                              0,
+                                              300,
+                                            ),
+                                            ...(tool.inputSchema !== undefined
+                                              ? { inputSchema: boundedMcpSchema(tool.inputSchema) }
+                                              : {}),
+                                            ...(tool.warning
+                                              ? { warning: String(tool.warning).slice(0, 200) }
+                                              : {}),
+                                          })),
+                                        ...(offset + pageSize < requested.cachedTools.length
+                                          ? { nextOffset: offset + pageSize }
+                                          : {}),
+                                      }
+                                    : {
+                                        servers: page.map((server) => ({
+                                          serverId: server.id,
+                                          serverName: server.name.slice(0, 100),
+                                          status: server.lastHealth,
+                                          toolCount: server.cachedTools.length,
+                                        })),
+                                        ...(offset + pageSize < mcpConnections.length
+                                          ? { nextOffset: offset + pageSize }
+                                          : {}),
+                                      };
+                                  return {
+                                    toolCallId: tc.id,
+                                    name: tc.name,
+                                    result: wrapUntrusted("mcp_tool_catalog", catalog),
+                                    isError: false,
+                                  };
                                 })()
-                              : tc.name === "CreateSubagent" ||
-                                  tc.name === "GetSubagentStatus" ||
-                                  tc.name === "CancelSubagent" ||
-                                  tc.name === "SteerSubagent"
+                              : tc.name === "MCPCall" || tc.name === "CallDynamicTool"
                                 ? await (async () => {
                                     try {
-                                      if (!ctx.subagentCall)
-                                        throw new Error("subagent service unavailable");
+                                      if (!ctx.mcpCall) throw new Error("MCP service unavailable");
+                                      const callArguments =
+                                        tc.name === "CallDynamicTool"
+                                          ? tc.args.args
+                                          : tc.args.arguments;
+                                      const args =
+                                        typeof callArguments === "object" && callArguments !== null
+                                          ? (callArguments as Record<string, unknown>)
+                                          : {};
                                       return {
                                         toolCallId: tc.id,
                                         name: tc.name,
-                                        result: await ctx.subagentCall(
-                                          tc.name as
-                                            | "CreateSubagent"
-                                            | "GetSubagentStatus"
-                                            | "CancelSubagent"
-                                            | "SteerSubagent",
-                                          tc.args as Record<string, unknown>,
+                                        result: wrapUntrusted(
+                                          "mcp_server",
+                                          await ctx.mcpCall(
+                                            String(tc.args.serverId ?? ""),
+                                            String(tc.args.toolName ?? ""),
+                                            args,
+                                          ),
                                         ),
                                         isError: false,
                                       };
@@ -2198,47 +2267,81 @@ ${server.cachedTools
                                       };
                                     }
                                   })()
-                                : browserEnsureError && BROWSER_TOOLS.has(tc.name)
-                                  ? {
-                                      toolCallId: tc.id,
-                                      name: tc.name,
-                                      result: { error: browserFailureMessage(browserEnsureError) },
-                                      isError: true,
-                                    }
-                                  : await withSpan(
-                                      "agent.tool.execution",
-                                      { "agent.tool.name": tc.name },
-                                      () =>
-                                        withActionTimeout(
-                                          dispatchTool(
-                                            tc,
-                                            activeToolCatalog,
-                                            ctx.bot.approvalSettings,
-                                            {
-                                              vm: ctx.vm,
-                                              vmId: ctx.vmId,
-                                              browser: ctx.browser,
-                                              computerMode,
-                                              signal: executionAbortController.signal,
-                                              hostMaster: hostReady,
-                                              rejectDesktopSubstitute,
-                                              localExec: (command, cwd) =>
-                                                sendLocalExecRequest(ctx, command, cwd),
-                                              hostComputer: (args) =>
-                                                sendHostComputerRequest(
-                                                  ctx,
-                                                  args,
-                                                  hostControl?.machineId ?? "",
-                                                ),
-                                            },
+                                : tc.name === "CreateSubagent" ||
+                                    tc.name === "GetSubagentStatus" ||
+                                    tc.name === "CancelSubagent" ||
+                                    tc.name === "SteerSubagent"
+                                  ? await (async () => {
+                                      try {
+                                        if (!ctx.subagentCall)
+                                          throw new Error("subagent service unavailable");
+                                        return {
+                                          toolCallId: tc.id,
+                                          name: tc.name,
+                                          result: await ctx.subagentCall(
+                                            tc.name as
+                                              | "CreateSubagent"
+                                              | "GetSubagentStatus"
+                                              | "CancelSubagent"
+                                              | "SteerSubagent",
+                                            tc.args as Record<string, unknown>,
                                           ),
-                                          BROWSER_TOOLS.has(tc.name)
-                                            ? ACTION_TIMEOUT_BROWSER_MS
-                                            : ACTION_TIMEOUT_TOOL_MS,
-                                          tc.id,
-                                          tc.name,
-                                        ),
-                                    );
+                                          isError: false,
+                                        };
+                                      } catch (err) {
+                                        return {
+                                          toolCallId: tc.id,
+                                          name: tc.name,
+                                          result: {
+                                            error: err instanceof Error ? err.message : String(err),
+                                          },
+                                          isError: true,
+                                        };
+                                      }
+                                    })()
+                                  : browserEnsureError && BROWSER_TOOLS.has(tc.name)
+                                    ? {
+                                        toolCallId: tc.id,
+                                        name: tc.name,
+                                        result: {
+                                          error: browserFailureMessage(browserEnsureError),
+                                        },
+                                        isError: true,
+                                      }
+                                    : await withSpan(
+                                        "agent.tool.execution",
+                                        { "agent.tool.name": tc.name },
+                                        () =>
+                                          withActionTimeout(
+                                            dispatchTool(
+                                              tc,
+                                              activeToolCatalog,
+                                              ctx.bot.approvalSettings,
+                                              {
+                                                vm: ctx.vm,
+                                                vmId: ctx.vmId,
+                                                browser: ctx.browser,
+                                                computerMode,
+                                                signal: executionAbortController.signal,
+                                                hostMaster: hostReady,
+                                                rejectDesktopSubstitute,
+                                                localExec: (command, cwd) =>
+                                                  sendLocalExecRequest(ctx, command, cwd),
+                                                hostComputer: (args) =>
+                                                  sendHostComputerRequest(
+                                                    ctx,
+                                                    args,
+                                                    hostControl?.machineId ?? "",
+                                                  ),
+                                              },
+                                            ),
+                                            BROWSER_TOOLS.has(tc.name)
+                                              ? ACTION_TIMEOUT_BROWSER_MS
+                                              : ACTION_TIMEOUT_TOOL_MS,
+                                            tc.id,
+                                            tc.name,
+                                          ),
+                                      );
         if (
           BROWSER_TOOLS.has(tc.name) &&
           !unadvertisedTool &&
@@ -2505,6 +2608,30 @@ ${server.cachedTools
           ...resultFlags,
           ...(toolSummary ? { result: toolSummary } : {}),
         });
+        const compactCallTarget = String(
+          tc.args.action ?? tc.args.url ?? tc.args.command ?? tc.args.query ?? tc.args.path ?? "",
+        ).slice(0, 80);
+        const callDetail = String(
+          tc.args.element ?? tc.args.ref ?? tc.args.target ?? tc.args.mark ?? "",
+        ).slice(0, 60);
+        stepCallRecords.push({
+          toolName: tc.name,
+          actionSummary: [compactCallTarget, callDetail].filter(Boolean).join(" ") || "call",
+          ok: !tr.isError && resultFlags.resultOk !== false,
+          verified: resultFlags.verified,
+          blockedSignature: Boolean(
+            unwrappedPayload &&
+              typeof unwrappedPayload === "object" &&
+              "blockedSignature" in unwrappedPayload,
+          ),
+          forceReplan: Boolean(
+            unwrappedPayload &&
+              typeof unwrappedPayload === "object" &&
+              (unwrappedPayload as { forceReplan?: unknown }).forceReplan === true,
+          ),
+          askUser: askUserFlag,
+          ...(tr.isError ? { error: toolErrorMessage(tr.result) || "tool error" } : {}),
+        });
         for (const line of detectFallbacks(toolLog.slice(-1))) {
           ctx.send({
             type: "activity",
@@ -2587,22 +2714,22 @@ ${server.cachedTools
               browserActions: browserActionsCount,
             })
           ) {
-            const lastHostEntry = [...toolLog]
+            const structuralState: StructuralVerificationState = {};
+            const lastScreenTool = [...toolLog]
               .reverse()
-              .find((entry) => entry.name === "HostComputer" && entry.ok);
-            const lastHostAction = String(lastHostEntry?.args?.action ?? "");
-            const needsFreshHostShot =
-              !latestScreenImage ||
-              lastHostAction === "run" ||
-              lastHostAction === "windows" ||
-              lastHostAction === "elements";
-            if (hostActionsCount > 0 && hostReady && needsFreshHostShot) {
+              .find((entry) => entry.name === "HostComputer" || BROWSER_TOOLS.has(entry.name));
+
+            if (hostActionsCount > 0 && hostReady) {
               const probe = await sendHostComputerRequest(
                 ctx,
                 { action: "screenshot" },
                 hostControl?.machineId ?? "",
               );
               if (probe && typeof probe === "object") {
+                const unwrapped = unwrapToolPayload(probe) as Record<string, unknown> | null;
+                if (unwrapped && typeof unwrapped.blocker === "string" && unwrapped.blocker) {
+                  structuralState.hostBlocker = unwrapped.blocker;
+                }
                 if ("image" in probe) {
                   const img = (probe as { image?: { mediaType?: string; data?: string } }).image;
                   if (img?.data && img.mediaType) {
@@ -2612,7 +2739,7 @@ ${server.cachedTools
                     };
                   }
                 }
-                const probeSummary = summarizeToolPayload("HostComputer", unwrapToolPayload(probe));
+                const probeSummary = summarizeToolPayload("HostComputer", unwrapped);
                 if (probeSummary) {
                   toolLog.push({
                     name: "HostComputer",
@@ -2623,6 +2750,23 @@ ${server.cachedTools
                 }
               }
             }
+
+            if (browserActionsCount > 0 && ctx.browser) {
+              const browserProbe = await ctx.browser.captureVerifierProbe().catch(() => null);
+              if (browserProbe) {
+                structuralState.browserUrl = browserProbe.url;
+                structuralState.browserTitle = browserProbe.title;
+                structuralState.pendingDialog = browserProbe.pendingDialog;
+                structuralState.lastMutationStatus = browserProbe.lastMutationStatus;
+                if (
+                  browserProbe.image &&
+                  (hostActionsCount === 0 || lastScreenTool?.name !== "HostComputer")
+                ) {
+                  latestScreenImage = browserProbe.image;
+                }
+              }
+            }
+
             ctx.send({
               type: "activity",
               agentId: ctx.agentId,
@@ -2631,29 +2775,42 @@ ${server.cachedTools
               stepBudget,
               label: "Verifying task on screen",
             });
-            const verdict = await verifyTurnCompletion(verifierSession, {
+            const outcome = await verifyTurnCompletion(verifierSession, {
               userPrompt: userPromptText,
               brief,
               proposedReply: rawContent,
               toolLog,
               screenshot: latestScreenImage,
+              structuralState,
               timeoutMs: Number(process.env.AGENTOS_VERIFY_TIMEOUT_MS ?? 45_000),
               signal: executionAbortController.signal,
             });
+            const verdict = outcome.status === "ok" ? outcome.verdict : null;
             logger.info(
               {
                 runId: ctx.runId,
+                status: outcome.status,
+                reason: outcome.status === "unavailable" ? outcome.reason : undefined,
                 done: verdict?.done,
                 missing: verdict?.missing,
                 holds: completionHolds,
               },
               "turn completion verification",
             );
-            if (verdict && !verdict.done && completionHolds >= MAX_COMPLETION_HOLDS) {
+            if (outcome.status === "unavailable") {
+              if (!executionAbortController.signal.aborted) {
+                rawContent = appendUnavailableVerificationNote(
+                  rawContent,
+                  outcome.reason,
+                  structuralState.lastMutationStatus,
+                );
+              }
+            } else if (verdict && !verdict.done && completionHolds >= MAX_COMPLETION_HOLDS) {
               completionHolds += 1;
               rawContent = appendUnverifiedNote(rawContent, verdict);
             } else if (verdict && !verdict.done) {
               completionHolds += 1;
+              stepVerifierHeld = true;
               endTurnFlag = false;
               const rejected = {
                 ok: false,
@@ -2764,6 +2921,7 @@ ${server.cachedTools
           }
           if (holdTurn) {
             endTurnFlag = false;
+            stepVerifierHeld = true;
             exchangeMessages.push({
               role: "user",
               content: holdTruncated ? TRUNCATED_SNAPSHOT_NUDGE : UNVERIFIED_TURN_NUDGE,
@@ -2787,6 +2945,20 @@ ${server.cachedTools
           toolName: tc.name,
           result: presentToolResult(tr.result),
         });
+      }
+
+      const postStepItemKey =
+        (managerState ? workerFocus(managerState) : null) ??
+        brief?.goal ??
+        livePlan.split("\n")[0] ??
+        "default";
+      noteDualModelStepOutcome(dualModelState, {
+        activeItemKey: postStepItemKey,
+        calls: stepCallRecords,
+        verifierHeld: stepVerifierHeld,
+      });
+      if (stepVerifierHeld) {
+        verifierHeldLastStep = true;
       }
 
       if (skillFailureNotice) {

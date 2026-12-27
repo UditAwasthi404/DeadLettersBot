@@ -900,6 +900,10 @@ app.whenReady().then(async () => {
   petWindowRef = new PetWindow({
     getMainWindow: () => windowRef,
     devUrl: process.env.VITE_DEV_SERVER_URL,
+    inspectForegroundWindow: () =>
+      hostSession
+        ? hostSession.inspectForegroundWindow()
+        : Promise.resolve({ title: "", app: "", masterBotId: null }),
     sendPrompt: (agentId, prompt, attachments, nonce) => {
       if (!socket || socket.readyState !== WebSocket.OPEN)
         throw new Error("gateway is not connected");

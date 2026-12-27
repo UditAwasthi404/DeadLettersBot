@@ -104,6 +104,51 @@ export interface HostStep {
 
 /** A second click on the same spot inside this window is blocked unless again:true. */
 export const HOST_REPEAT_CLICK_MS = 15_000;
+
+/**
+ * Poll `frontWindow` at 30ms intervals so window-switching actions (`launch`, `focus`)
+ * exit immediately once the target window surfaces, and in-window actions (`click`, `key`,
+ * `type`) settle cleanly without fixed 180-450ms sleeps.
+ */
+export async function waitForHostSettle(
+  actuator: HostActuator,
+  prevWindow: string,
+  maxMs: number,
+  options?: { expectWindowChange?: boolean; minMs?: number },
+): Promise<string> {
+  const stepMs = 30;
+  const minMs = options?.minMs ?? 30;
+  const expectChange = options?.expectWindowChange ?? false;
+  if (!actuator.wait) {
+    return (await actuator.frontWindow().catch(() => prevWindow)).trim() || prevWindow;
+  }
+  const budget = Math.max(minMs, maxMs);
+  let elapsed = 0;
+  let lastSeen = prevWindow;
+  let stableCount = 0;
+  while (elapsed < budget) {
+    const slice = Math.min(stepMs, budget - elapsed);
+    await actuator.wait(slice);
+    elapsed += slice;
+    const now = (await actuator.frontWindow().catch(() => lastSeen)).trim() || lastSeen;
+    if (now && now !== prevWindow) {
+      if (elapsed + stepMs <= budget) {
+        await actuator.wait(stepMs);
+      }
+      return (await actuator.frontWindow().catch(() => now)).trim() || now;
+    }
+    if (!expectChange && elapsed >= Math.min(60, budget)) {
+      if (now === lastSeen) {
+        stableCount += 1;
+        if (stableCount >= 1) return now;
+      } else {
+        stableCount = 0;
+      }
+    }
+    lastSeen = now;
+  }
+  return lastSeen;
+}
 export const HOST_REPEAT_CLICK_PX = 24;
 
 /** One UI Automation control. Bounds are physical pixels on the virtual desktop. */
@@ -269,7 +314,7 @@ export interface HostExecResult {
   output?: string;
   frontWindow?: string;
   screenSize?: string;
-  completed: Array<{ action: string; summary: string }>;
+  completed: Array<{ action: string; summary: string; durationMs?: number }>;
   pending?: HostStep;
 }
 
@@ -1430,6 +1475,8 @@ export async function executeHostRequest(
   for (let stepIndex = 0; stepIndex < steps.length; stepIndex += 1) {
     const requested = steps[stepIndex];
     if (!requested) continue;
+    const stepStartedAt = Date.now();
+    const completedCountBefore = completed.length;
     let step = requested;
     let clickedName = "";
     let targetElement: HostElement | null = null;
@@ -1482,8 +1529,11 @@ export async function executeHostRequest(
 
     try {
       let elementsSnapshot: HostElement[] | null = null;
+      const needsPreElements =
+        Boolean(step.element) || beforeElementsSig === null || steps.length === 1;
       if (
         actuator.elements &&
+        needsPreElements &&
         (step.action === "click" ||
           step.action === "double_click" ||
           step.action === "right_click" ||
@@ -1629,12 +1679,16 @@ export async function executeHostRequest(
         });
       } else if (step.action === "focus") {
         await actuator.focusWindow(cleanWindowId(step.windowId) ?? "");
-        await actuator.wait?.(120);
+        currentFront = await waitForHostSettle(actuator, currentFront, 120, {
+          expectWindowChange: true,
+        });
         completed.push({ action: step.action, summary: "Focused the window." });
       } else if (step.action === "launch") {
         const detail = await actuator.launchApp(cleanLaunchTarget(step.target) ?? "");
         if (detail?.includes("has not appeared yet")) launchPending = true;
-        await actuator.wait?.(launchPending ? 450 : 200);
+        currentFront = await waitForHostSettle(actuator, currentFront, launchPending ? 450 : 200, {
+          expectWindowChange: true,
+        });
         completed.push({
           action: step.action,
           summary: detail ? `${step.target}: ${detail}.` : `Launched ${step.target}.`,
@@ -1695,18 +1749,18 @@ export async function executeHostRequest(
         const followKey = keyTokens(step.key) ?? (step.submit ? ["enter"] : null);
         if (followKey) {
           await actuator.key(followKey);
-          await actuator.wait?.(220);
+          currentFront = await waitForHostSettle(actuator, currentFront, 220);
           completed.push({
             action: step.action,
             summary: `Typed text and pressed ${followKey.join("+")}.`,
           });
         } else {
-          await actuator.wait?.(80);
+          currentFront = await waitForHostSettle(actuator, currentFront, 80);
           completed.push({ action: step.action, summary: "Typed text." });
         }
       } else if (step.action === "key") {
         await actuator.key(keyTokens(step.key) ?? []);
-        await actuator.wait?.(200);
+        currentFront = await waitForHostSettle(actuator, currentFront, 200);
         completed.push({ action: step.action, summary: `Pressed ${step.key}.` });
       } else if (frame && step.x !== undefined && step.y !== undefined) {
         const previous = state.recent?.last ?? null;
@@ -1782,7 +1836,7 @@ export async function executeHostRequest(
               step.action === "right_click" || step.button === "right" ? "right" : "left";
             const count = step.action === "double_click" ? 2 : 1;
             await actuator.button(button, count);
-            await actuator.wait?.(180);
+            currentFront = await waitForHostSettle(actuator, currentFront, 180);
           }
           const verb =
             step.action === "move"
@@ -1876,7 +1930,13 @@ export async function executeHostRequest(
           });
         }
       }
-      if (capturePlan(step.action) === "compare" && step.action !== "screenshot") {
+      const isLastStep = stepIndex === steps.length - 1;
+      const nextStepNeedsMarks = steps[stepIndex + 1]?.mark !== undefined;
+      if (
+        capturePlan(step.action) === "compare" &&
+        step.action !== "screenshot" &&
+        (isLastStep || nextStepNeedsMarks)
+      ) {
         const shot = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
         if (shot.ok) {
           frame = shot.frame;
@@ -1893,6 +1953,7 @@ export async function executeHostRequest(
         }
       }
       if (
+        isLastStep &&
         afterElementsSig === null &&
         beforeElementsSig !== null &&
         actuator.elements &&
@@ -1904,6 +1965,10 @@ export async function executeHostRequest(
       ) {
         const postEls = await actuator.elements().catch(() => null);
         if (postEls) afterElementsSig = elementsSignature(postEls);
+      }
+      const pushedEntry = completed[completedCountBefore];
+      if (pushedEntry && pushedEntry.durationMs === undefined) {
+        pushedEntry.durationMs = Math.max(0, Date.now() - stepStartedAt);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

@@ -1,4 +1,11 @@
 import {
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
   Check,
   ChevronRight,
   Clock,
@@ -14,13 +21,6 @@ import {
   SquareTerminal,
   X,
 } from "../design/icons/index.ts";
-import {
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
 import { agentDeskFor } from "../design/theme-rasters.ts";
 import { t } from "../i18n/index.ts";
 import {
@@ -68,6 +68,8 @@ type AgentScreenProps = {
   agentPointer?: AgentPointer | null;
   stripCollapsed?: boolean;
   canvasRef: (node: HTMLCanvasElement | null) => void;
+  /** Optional low-latency WebRTC MediaStream; falls back seamlessly to `canvasRef` RFB when null or interactive. */
+  videoStream?: MediaStream | null;
   onRetry: () => void;
   onClose: () => void;
   onSetMode: (mode: "view" | "control") => void;
@@ -126,6 +128,7 @@ export function AgentScreen({
   agentPointer = null,
   stripCollapsed = false,
   canvasRef,
+  videoStream = null,
   onRetry,
   onClose,
   onSetMode,
@@ -147,6 +150,19 @@ export function AgentScreen({
     mode === "handoff" && reason ? reason : mode === "view" && status ? status : MODE_LABEL[mode];
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
+  const videoNodeRef = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const video = videoNodeRef.current;
+    if (!video) return;
+    if (videoStream && !interactive) {
+      if (video.srcObject !== videoStream) {
+        video.srcObject = videoStream;
+      }
+      void video.play().catch(() => {});
+    } else if (video.srcObject) {
+      video.srcObject = null;
+    }
+  }, [videoStream, interactive]);
   const [fit, setFit] = useState<FitRect>({
     x: 0,
     y: 0,
@@ -286,11 +302,23 @@ export function AgentScreen({
         aria-label={`${botName}'s computer`}
       >
         <div ref={stageRef} className="agent-desktop-stage" data-testid="agent-desktop-stage">
+          {videoStream && !interactive && (
+            <video
+              ref={videoNodeRef}
+              playsInline
+              muted
+              autoPlay
+              className="agent-screen-canvas agent-screen-video"
+              aria-label="Remote agent VM WebRTC video"
+              data-testid="agent-screen-video"
+            />
+          )}
           <canvas
             ref={setCanvasNode}
             width={DEFAULT_FRAME_WIDTH}
             height={DEFAULT_FRAME_HEIGHT}
             className="agent-screen-canvas"
+            style={videoStream && !interactive ? { opacity: 0, pointerEvents: "none" } : undefined}
             aria-label="Remote agent VM screen"
             tabIndex={-1}
             data-testid="agent-screen-canvas"
@@ -549,12 +577,28 @@ export function AgentScreen({
             onPointerMove={trackCursor}
             onPointerLeave={() => setLocalCursor(null)}
           >
+            {videoStream && !interactive && (
+              <video
+                ref={videoNodeRef}
+                playsInline
+                muted
+                autoPlay
+                className="agent-screen-canvas agent-screen-video"
+                style={canvasStyle}
+                aria-label="Remote agent VM WebRTC video"
+                data-testid="agent-screen-video"
+              />
+            )}
             <canvas
               ref={setCanvasNode}
               width={DEFAULT_FRAME_WIDTH}
               height={DEFAULT_FRAME_HEIGHT}
               className="agent-screen-canvas"
-              style={canvasStyle}
+              style={
+                videoStream && !interactive
+                  ? { ...canvasStyle, opacity: 0, pointerEvents: "none" }
+                  : canvasStyle
+              }
               aria-label="Remote agent VM screen"
               tabIndex={interactive ? 0 : -1}
               data-testid="agent-screen-canvas"
