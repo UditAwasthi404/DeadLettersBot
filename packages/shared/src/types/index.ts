@@ -5,6 +5,20 @@ export type {
   BotMemorySettings,
   PermissionLevel,
 } from "./bot.ts";
+export type {
+  ExecutionMode,
+  LocalMachineAccess,
+  PolicyDecisionKind,
+  PolicyRule,
+  PolicyTier,
+  SensitiveReason,
+  ToolPolicyConfig,
+} from "./execution.ts";
+export {
+  DEFAULT_EXECUTION_MODE,
+  isExecutionMode,
+  parseExecutionMode,
+} from "./execution.ts";
 export type { BotConfig, ToolCategory } from "./config.ts";
 export type {
   ModelImage,
@@ -43,6 +57,8 @@ export type {
   RtcIceFrame,
   RtcOfferFrame,
   SecureHandoffFrame,
+  SensitiveGatePausedFrame,
+  HumanTakeoverRequiredFrame,
   SendPromptFrame,
   ServerFrame,
   SettledFrame,

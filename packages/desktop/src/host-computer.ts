@@ -196,6 +196,8 @@ export interface HostElement {
   windowTitle?: string;
   value?: string;
   toggleState?: string;
+  /** Windows UIA IsPassword. Values are never copied when this is true. */
+  isPassword?: boolean;
 }
 
 export interface HostPointWindow {
@@ -349,6 +351,10 @@ export interface HostExecResult {
   category?: ConfirmCategory;
   paused?: boolean;
   takeover?: "mouse" | "key";
+  sensitiveGatePaused?: boolean;
+  humanTakeoverRequired?: boolean;
+  sensitiveReason?: "password" | "2fa" | "payment" | "destructive";
+  skipScreenshot?: boolean;
   stopped?: boolean;
   unchanged?: boolean;
   image?: { mediaType: "image/jpeg"; data: string; width: number; height: number };
@@ -499,6 +505,7 @@ export interface HostControlReport {
   updatedAt: number;
   helper: HostHelperState;
   helperError: string;
+  executionMode?: "sandbox" | "protected_pc";
 }
 
 export function normalizeHostHelper(value: unknown): HostHelperState {
@@ -518,6 +525,7 @@ export function hostControlRedisValue(input: {
   machineId: string;
   helper?: unknown;
   helperError?: unknown;
+  executionMode?: unknown;
   now: number;
 }): { report: HostControlReport; detail: string } {
   const pinned = input.masterIsValid ? input.masterBotId : null;
@@ -533,6 +541,9 @@ export function hostControlRedisValue(input: {
       updatedAt: input.now,
       helper: normalizeHostHelper(input.helper),
       helperError: typeof input.helperError === "string" ? input.helperError.slice(0, 300) : "",
+      ...(input.executionMode === "sandbox" || input.executionMode === "protected_pc"
+        ? { executionMode: input.executionMode }
+        : {}),
     },
     detail,
   };
@@ -548,6 +559,7 @@ export function parseHostControlReport(raw: string | null): HostControlReport | 
       updatedAt?: unknown;
       helper?: unknown;
       helperError?: unknown;
+      executionMode?: unknown;
     };
     if (typeof parsed.machineId !== "string" || !parsed.machineId) return null;
     return {
@@ -560,6 +572,9 @@ export function parseHostControlReport(raw: string | null): HostControlReport | 
           : 0,
       helper: normalizeHostHelper(parsed.helper),
       helperError: typeof parsed.helperError === "string" ? parsed.helperError : "",
+      ...(parsed.executionMode === "sandbox" || parsed.executionMode === "protected_pc"
+        ? { executionMode: parsed.executionMode }
+        : {}),
     };
   } catch {
     return null;
@@ -1021,12 +1036,41 @@ function elementsSignature(elements: readonly HostElement[] | null | undefined):
     .slice(0, 120)
     .map(
       (e) =>
-        `${normalizeName(e.name)}:${e.role}:${e.enabled ? "1" : "0"}:${e.toggleState ?? ""}:${(e.value ?? "").slice(0, 40)}`,
+        `${normalizeName(e.name)}:${e.role}:${e.enabled ? "1" : "0"}:${e.toggleState ?? ""}:${e.isPassword ? "pw" : (e.value ?? "").slice(0, 40)}`,
     )
     .join("|");
 }
 
 /** Short digest of the current control list for speculative-batch preconditions. */
+/** Paint solid masks over password-field rectangles in a BGRA bitmap. */
+export function maskHostPasswordRects(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  rects: ReadonlyArray<{ x: number; y: number; w: number; h: number }>,
+): number {
+  if (width <= 0 || height <= 0 || pixels.length < width * height * 4) return 0;
+  let painted = 0;
+  for (const rect of rects) {
+    const x0 = Math.max(0, Math.floor(rect.x));
+    const y0 = Math.max(0, Math.floor(rect.y));
+    const x1 = Math.min(width, Math.ceil(rect.x + rect.w));
+    const y1 = Math.min(height, Math.ceil(rect.y + rect.h));
+    if (x1 <= x0 || y1 <= y0) continue;
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) {
+        const i = (y * width + x) * 4;
+        pixels[i] = 18;
+        pixels[i + 1] = 18;
+        pixels[i + 2] = 18;
+        pixels[i + 3] = 255;
+      }
+    }
+    painted += 1;
+  }
+  return painted;
+}
+
 export function hostElementsDigest(elements: readonly HostElement[] | null | undefined): string {
   const sig = elementsSignature(elements);
   let hash = 2166136261;
@@ -1162,7 +1206,10 @@ const SETTINGS_APP =
   /^(control|control\.exe|systemsettings|gnome-control-center|regedit|regedit\.exe)$/i;
 const DELETE_TEXT = /^\s*(rm|rmdir|del|erase|remove-item|unlink)\b/i;
 const PASSWORD_TITLE = /password|passcode|sign[\s-]?in|log[\s-]?in|credential|unlock/i;
+const TWO_FACTOR_TITLE =
+  /\b(2fa|mfa|otp|one[-\s]?time(?:\s+code)?|authenticator|verification code|two[-\s]?factor)\b/i;
 const PAY_TITLE = /checkout|payment|pay now|purchase|billing|cart/i;
+const L3_CATEGORIES: readonly ConfirmCategory[] = ["password", "purchase", "delete_file"];
 const MAIL_TITLE = /mail|outlook|gmail|thunderbird|slack|teams|messages|inbox/i;
 const FILE_TITLE = /explorer|finder|files|documents/i;
 const SEND_CONTROL = /^\s*(send|post|reply all|reply|tweet)\b/i;
@@ -1171,7 +1218,7 @@ const DELETE_CONTROL = /^\s*(delete|permanently delete|empty recycle bin)\b/i;
 
 export function classifyHostRisk(
   step: HostStep,
-  context: { windowTitle?: string } = {},
+  context: { windowTitle?: string; isPassword?: boolean; elementName?: string } = {},
 ): ConfirmCategory | null {
   if (step.intent && (CONFIRM_CATEGORIES as readonly string[]).includes(step.intent)) {
     return step.intent;
@@ -1186,7 +1233,16 @@ export function classifyHostRisk(
   if (step.action === "launch" && (SETTINGS_APP.test(leaf) || /^ms-settings:/i.test(target))) {
     return "system_settings";
   }
-  if (step.action === "type" && (step.sensitive || PASSWORD_TITLE.test(title))) return "password";
+  if (
+    (step.action === "type" || step.action === "click" || step.action === "key") &&
+    (step.sensitive ||
+      context.isPassword === true ||
+      PASSWORD_TITLE.test(title) ||
+      TWO_FACTOR_TITLE.test(title) ||
+      TWO_FACTOR_TITLE.test(context.elementName ?? step.element ?? ""))
+  ) {
+    return "password";
+  }
   if (step.action === "type" && DELETE_TEXT.test(step.text ?? "")) return "delete_file";
   const tokens = keyTokens(step.key);
   const chord = tokens?.join("+") ?? "";
@@ -1222,7 +1278,8 @@ export function gateHostAction(input: {
   approvedCategory?: string;
 }): { proceed: boolean; needsConfirmation: boolean; category: ConfirmCategory | null } {
   if (!input.category) return { proceed: true, needsConfirmation: false, category: null };
-  if (!input.enabled.includes(input.category)) {
+  const l3 = (L3_CATEGORIES as readonly string[]).includes(input.category);
+  if (!l3 && !input.enabled.includes(input.category)) {
     return { proceed: true, needsConfirmation: false, category: input.category };
   }
   if (input.approved && input.approvedCategory === input.category) {
@@ -1837,8 +1894,25 @@ export async function executeHostRequest(
     }
     const title = TITLE_ACTIONS.has(step.action) ? currentFront : "";
     const marked = step.mark ? state.marks?.list.find((item) => item.id === step.mark) : undefined;
+    let observed: HostElement | undefined;
+    if (
+      actuator.elements &&
+      (step.action === "type" ||
+        step.action === "click" ||
+        step.action === "double_click" ||
+        step.action === "key" ||
+        step.submit === true)
+    ) {
+      const listed = await actuator.elements().catch(() => [] as HostElement[]);
+      const wanted = (marked?.name ?? step.element ?? "").trim();
+      observed = wanted
+        ? (matchHostElement(listed, wanted) ?? undefined)
+        : listed.find((item) => item.isPassword === true);
+    }
     const category = classifyHostRisk(marked ? { ...step, element: marked.name } : step, {
       windowTitle: title,
+      isPassword: observed?.isPassword === true,
+      elementName: observed?.name ?? marked?.name ?? step.element,
     });
     const decision = gateHostAction({
       category,
@@ -1847,7 +1921,20 @@ export async function executeHostRequest(
       approvedCategory: state.approvedCategory,
     });
     if (decision.needsConfirmation && decision.category) {
-      const summary = `Needs confirmation before ${decision.category.replaceAll("_", " ")}: ${describeHostAction(step.action, step)}.`;
+      const l3 = (L3_CATEGORIES as readonly string[]).includes(decision.category);
+      const sensitiveReason =
+        decision.category === "password"
+          ? TWO_FACTOR_TITLE.test(`${title} ${observed?.name ?? ""}`)
+            ? ("2fa" as const)
+            : ("password" as const)
+          : decision.category === "purchase"
+            ? ("payment" as const)
+            : decision.category === "delete_file"
+              ? ("destructive" as const)
+              : undefined;
+      const summary = l3
+        ? `Paused for ${sensitiveReason ?? decision.category}: ${describeHostAction(step.action, step)}.`
+        : `Needs confirmation before ${decision.category.replaceAll("_", " ")}: ${describeHostAction(step.action, step)}.`;
       return {
         ok: false,
         needsConfirmation: true,
@@ -1858,7 +1945,16 @@ export async function executeHostRequest(
         frame,
         hash,
         completed,
-        ...(image ? { image } : {}),
+        ...(l3
+          ? {
+              paused: true as const,
+              sensitiveGatePaused: true,
+              humanTakeoverRequired: true,
+              skipScreenshot: true,
+              ...(sensitiveReason ? { sensitiveReason } : {}),
+            }
+          : {}),
+        ...(!l3 && image ? { image } : {}),
       };
     }
 

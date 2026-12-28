@@ -20,6 +20,7 @@ import {
 } from "electron";
 import {
   hostBrowserCdpEnabled,
+  inspectHostCdpSensitive,
   looksLikeChromiumWindow,
   tryHostBrowserCdp,
 } from "./host-browser-cdp";
@@ -45,6 +46,7 @@ import {
   executeHostRequest,
   frameSample,
   initialKillSwitch,
+  maskHostPasswordRects,
   reduceKillSwitch,
   shouldAutoResumeHostPause,
 } from "./host-computer";
@@ -67,6 +69,17 @@ export interface HostPublicState {
   confirmCategories: ConfirmCategory[];
   masterBotId: string | null;
   machineId: string;
+  executionMode: "sandbox" | "protected_pc";
+  policyRules: Array<{
+    id?: string;
+    effect: "allow" | "deny";
+    tier?: 0 | 1 | 2 | 3;
+    app?: string;
+    domain?: string;
+    action?: string;
+    tool?: string;
+    expiresAt?: string;
+  }>;
   phase: HostPhase;
   action: string;
   runId: string;
@@ -84,6 +97,8 @@ interface StoredSettings {
   confirmCategories: ConfirmCategory[];
   masterBotId: string | null;
   machineId: string;
+  executionMode: "sandbox" | "protected_pc";
+  policyRules: HostPublicState["policyRules"];
 }
 
 interface HostComputerRequest {
@@ -309,6 +324,8 @@ export function createHostSession(options: {
       confirmCategories: settings.confirmCategories,
       masterBotId: settings.masterBotId,
       machineId: settings.machineId,
+      executionMode: settings.executionMode,
+      policyRules: settings.policyRules,
       phase,
       action,
       runId,
@@ -398,6 +415,7 @@ export function createHostSession(options: {
       helper,
       helperError,
       updatedAt: Date.now(),
+      executionMode: settings.executionMode,
     });
     gatewayLink = sent ? (gatewayLink === "accepted" ? "accepted" : "pending") : "offline";
     if (!sent) gatewayDetail = "The desktop socket is not open.";
@@ -760,9 +778,24 @@ export function createHostSession(options: {
       };
     }
     const marks = perception.marks;
+    const physicalW = Math.max(1, Math.round(display.dipWidth * (display.scaleFactor || 1)));
+    const physicalH = Math.max(1, Math.round(display.dipHeight * (display.scaleFactor || 1)));
+    const sx = scaled.width / physicalW;
+    const sy = scaled.height / physicalH;
+    const passwordRects = (perception.rawElements ?? [])
+      .filter((item) => item.isPassword === true)
+      .map((item) => ({
+        x: (item.x - display.physicalX) * sx,
+        y: (item.y - display.physicalY) * sy,
+        w: item.w * sx,
+        h: item.h * sy,
+      }));
+    if (passwordRects.length) {
+      maskHostPasswordRects(bitmap, scaled.width, scaled.height, passwordRects);
+    }
     let marked: Buffer;
-    if (marks.length) {
-      paintMarks(bitmap, scaled.width, scaled.height, marks);
+    if (marks.length || passwordRects.length) {
+      if (marks.length) paintMarks(bitmap, scaled.width, scaled.height, marks);
       const painted = nativeImage.createFromBitmap(bitmap, {
         width: scaled.width,
         height: scaled.height,
@@ -946,8 +979,64 @@ export function createHostSession(options: {
     if (!request.runId || !request.actionId || !request.agentId) return;
     if (request.machineId && request.machineId !== settings.machineId) return;
     if (request.agentId !== settings.masterBotId) return;
+    if (settings.executionMode === "sandbox") {
+      options.sendGateway({
+        type: "hostComputerResult",
+        runId: request.runId,
+        actionId: request.actionId,
+        ok: false,
+        result: {
+          ok: false,
+          error: "Sandbox mode does not control this PC. Switch to Protected PC to continue.",
+        },
+      });
+      return;
+    }
     const args = request.args ?? {};
     action = describeHostAction(String(args.action ?? "screenshot"), args);
+    const mutating = ["type", "click", "double_click", "key"].includes(String(args.action ?? ""));
+    if (mutating && process.platform === "win32") {
+      const front = await driver.frontWindow().catch(() => "");
+      const sensitive = await inspectHostCdpSensitive(front).catch(() => ({
+        sensitive: false,
+        reason: null,
+        detail: "",
+      }));
+      if (sensitive.sensitive && sensitive.reason) {
+        if (phase === "controlling") setPhase("paused");
+        options.sendGateway({
+          type: "sensitive_gate_paused",
+          agentId: request.agentId,
+          runId: request.runId,
+          reason: sensitive.reason,
+          detail: sensitive.detail,
+        });
+        options.sendGateway({
+          type: "human_takeover_required",
+          agentId: request.agentId,
+          runId: request.runId,
+          reason: sensitive.reason,
+          detail: sensitive.detail,
+        });
+        options.sendGateway({
+          type: "hostComputerResult",
+          runId: request.runId,
+          actionId: request.actionId,
+          ok: false,
+          result: {
+            ok: false,
+            paused: true,
+            sensitiveGatePaused: true,
+            humanTakeoverRequired: true,
+            sensitiveReason: sensitive.reason,
+            skipScreenshot: true,
+            summary: `Paused: ${sensitive.detail || sensitive.reason}`,
+            error: `Paused: ${sensitive.detail || sensitive.reason}`,
+          },
+        });
+        return;
+      }
+    }
     if (runId !== request.runId) invalidateElementsCache();
     runId = request.runId;
     agentId = request.agentId;
@@ -1131,6 +1220,23 @@ export function createHostSession(options: {
       }
       minimizedMainForRun = false;
     }
+    if (result.sensitiveGatePaused && result.sensitiveReason) {
+      if (phase === "controlling") setPhase("paused");
+      options.sendGateway({
+        type: "sensitive_gate_paused",
+        agentId: request.agentId,
+        runId: request.runId,
+        reason: result.sensitiveReason,
+        detail: result.summary,
+      });
+      options.sendGateway({
+        type: "human_takeover_required",
+        agentId: request.agentId,
+        runId: request.runId,
+        reason: result.sensitiveReason,
+        detail: result.summary,
+      });
+    }
     if (result.paused) {
       pendingUser = result.takeover ?? "mouse";
       if (phase === "controlling") setPhase("paused");
@@ -1188,6 +1294,7 @@ export function createHostSession(options: {
     ipcMain.handle("host:optIn", async (_event, enabled: unknown) => {
       const on = enabled === true;
       settings.optedIn = on;
+      settings.executionMode = on ? "protected_pc" : "sandbox";
       if (on) await promptPermissions();
       if (!on) {
         driver.stop();
@@ -1244,6 +1351,31 @@ export function createHostSession(options: {
       if (settings.optedIn) await refreshHelper();
       publishState();
       return state();
+    });
+    ipcMain.handle("execution:getMode", () => settings.executionMode);
+    ipcMain.handle("execution:setMode", (_event, value: unknown) => {
+      const mode = value === "protected_pc" ? "protected_pc" : "sandbox";
+      settings.executionMode = mode;
+      if (mode === "sandbox" && settings.optedIn) {
+        settings.optedIn = false;
+        driver.stop();
+        icons.stop();
+        helper = "off";
+        helperError = "";
+        setPhase("off");
+        registerKillShortcut();
+      }
+      persist();
+      publishState();
+      emitStatus();
+      return state();
+    });
+    ipcMain.handle("policy:getRules", () => settings.policyRules);
+    ipcMain.handle("policy:setRules", (_event, value: unknown) => {
+      settings.policyRules = parsePolicyRules(value);
+      persist();
+      emitStatus();
+      return settings.policyRules;
     });
     ipcMain.on("host:chip-stop", () => {
       const next = reduceKillSwitch(killState, { type: "stop" });
@@ -1430,6 +1562,28 @@ function runHostCommand(
   });
 }
 
+function parsePolicyRules(value: unknown): StoredSettings["policyRules"] {
+  if (!Array.isArray(value)) return [];
+  const rules: StoredSettings["policyRules"] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (row.effect !== "allow" && row.effect !== "deny") continue;
+    const tier = row.tier;
+    rules.push({
+      ...(typeof row.id === "string" ? { id: row.id } : {}),
+      effect: row.effect,
+      ...(tier === 0 || tier === 1 || tier === 2 || tier === 3 ? { tier } : {}),
+      ...(typeof row.app === "string" ? { app: row.app } : {}),
+      ...(typeof row.domain === "string" ? { domain: row.domain } : {}),
+      ...(typeof row.action === "string" ? { action: row.action } : {}),
+      ...(typeof row.tool === "string" ? { tool: row.tool } : {}),
+      ...(typeof row.expiresAt === "string" ? { expiresAt: row.expiresAt } : {}),
+    });
+  }
+  return rules.slice(0, 100);
+}
+
 function isCategory(value: unknown): value is ConfirmCategory {
   return typeof value === "string" && (CONFIRM_CATEGORIES as readonly string[]).includes(value);
 }
@@ -1441,6 +1595,8 @@ function readSettings(path: string): StoredSettings {
     confirmCategories: [...DEFAULT_CONFIRM_CATEGORIES],
     masterBotId: null,
     machineId: cryptoRandom(),
+    executionMode: "sandbox",
+    policyRules: [],
   };
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<StoredSettings>;
@@ -1460,6 +1616,13 @@ function readSettings(path: string): StoredSettings {
         typeof parsed.machineId === "string" && parsed.machineId
           ? parsed.machineId
           : fallback.machineId,
+      executionMode:
+        parsed.executionMode === "protected_pc" || parsed.executionMode === "sandbox"
+          ? parsed.executionMode
+          : parsed.optedIn === true
+            ? "protected_pc"
+            : "sandbox",
+      policyRules: parsePolicyRules(parsed.policyRules),
     };
   } catch {
     return fallback;

@@ -336,8 +336,14 @@ describe("confirmation gating", () => {
 
   test("skips a category the user turned off", () => {
     expect(
-      gateHostAction({ category: "purchase", enabled: ["password"], approved: false }),
+      gateHostAction({ category: "terminal", enabled: ["password"], approved: false }),
     ).toMatchObject({ proceed: true, needsConfirmation: false });
+  });
+
+  test("L3 purchase still pauses even when the category is turned off", () => {
+    expect(
+      gateHostAction({ category: "purchase", enabled: ["password"], approved: false }),
+    ).toMatchObject({ proceed: false, needsConfirmation: true, category: "purchase" });
   });
 
   test("the model cannot pre-approve itself inside the tool arguments", async () => {
@@ -809,6 +815,8 @@ describe("host execution with a fake actuator", () => {
     );
     expect(blocked.needsConfirmation).toBe(true);
     expect(blocked.category).toBe("password");
+    expect(blocked.sensitiveGatePaused).toBe(true);
+    expect(blocked.paused).toBe(true);
     expect(typed).toEqual([]);
     const allowed = await executeHostRequest(
       blocked.pending,

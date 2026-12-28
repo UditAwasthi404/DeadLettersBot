@@ -236,6 +236,13 @@ export class SqliteActionCache {
       return null;
     }
     if (payload.sensitive === true) return null;
+    if (payload.isPassword === true) return null;
+    if (
+      PASSWORDISH.test(parts.windowTitlePattern) ||
+      PASSWORDISH.test(String(payload.text ?? ""))
+    ) {
+      return null;
+    }
     const key = hostActionCacheKey(parts);
     const existing = this.row(key);
     const hits = existing?.hits ?? 0;

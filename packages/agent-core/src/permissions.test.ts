@@ -46,4 +46,24 @@ describe("checkPermission", () => {
     const level = checkPermission("ReadFile", STATIC_CATALOG, basePolicy({ defaultLevel: 2 }));
     expect(level).toBe(2);
   });
+
+  test("L3 DeleteFile cannot be always-allowed", () => {
+    const level = checkPermission(
+      "DeleteFile",
+      STATIC_CATALOG,
+      basePolicy({
+        autoReviewRules: [{ actionPattern: "^DeleteFile$", mode: "always_allow" }],
+      }),
+    );
+    expect(level).toBe(3);
+  });
+
+  test("sandbox mode denies HostComputer", () => {
+    expect(() =>
+      checkPermission("HostComputer", STATIC_CATALOG, basePolicy(), {
+        executionMode: "sandbox",
+        args: { action: "click" },
+      }),
+    ).toThrow(PermissionDeniedError);
+  });
 });

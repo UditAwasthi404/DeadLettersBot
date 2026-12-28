@@ -68,11 +68,16 @@ import {
   createManager,
   detachImage,
   emptyOscillation,
+  isLoopbackProvider,
   managerAfterWorker,
   noteDualModelStepOutcome,
   noteOscillation,
   presentToolResult,
   readFile,
+  redactModelMessages,
+  redactSecrets,
+  resolveExecutionMode,
+  routeExecutionMode,
   routeModel,
   selectDualModelTier,
   workerFocus,
@@ -408,6 +413,31 @@ function hostResultPaused(value: unknown): boolean {
   return Boolean(
     value && typeof value === "object" && (value as { paused?: unknown }).paused === true,
   );
+}
+
+function hostResultSensitive(value: unknown): value is {
+  sensitiveGatePaused: true;
+  sensitiveReason?: "password" | "2fa" | "payment" | "destructive";
+  summary?: string;
+  error?: string;
+} {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      (value as { sensitiveGatePaused?: unknown }).sensitiveGatePaused === true,
+  );
+}
+
+function redactForCloud(
+  messages: ModelMessage[],
+  session: { providerId: string },
+  dropImages = false,
+): ModelMessage[] {
+  if (isLoopbackProvider(session.providerId) && !dropImages) return messages;
+  if (isLoopbackProvider(session.providerId) && dropImages) {
+    return messages.map((message) => ({ ...message, images: undefined }));
+  }
+  return redactModelMessages(messages, { dropImages });
 }
 
 function activityLabelFor(name: string, args: Record<string, unknown>): string {
@@ -1044,6 +1074,7 @@ async function sendHostComputerRequest(
   machineId: string,
 ): Promise<unknown> {
   const first = await roundTripHostComputer(ctx, args, machineId, false);
+  if (hostResultSensitive(first)) return await settleSensitivePause(ctx, first);
   if (hostResultPaused(first)) return await settleHostPause(ctx);
   if (!first || typeof first !== "object" || Array.isArray(first)) return first;
   const row = first as {
@@ -1074,8 +1105,58 @@ async function sendHostComputerRequest(
     true,
     typeof row.category === "string" ? row.category : undefined,
   );
+  if (hostResultSensitive(confirmed)) return await settleSensitivePause(ctx, confirmed);
   if (hostResultPaused(confirmed)) return await settleHostPause(ctx);
   return confirmed;
+}
+
+async function settleSensitivePause(
+  ctx: RunContext,
+  result: {
+    sensitiveReason?: "password" | "2fa" | "payment" | "destructive";
+    summary?: string;
+    error?: string;
+  },
+): Promise<unknown> {
+  const reason = result.sensitiveReason ?? "password";
+  const detail = String(result.summary ?? result.error ?? "Sensitive step needs you.").slice(
+    0,
+    240,
+  );
+  ctx.send({
+    type: "sensitive_gate_paused",
+    agentId: ctx.agentId,
+    runId: ctx.runId,
+    reason,
+    detail,
+  });
+  ctx.send({
+    type: "human_takeover_required",
+    agentId: ctx.agentId,
+    runId: ctx.runId,
+    reason,
+    detail,
+  });
+  await ctx.redis.set(`run:${ctx.runId}:paused`, "1", "EX", 3600);
+  const outcome = await waitIfPaused(ctx, 15 * 60 * 1000, "still_paused");
+  if (outcome === "cancelled") {
+    return { ok: false, stopped: true, error: "Host control was stopped." };
+  }
+  if (outcome === "still_paused") {
+    return {
+      ok: false,
+      paused: true,
+      sensitiveGatePaused: true,
+      skipScreenshot: true,
+      error: "Waiting for you to finish the password, 2FA, or payment step.",
+    };
+  }
+  return {
+    ok: false,
+    sensitiveGatePaused: true,
+    skipScreenshot: true,
+    error: "Sensitive step handed back. Re-read the screen before continuing.",
+  };
 }
 
 async function settleHostPause(ctx: RunContext): Promise<unknown> {
@@ -1365,7 +1446,18 @@ ${server.cachedTools
     isToolOnlyRequest(hostPrompt) &&
     !isComputerModeTask(hostPrompt) &&
     resolveHostSurface(hostPrompt, explicitSurface) === "neither";
-  const hostAvailable = hostReady && !toolOnly;
+  const executionMode = resolveExecutionMode({
+    explicit: hostControl?.executionMode,
+    env: process.env,
+    hostControlEnabled: hostReady,
+    localMachineAccess: ctx.bot.localMachineAccess,
+  });
+  const executionRoute = routeExecutionMode({
+    mode: executionMode,
+    hostControlEnabled: hostReady,
+    localMachineAccess: ctx.bot.localMachineAccess,
+  });
+  const hostAvailable = hostReady && !toolOnly && executionRoute.hostComputerAllowed;
   let brief: TaskBrief | null = null;
   if (
     process.env.AGENTOS_INTENT !== "0" &&
@@ -1519,6 +1611,7 @@ ${server.cachedTools
   let truncationHolds = 0;
   let completionHolds = 0;
   let latestScreenImage: ModelImage | null = null;
+  let skipCloudScreenshot = false;
   let browserConnectFailed: string | null = null;
   let livePlan = brief?.steps.length ? brief.steps.join("\n").slice(0, 400) : "";
   let liveChecklist: Array<{
@@ -1919,7 +2012,9 @@ ${server.cachedTools
             {
               role: "user" as const,
               content: dualDecision.handoffNote,
-              ...(!tailHasImage && latestScreenImage ? { images: [latestScreenImage] } : {}),
+              ...(!tailHasImage && latestScreenImage && !skipCloudScreenshot
+                ? { images: [latestScreenImage] }
+                : {}),
             },
           ]
         : baseRequestMessages;
@@ -1935,7 +2030,7 @@ ${server.cachedTools
       }
       let laneAnswered = false;
       if (!localStep?.args && fastHost?.active && fastHostSession) {
-        let laneMessages = fastHost.messages();
+        let laneMessages = redactForCloud(fastHost.messages(), fastHostSession);
         const laneStarted = performance.now();
         lastStepTtftMs = 0;
         try {
@@ -1956,7 +2051,7 @@ ${server.cachedTools
             if (executionAbortController.signal.aborted) break;
             const settled = fastHost.settle(laneText);
             if (!settled && attempt === 0) {
-              laneMessages = fastHost.messages();
+              laneMessages = redactForCloud(fastHost.messages(), fastHostSession);
               const last = laneMessages[laneMessages.length - 1];
               if (last) {
                 laneMessages[laneMessages.length - 1] = {
@@ -1998,7 +2093,11 @@ ${server.cachedTools
           localStep?.args || laneAnswered
             ? []
             : untilAborted(
-                observeInferenceStream(activeStepSession, requestMessages, stepInferenceTools),
+                observeInferenceStream(
+                  activeStepSession,
+                  redactForCloud(requestMessages, activeStepSession, skipCloudScreenshot),
+                  stepInferenceTools,
+                ),
                 executionAbortController.signal,
               );
         for await (const ev of stream) {
@@ -2173,8 +2272,17 @@ ${server.cachedTools
           "not_required";
         let permissionLevel = -1;
         try {
-          permissionLevel = checkPermission(tc.name, activeToolCatalog, ctx.bot.approvalSettings);
-          if (process.env.BOT_AUTO_ALLOW_ALL === "1" && tc.name !== "SecureHandoff") {
+          permissionLevel = checkPermission(tc.name, activeToolCatalog, ctx.bot.approvalSettings, {
+            args: tc.args,
+            executionMode,
+            localMachineAccess: ctx.bot.localMachineAccess,
+            hostControlEnabled: hostAvailable,
+          });
+          if (
+            process.env.BOT_AUTO_ALLOW_ALL === "1" &&
+            tc.name !== "SecureHandoff" &&
+            permissionLevel !== 3
+          ) {
             permissionLevel = 0;
           }
         } catch {
@@ -2620,7 +2728,9 @@ ${server.cachedTools
                                                 browser: ctx.browser,
                                                 computerMode,
                                                 signal: executionAbortController.signal,
-                                                hostMaster: hostReady,
+                                                hostMaster: hostAvailable,
+                                                executionMode,
+                                                localMachineAccess: ctx.bot.localMachineAccess,
                                                 rejectDesktopSubstitute,
                                                 localExec: (command, cwd) =>
                                                   sendLocalExecRequest(ctx, command, cwd),
@@ -2661,7 +2771,9 @@ ${server.cachedTools
                   browser: ctx.browser,
                   computerMode,
                   signal: executionAbortController.signal,
-                  hostMaster: hostReady,
+                  hostMaster: hostAvailable,
+                  executionMode,
+                  localMachineAccess: ctx.bot.localMachineAccess,
                   rejectDesktopSubstitute,
                   localExec: (command, cwd) => sendLocalExecRequest(ctx, command, cwd),
                   hostComputer: (args) =>
@@ -2791,7 +2903,16 @@ ${server.cachedTools
           }
         }
         const shots = toolImages(tr);
-        if (shots?.[0] && (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer")) {
+        const sensitiveSkip =
+          Boolean(tr.result) &&
+          typeof tr.result === "object" &&
+          ((tr.result as { skipScreenshot?: unknown }).skipScreenshot === true ||
+            (tr.result as { sensitiveGatePaused?: unknown }).sensitiveGatePaused === true);
+        if (sensitiveSkip) {
+          skipCloudScreenshot = true;
+          latestScreenImage = null;
+        } else if (shots?.[0] && (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer")) {
+          skipCloudScreenshot = false;
           latestScreenImage = shots[0];
         }
         if (BROWSER_TOOLS.has(tc.name) || tc.name === "HostComputer") {
@@ -2997,14 +3118,16 @@ ${server.cachedTools
           const returned = await requestHandoff(ctx, reason);
           exchangeMessages.push({
             role: "tool",
-            content: JSON.stringify({
-              ...(typeof tr.result === "object" && tr.result ? tr.result : { result: tr.result }),
-              askUser: true,
-              handoff: returned ? "returned" : "cancelled",
-              instruction: returned
-                ? "User returned control. Screenshot/snapshot again. If askUser is still true, call SecureHandoff again. Otherwise continue the task."
-                : "Handoff cancelled. Do not guess passwords or captchas. SendToUser with what blocked you.",
-            }),
+            content: redactSecrets(
+              JSON.stringify({
+                ...(typeof tr.result === "object" && tr.result ? tr.result : { result: tr.result }),
+                askUser: true,
+                handoff: returned ? "returned" : "cancelled",
+                instruction: returned
+                  ? "User returned control. Screenshot/snapshot again. If askUser is still true, call SecureHandoff again. Otherwise continue the task."
+                  : "Handoff cancelled. Do not guess passwords or captchas. SendToUser with what blocked you.",
+              }),
+            ),
             toolCallId: tc.id,
             name: tc.name,
           });
@@ -3198,10 +3321,12 @@ ${server.cachedTools
               });
               exchangeMessages.push({
                 role: "tool",
-                content: JSON.stringify(rejected),
+                content: redactSecrets(JSON.stringify(rejected)),
                 toolCallId: tc.id,
                 name: tc.name,
-                ...(latestScreenImage ? { images: [latestScreenImage] } : {}),
+                ...(latestScreenImage && !skipCloudScreenshot
+                  ? { images: [latestScreenImage] }
+                  : {}),
               });
               ctx.send({
                 type: "toolEnd",
@@ -3297,10 +3422,10 @@ ${server.cachedTools
 
         exchangeMessages.push({
           role: "tool",
-          content: JSON.stringify(tr.result),
+          content: redactSecrets(JSON.stringify(tr.result)),
           toolCallId: tc.id,
           name: tc.name,
-          ...(shots?.length ? { images: shots.slice(0, 1) } : {}),
+          ...(shots?.length && !skipCloudScreenshot ? { images: shots.slice(0, 1) } : {}),
         });
         ctx.send({
           type: "toolEnd",

@@ -15,3 +15,9 @@ export type {
   VMStats,
   VMStatus,
 } from "./interface.ts";
+export {
+  protectedPcPolicyDefaults,
+  routeVmExecution,
+  sandboxPolicyDefaults,
+} from "./execution-mode.ts";
+export type { VmExecutionRoute } from "./execution-mode.ts";

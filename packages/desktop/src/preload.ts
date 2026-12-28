@@ -112,6 +112,11 @@ contextBridge.exposeInMainWorld("agentOS", {
     stop: () => ipcRenderer.invoke("host:stop"),
     resume: () => ipcRenderer.invoke("host:resume"),
     retry: () => ipcRenderer.invoke("host:retry"),
+    getExecutionMode: () => ipcRenderer.invoke("execution:getMode"),
+    setExecutionMode: (mode: "sandbox" | "protected_pc") =>
+      ipcRenderer.invoke("execution:setMode", mode),
+    getPolicyRules: () => ipcRenderer.invoke("policy:getRules"),
+    setPolicyRules: (rules: unknown) => ipcRenderer.invoke("policy:setRules", rules),
     onStatus: (handler: (state: unknown) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, state: unknown) => handler(state);
       ipcRenderer.on("host:status", listener);

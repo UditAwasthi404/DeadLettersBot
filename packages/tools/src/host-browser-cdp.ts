@@ -70,6 +70,65 @@ export interface HostCdpAction {
   text?: string;
 }
 
+export async function inspectHostCdpSensitive(
+  frontWindow: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ sensitive: boolean; reason: "password" | "2fa" | "payment" | null; detail: string }> {
+  const idle = { sensitive: false, reason: null, detail: "" };
+  if (!hostBrowserCdpEnabled(env) || !looksLikeChromiumWindow(frontWindow)) return idle;
+  const endpoint = await discoverHostBrowserCdpUrl(env);
+  if (!endpoint) return idle;
+  try {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.connectOverCDP(endpoint);
+    try {
+      const page = browser.contexts()[0]?.pages()[0];
+      if (!page) return idle;
+      const url = page.url();
+      const title = await page.title().catch(() => frontWindow);
+      if (
+        (await page
+          .locator('input[type="password"]')
+          .count()
+          .catch(() => 0)) > 0
+      ) {
+        return { sensitive: true, reason: "password", detail: "input[type=password]" };
+      }
+      if (
+        (await page
+          .locator('input[autocomplete="one-time-code"]')
+          .count()
+          .catch(() => 0)) > 0
+      ) {
+        return { sensitive: true, reason: "2fa", detail: "autocomplete=one-time-code" };
+      }
+      if (
+        (await page
+          .locator('input[autocomplete="cc-number"], input[autocomplete="cc-csc"]')
+          .count()
+          .catch(() => 0)) > 0
+      ) {
+        return { sensitive: true, reason: "payment", detail: "autocomplete=cc-number|cc-csc" };
+      }
+      const blob = `${title} ${url}`;
+      if (/\b(2fa|mfa|otp|one[-\s]?time|verification code)\b/i.test(blob)) {
+        return { sensitive: true, reason: "2fa", detail: "2FA URL or title" };
+      }
+      if (/\b(checkout|payment|billing|card number)\b/i.test(blob)) {
+        return { sensitive: true, reason: "payment", detail: "payment URL or title" };
+      }
+      if (/\b(password|sign[\s-]?in|log[\s-]?in)\b/i.test(blob)) {
+        return { sensitive: true, detail: "credential URL or title", reason: "password" };
+      }
+      return idle;
+    } finally {
+      await browser.close().catch(() => undefined);
+    }
+  } catch {
+    return idle;
+  }
+}
+
 export async function tryHostBrowserCdp(
   frontWindow: string,
   action: HostCdpAction,
