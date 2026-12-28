@@ -1,16 +1,25 @@
-# Kitty — Open-Source Grok Bot Clone
+# DeadLettersBot documentation
 ## Documentation Index
 
-This folder contains the complete engineering documentation for **AgentOS**, an open-source, self-hostable clone of xAI's Grok Bot. The documentation is based on reverse-engineering of the Grok Bot harness (public host 17e335e, desktop 0.52–0.57.1), public xAI disclosures, independent runtime measurements, and comparative analysis with similar agent platforms.
-
----
-
-## Documents
+Current product documentation is grounded in `main` after the December 2026 speed upgrade and the Decision API. Start here:
 
 | Document | Purpose |
 |----------|---------|
-| [PRD.md](./PRD.md) | **Product Requirements Document** — What we're building and why. User stories, feature specs, pricing, success metrics, and roadmap. |
-| [TRD.md](./TRD.md) | **Technical Requirements Document** — Precise technical requirements for every system component, derived from reverse-engineered Grok Bot internals. API specs, data models, performance targets. |
+| [PRD.md](./PRD.md) | Product contract: dual audience, six pillars, onboarding, Simple/Pro settings, metrics, and the P0/P1/P2 roadmap. |
+| [TRD.md](./TRD.md) | Technical design: package map, grounding ladder, cache and batching, Decision API, traces, policy gateway, memory, and renderer modules. |
+| [UI_DESIGN_SPEC.md](./UI_DESIGN_SPEC.md) | Visual system, widget specs, and the CSS skin migration. |
+| [ONBOARDING_SPEC.md](./ONBOARDING_SPEC.md) | Guided three-step tour with a live Windows test. |
+| [FEATURE_MATRIX.md](./FEATURE_MATRIX.md) | Every feature marked Implemented, Built — Needs Wiring, or Planned, with file paths and acceptance checks. |
+| [PROJECT_STATUS.md](./PROJECT_STATUS.md) | December 2026 snapshot of what is wired and what is still open. |
+
+The notes below this table are earlier AgentOS design history. They are not the current product contract.
+
+---
+
+## Historical documents
+
+| Document | Purpose |
+|----------|---------|
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | **System Architecture** — Full component map, control flow diagrams, storage layer, VM/execution environment, inference layer, deployment topology, security architecture. |
 | [AGENTS.md](./AGENTS.md) | **Agents Specification** — All 4 agent types (MainBot, PeerBot, TaskSubagent, RoutineAgent): roles, prompt composition, tool access, lifecycle, inter-agent communication, security model. |
 | [BUILD_PLAN.md](./BUILD_PLAN.md) | **Build Plan** — 24-week, 4-phase implementation plan. Week-by-week tasks, monorepo structure, dependency graph, test strategy, risk register, milestones. |
@@ -88,7 +97,7 @@ Cloud VM (per account)
 
 ## Implementation Plan
 
-See [PRD.md](./PRD.md) Section 10 (Roadmap) for the phased implementation plan.
+See [PRD.md](./PRD.md) §12 for the current P0/P1/P2 roadmap, and [FEATURE_MATRIX.md](./FEATURE_MATRIX.md) for acceptance checks. The v1.0 / v1.5 / v2.0 list below is the original plan and is retained as history.
 
 **v1.0 MVP:** Cloud VM per account, bot roster, core agent loop (browser + terminal + file tools), memory, approval system, Gmail + Google Calendar connectors, Electron desktop app.
 
