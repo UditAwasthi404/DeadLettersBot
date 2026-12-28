@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { filesFromDataTransfer } from "../../clipboard-files.ts";
 import { ComposerSuggest } from "../../components/ComposerSuggest.tsx";
 import { type ComposerChip, ComposerTray } from "../../components/ComposerTray.tsx";
 import {
@@ -27,7 +28,10 @@ import {
   filterSlash,
 } from "../../composer-suggest.ts";
 import { ArrowUp, LoaderCircle, Mic, Plus, Square } from "../../design/icons/index.ts";
+import type { FileLibraryItem } from "../../file-library.ts";
+import { createUploadQueue } from "../../upload-queue.ts";
 import { useVoiceDictation } from "../voice/useVoiceDictation.ts";
+import { uploadComposerFile } from "./upload-client.ts";
 
 export type ComposerHandle = {
   setDraft: (text: string) => void;
@@ -37,6 +41,7 @@ export type ComposerHandle = {
   focus: () => void;
   getDraft: () => string;
   attachFiles: (files: FileList | File[]) => Promise<void>;
+  attachLibrary: (file: FileLibraryItem) => void;
 };
 
 export type ComposerMention = { id: string; label: string; hint: string };
@@ -73,13 +78,10 @@ type ComposerProps = {
   onError: (message: string) => void;
 };
 
-async function fileToBase64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x2000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x2000));
+function revokeChipUrls(chips: readonly ComposerChip[]) {
+  for (const chip of chips) {
+    if (chip.previewUrl) URL.revokeObjectURL(chip.previewUrl);
   }
-  return btoa(binary);
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
@@ -124,9 +126,63 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const retryFiles = useRef(new Map<string, File>());
+  const pendingRef = useRef<ComposerChip[]>([]);
   const shiftHeld = useRef(false);
   const draftOwner = useRef(conversationId);
   const skipDraftSave = useRef(false);
+  const uploadAuth = useRef({ botId, baseUrl, token });
+  uploadAuth.current = { botId, baseUrl, token };
+  const addDroppedFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
+  const uploadQueue = useRef<ReturnType<typeof createUploadQueue> | null>(null);
+  if (!uploadQueue.current) {
+    uploadQueue.current = createUploadQueue({
+      concurrency: 3,
+      run: (job, signal, onProgress) =>
+        uploadComposerFile({
+          job,
+          botId: uploadAuth.current.botId,
+          baseUrl: uploadAuth.current.baseUrl,
+          token: uploadAuth.current.token,
+          signal,
+          onProgress,
+        }),
+      onChange: (event) => {
+        setPendingFiles((current) =>
+          current.map((item) => {
+            if (item.id !== event.id) return item;
+            if (event.status === "ready" && event.result) {
+              retryFiles.current.delete(item.id);
+              return {
+                ...item,
+                ...event.result,
+                kind: item.kind,
+                previewUrl: item.previewUrl,
+                status: "ready",
+                progress: 1,
+                error: undefined,
+              };
+            }
+            if (event.status === "error") {
+              return {
+                ...item,
+                status: "error",
+                error: event.error,
+                progress: event.loaded / Math.max(1, event.total),
+              };
+            }
+            if (event.status === "cancelled") {
+              return { ...item, status: "error", error: "Upload cancelled", progress: 0 };
+            }
+            return {
+              ...item,
+              status: "uploading",
+              progress: event.total ? event.loaded / event.total : item.progress,
+            };
+          }),
+        );
+      },
+    });
+  }
   const voice = useVoiceDictation({
     onFinal: (text) => {
       if (onVoiceText) onVoiceText(text);
@@ -147,7 +203,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     },
     clear: () => {
       setDraft("");
-      setPendingFiles([]);
+      setPendingFiles((current) => {
+        revokeChipUrls(current);
+        return [];
+      });
     },
     restore: (prompt: string, attachments: ComposerChip[]) => {
       setDraft((current) => current || prompt);
@@ -156,6 +215,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     focus: () => composerRef.current?.focus(),
     getDraft: () => draft,
     attachFiles: (files) => addDroppedFiles(files),
+    attachLibrary: (file) => attachLibraryFile(file),
   }));
 
   useEffect(() => {
@@ -196,6 +256,47 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (node && !draft) node.style.height = "";
   }, [draft]);
 
+  useEffect(() => {
+    pendingRef.current = pendingFiles;
+  }, [pendingFiles]);
+
+  useEffect(() => {
+    return () => revokeChipUrls(pendingRef.current);
+  }, []);
+
+  useEffect(() => {
+    const onProgress = window.agentOS?.files?.onUploadProgress;
+    if (!onProgress) return;
+    return onProgress((event) => {
+      setPendingFiles((current) =>
+        current.map((item) =>
+          item.id === event.id && item.status === "uploading"
+            ? {
+                ...item,
+                progress: event.total ? event.loaded / event.total : item.progress,
+              }
+            : item,
+        ),
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented) return;
+      const files = filesFromDataTransfer(event.clipboardData);
+      if (!files.length) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+      event.preventDefault();
+      void addDroppedFilesRef
+        .current(files)
+        .catch((err) => onError(err instanceof Error ? err.message : String(err)));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [onError]);
+
   const composerToken = activeToken(draft, caret);
   const suggestions: ComposerSuggestion[] = composerToken
     ? composerToken.kind === "slash"
@@ -221,51 +322,56 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (item.action === "clear") onClearChat();
   }
 
-  async function uploadChip(id: string, file: File) {
-    if (!botId || !token) return;
-    try {
-      const stored = (await window.agentOS.apiRequest({
-        baseUrl,
-        token,
-        path: `/v1/bots/${botId}/attachments`,
-        method: "POST",
-        body: {
-          name: file.name || "Pasted image",
-          mimeType: file.type || "application/octet-stream",
-          dataBase64: await fileToBase64(file),
-        },
-      })) as ComposerChip;
-      retryFiles.current.delete(id);
-      setPendingFiles((current) =>
-        current.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                ...stored,
-                kind: item.kind,
-                previewUrl: item.previewUrl,
-                status: "ready",
-                error: undefined,
-              }
-            : item,
-        ),
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setPendingFiles((current) =>
-        current.map((item) =>
-          item.id === id ? { ...item, status: "error", error: message } : item,
-        ),
-      );
-    }
+  function attachLibraryFile(file: FileLibraryItem) {
+    void (async () => {
+      let uri = file.uri ?? "";
+      const attachmentId = file.attachmentId ?? file.id;
+      if (!uri && attachmentId && botId && token) {
+        try {
+          const params = new URLSearchParams({ name: file.name, mimeType: file.mimeType });
+          const stored = (await window.agentOS.apiRequest({
+            baseUrl,
+            token,
+            path: `/v1/bots/${encodeURIComponent(botId)}/attachments/${encodeURIComponent(attachmentId)}?${params}`,
+            method: "GET",
+          })) as { uri?: string };
+          uri = stored.uri ?? "";
+        } catch (err) {
+          onError(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      }
+      if (!attachmentId || !uri) {
+        onError("That library file is not ready to attach.");
+        return;
+      }
+      setPendingFiles((current) => {
+        if (current.some((chip) => chip.id === attachmentId || chip.uri === uri)) {
+          return current;
+        }
+        return [
+          ...current,
+          {
+            id: attachmentId,
+            name: file.name,
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes,
+            uri,
+            kind: file.mimeType.startsWith("image/") ? "image" : "file",
+            status: "ready",
+          },
+        ];
+      });
+    })();
   }
 
   async function addDroppedFiles(files: FileList | File[]) {
+    addDroppedFilesRef.current = addDroppedFiles;
     if (!botId || !token) {
       onError("Connect and choose a bot before attaching files.");
       return;
     }
-    let used = pendingFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
+    let used = pendingRef.current.reduce((sum, file) => sum + file.sizeBytes, 0);
     for (const file of Array.from(files)) {
       const name = file.name || "Pasted image";
       const reason = attachmentRejectReason(name, file.size, used);
@@ -289,11 +395,20 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           kind: previewUrl ? "image" : "file",
           previewUrl,
           status: "uploading",
+          progress: 0.04,
         },
       ]);
-      void uploadChip(id, file);
+      uploadQueue.current?.enqueue({
+        id,
+        name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        file,
+        path: window.agentOS?.files?.pathForFile?.(file),
+      });
     }
   }
+  addDroppedFilesRef.current = addDroppedFiles;
 
   function addTextChip(text: string) {
     const id = crypto.randomUUID();
@@ -331,6 +446,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }
 
   function removeChip(id: string) {
+    uploadQueue.current?.cancel(id);
     setPendingFiles((current) => {
       const chip = current.find((item) => item.id === id);
       if (chip?.previewUrl) URL.revokeObjectURL(chip.previewUrl);
@@ -346,7 +462,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if ((!prompt && pendingFiles.length === 0) || !botId) return;
     onSubmit(prompt, pendingFiles);
     setDraft("");
-    setPendingFiles([]);
+    setPendingFiles((current) => {
+      revokeChipUrls(current);
+      return [];
+    });
   }
 
   const idleStop = Boolean(activeRun) && !draft.trim() && pendingFiles.length === 0;
@@ -388,15 +507,30 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <ComposerTray
           chips={pendingFiles}
           onRemove={removeChip}
+          onCancel={(id) => {
+            uploadQueue.current?.cancel(id);
+          }}
           onRetry={(id) => {
             const file = retryFiles.current.get(id);
             if (!file) return;
             setPendingFiles((current) =>
               current.map((item) =>
-                item.id === id ? { ...item, status: "uploading", error: undefined } : item,
+                item.id === id
+                  ? { ...item, status: "uploading", error: undefined, progress: 0.04 }
+                  : item,
               ),
             );
-            void uploadChip(id, file);
+            if (uploadQueue.current?.get(id)) uploadQueue.current.retry(id);
+            else {
+              uploadQueue.current?.enqueue({
+                id,
+                name: file.name || "Pasted image",
+                mimeType: file.type || "application/octet-stream",
+                sizeBytes: file.size,
+                file,
+                path: window.agentOS?.files?.pathForFile?.(file),
+              });
+            }
           }}
           onEditText={(chip) => {
             if (!chip.text) return;
@@ -431,28 +565,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onPaste={(event) => {
             const data = event.clipboardData;
-            const files: File[] = [];
-            const push = (file: File | null) => {
-              if (!file) return;
-              if (
-                files.some(
-                  (existing) =>
-                    existing.name === file.name &&
-                    existing.size === file.size &&
-                    existing.type === file.type &&
-                    existing.lastModified === file.lastModified,
-                )
-              ) {
-                return;
-              }
-              files.push(file);
-            };
-            if (data.files) for (const file of Array.from(data.files)) push(file);
-            if (data.items) {
-              for (const item of Array.from(data.items)) {
-                if (item.kind === "file") push(item.getAsFile());
-              }
-            }
+            const files = filesFromDataTransfer(data);
             const plain = data.getData("text/plain") ?? "";
             const kind = classifyPaste({
               shiftKey: shiftHeld.current,

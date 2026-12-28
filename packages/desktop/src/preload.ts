@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
   PetBridgeEvent,
   PetSettings,
@@ -226,6 +226,54 @@ contextBridge.exposeInMainWorld("agentOS", {
     save: (file: { name: string; dataBase64: string }) =>
       ipcRenderer.invoke("files:save", file) as Promise<{ path: string }>,
     reveal: (path: string) => ipcRenderer.invoke("files:reveal", path) as Promise<void>,
+    pathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return "";
+      }
+    },
+    upload: (payload: {
+      id: string;
+      botId: string;
+      baseUrl: string;
+      token: string;
+      name: string;
+      mimeType: string;
+      sizeBytes: number;
+      path?: string;
+      bytes?: ArrayBuffer;
+    }) =>
+      ipcRenderer.invoke("files:upload", payload) as Promise<{
+        id: string;
+        name: string;
+        mimeType: string;
+        sizeBytes: number;
+        uri: string;
+      }>,
+    cancelUpload: (id: string) => ipcRenderer.invoke("files:upload-cancel", id) as Promise<void>,
+    onUploadProgress: (
+      handler: (event: { id: string; loaded: number; total: number; status: string }) => void,
+    ) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        payload: { id: string; loaded: number; total: number; status: string },
+      ) => handler(payload);
+      ipcRenderer.on("files:upload-progress", listener);
+      return () => ipcRenderer.removeListener("files:upload-progress", listener);
+    },
+    library: {
+      list: (botId?: string) => ipcRenderer.invoke("files:library-list", botId) as Promise<unknown>,
+      ingest: (files: unknown) =>
+        ipcRenderer.invoke("files:library-ingest", files) as Promise<unknown>,
+      rename: (id: string, name: string) =>
+        ipcRenderer.invoke("files:library-rename", id, name) as Promise<unknown>,
+      delete: (id: string) => ipcRenderer.invoke("files:library-delete", id) as Promise<unknown>,
+      restore: (id: string) => ipcRenderer.invoke("files:library-restore", id) as Promise<unknown>,
+      preview: (id: string) => ipcRenderer.invoke("files:library-preview", id) as Promise<unknown>,
+      reveal: (id: string) => ipcRenderer.invoke("files:library-reveal", id) as Promise<void>,
+      open: (id: string) => ipcRenderer.invoke("files:library-open", id) as Promise<void>,
+    },
   },
   onStatus: (handler: (status: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: string) => handler(status);

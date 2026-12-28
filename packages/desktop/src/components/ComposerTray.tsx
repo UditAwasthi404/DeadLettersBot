@@ -14,16 +14,24 @@ export type ComposerChip = PromptExtra & {
   lineCount?: number;
   status?: "uploading" | "ready" | "error";
   error?: string;
+  progress?: number;
 };
 
 type ComposerTrayProps = {
   chips: readonly ComposerChip[];
   onRemove: (id: string) => void;
   onRetry?: (id: string) => void;
+  onCancel?: (id: string) => void;
   onEditText?: (chip: ComposerChip) => void;
 };
 
-export function ComposerTray({ chips, onRemove, onRetry, onEditText }: ComposerTrayProps) {
+export function ComposerTray({
+  chips,
+  onRemove,
+  onRetry,
+  onCancel,
+  onEditText,
+}: ComposerTrayProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   if (!chips.length && !zoom) return null;
@@ -58,6 +66,15 @@ export function ComposerTray({ chips, onRemove, onRetry, onEditText }: ComposerT
             >
               {chip.kind === "link" && chip.text ? hostFromUrl(chip.text) : chip.name}
             </button>
+            {chip.status === "uploading" ? (
+              <button
+                type="button"
+                className="attachment-text-action"
+                onClick={() => onCancel?.(chip.id)}
+              >
+                Cancel
+              </button>
+            ) : null}
             {chip.status === "error" ? (
               <button
                 type="button"
@@ -85,6 +102,14 @@ export function ComposerTray({ chips, onRemove, onRetry, onEditText }: ComposerT
               <X size={12} aria-hidden="true" />
             </button>
             {expanded && chip.text ? <pre className="attachment-expanded">{chip.text}</pre> : null}
+            {chip.status === "uploading" ? (
+              <progress
+                className="attachment-progress"
+                max={100}
+                value={Math.round((chip.progress ?? 0) * 100)}
+                aria-label={`Uploading ${chip.name}`}
+              />
+            ) : null}
             {chip.error ? <p className="attachment-error">{chip.error}</p> : null}
           </article>
         );
