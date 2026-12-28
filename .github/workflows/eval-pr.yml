@@ -1,0 +1,28 @@
+name: PR eval (Tier 1)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tier1:
+    name: Deterministic Tier 1 eval
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: pnpm install --frozen-lockfile
+      - name: Tier 1 golden traces, injection, and safety gates
+        run: pnpm eval:pr
+      - name: Windows mini-suite mock
+        run: pnpm eval:windows-mini

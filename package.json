@@ -18,6 +18,9 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "eval:suite": "node scripts/run-eval-suite.mjs",
+    "eval:pr": "bun bench/eval-pr.ts",
+    "eval:windows-mini": "bun bench/run-suite.ts --mode mock",
+    "eval:replay": "bun bench/replay-trace.ts",
     "api:types": "pnpm --filter @agentos/sdk generate:api-types",
     "db:generate": "pnpm --filter @agentos/shared db:generate",
     "db:migrate": "pnpm --filter @agentos/shared db:migrate"

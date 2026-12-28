@@ -19,6 +19,19 @@ export {
   isExecutionMode,
   parseExecutionMode,
 } from "./execution.ts";
+export type {
+  DlbTraceBundle,
+  DlbTraceDecisionRoute,
+  DlbTraceDiffSummary,
+  DlbTraceGrounding,
+  DlbTraceGroundingBreakdown,
+  DlbTraceManifest,
+  DlbTraceOutcome,
+  DlbTracePolicyRecord,
+  DlbTraceStep,
+  DlbTraceTimings,
+} from "./dlbtrace.ts";
+export { DLBTRACE_SCHEMA_VERSION } from "./dlbtrace.ts";
 export type { BotConfig, ToolCategory } from "./config.ts";
 export type {
   ModelImage,

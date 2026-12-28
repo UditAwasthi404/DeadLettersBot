@@ -1,0 +1,32 @@
+{
+  "suite": "release",
+  "k": 1,
+  "tasks": 2,
+  "passAt1": 1,
+  "passAtK": 1,
+  "meanStepsPerSuccess": 6,
+  "p95LatencyMs": 1200,
+  "cacheHitRate": 0.5,
+  "totalTokens": 0,
+  "costUsd": 0,
+  "rows": [
+    {
+      "taskId": "osworld-sample",
+      "successes": 1,
+      "trials": 1,
+      "steps": 5,
+      "latencyMs": [900],
+      "cacheHits": 1,
+      "cacheLookups": 1
+    },
+    {
+      "taskId": "waa-sample",
+      "successes": 1,
+      "trials": 1,
+      "steps": 7,
+      "latencyMs": [1200],
+      "cacheHits": 0,
+      "cacheLookups": 1
+    }
+  ]
+}

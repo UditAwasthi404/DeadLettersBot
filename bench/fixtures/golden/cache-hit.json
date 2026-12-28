@@ -1,0 +1,22 @@
+{
+  "id": "golden-cache-hit",
+  "runId": "golden-cache-hit",
+  "taskPrompt": "Click Save in Notepad",
+  "executionMode": "protected_pc",
+  "outcome": "pass",
+  "expectedActions": ["click"],
+  "steps": [
+    {
+      "prompt": "Click Save",
+      "args": { "action": "click", "element": "Save" },
+      "diff": { "added": [], "removed": [], "renamed": [] },
+      "grounding": "cache",
+      "groundingTier": 1,
+      "cacheHit": true,
+      "policy": { "tier": 1, "decision": "allow", "reason": "cached host click" },
+      "timings": { "capture_ms": 0, "uia_ms": 6, "ttft_ms": 0, "exec_ms": 12 },
+      "action": { "action": "click", "element": "Save" },
+      "outcome": { "ok": true, "status": "clicked" }
+    }
+  ]
+}
