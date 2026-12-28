@@ -101,6 +101,34 @@ declare global {
         delete(id: string): Promise<boolean>;
         clearWorking(sessionId?: string): Promise<unknown>;
       };
+      onboarding?: {
+        detectOllama(): Promise<
+          | { ok: true; model: string }
+          | { ok: false; reason: "no_ollama" | "no_model" | "offline" | "timeout" }
+        >;
+        detectDocker(): Promise<boolean>;
+        probeKey(
+          key: string,
+          provider: string,
+        ): Promise<
+          | { ok: true; provider: string; model: string }
+          | {
+              ok: false;
+              errorClass: "auth" | "rate_limit" | "offline" | "timeout" | "unknown";
+              message: string;
+            }
+        >;
+      };
+      companion?: {
+        publishState(state: { narration: string; running: boolean; paused: boolean }): void;
+        onState(
+          handler: (state: { narration: string; running: boolean; paused: boolean }) => void,
+        ): () => void;
+        control(action: "pause" | "resume" | "takeover" | "stop"): Promise<void>;
+        onControl(handler: (action: "pause" | "resume" | "takeover" | "stop") => void): () => void;
+        dictate(text: string): Promise<void>;
+        onDictate(handler: (text: string) => void): () => void;
+      };
       notify?(title: string, body: string): Promise<void>;
       crash?: {
         setEnabled(enabled: boolean): Promise<void>;

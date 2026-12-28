@@ -83,11 +83,14 @@ function readPositions(path: string): PetPositionFile {
   }
 }
 
+const PILL_WIDTH = 440;
+const PILL_HEIGHT = 56;
+
 function clampPosition(
   position: PetPosition,
   area: Rectangle,
-  width = 160,
-  height = 160,
+  width = PILL_WIDTH,
+  height = PILL_HEIGHT,
 ): PetPosition {
   return {
     x: Math.min(Math.max(position.x, area.x), area.x + area.width - width),
@@ -351,6 +354,10 @@ export class PetWindow {
     this.updateTrayMenu();
   }
 
+  publishCompanionState(state: unknown): void {
+    this.ensureWindow().webContents.send("companion:state", state);
+  }
+
   private publish(event: PetBridgeEvent): void {
     this.petWindow?.webContents.send("pet:event", event);
   }
@@ -526,8 +533,8 @@ export class PetWindow {
         : screen.getPrimaryDisplay());
     const saved = this.positions.positions[String(display.id)];
     const position = saved ?? {
-      x: display.workArea.x + display.workArea.width - 176,
-      y: display.workArea.y + display.workArea.height - 168,
+      x: display.workArea.x + display.workArea.width - PILL_WIDTH - 16,
+      y: display.workArea.y + display.workArea.height - PILL_HEIGHT - 16,
     };
     return { display, position: clampPosition(position, display.workArea) };
   }
@@ -537,8 +544,8 @@ export class PetWindow {
     const { position } = this.primaryPosition();
     this.petWindow = new BrowserWindow({
       title: "DeadLetterBot",
-      width: 160,
-      height: 160,
+      width: PILL_WIDTH,
+      height: PILL_HEIGHT,
       x: position.x,
       y: position.y,
       frame: false,
@@ -641,18 +648,21 @@ export class PetWindow {
   private setExpanded(expanded: boolean): void {
     this.expanded = expanded;
     const window = this.ensureWindow();
-    const width = expanded ? 330 : 160;
-    const height = expanded ? 390 : 160;
+    const width = expanded ? PILL_WIDTH : PILL_WIDTH;
+    const height = expanded ? 88 : PILL_HEIGHT;
     const current = window.getBounds();
-    const idleX = current.x + current.width - 160;
-    const idleY = current.y + current.height - 160;
+    const idleX = current.x + current.width - PILL_WIDTH;
+    const idleY = current.y + current.height - PILL_HEIGHT;
     const display = screen.getDisplayNearestPoint({
       x: current.x + current.width / 2,
       y: current.y + current.height / 2,
     });
     const area = display.workArea;
-    const x = Math.min(Math.max(idleX + 160 - width, area.x), area.x + area.width - width);
-    const y = Math.min(Math.max(idleY + 160 - height, area.y), area.y + area.height - height);
+    const x = Math.min(Math.max(idleX + PILL_WIDTH - width, area.x), area.x + area.width - width);
+    const y = Math.min(
+      Math.max(idleY + PILL_HEIGHT - height, area.y),
+      area.y + area.height - height,
+    );
     window.setBounds({ x, y, width, height }, false);
     this.interactive = false;
     window.setIgnoreMouseEvents(false, { forward: true });
@@ -757,11 +767,14 @@ export class PetWindow {
     this.dragging = null;
     if (!wasDragging || !this.petWindow || this.petWindow.isDestroyed()) return;
     const bounds = this.petWindow.getBounds();
-    let idle = { x: bounds.x + bounds.width - 160, y: bounds.y + bounds.height - 160 };
+    let idle = {
+      x: bounds.x + bounds.width - PILL_WIDTH,
+      y: bounds.y + bounds.height - PILL_HEIGHT,
+    };
     const display = screen.getDisplayNearestPoint({ x: idle.x + 80, y: idle.y + 80 });
     const area = display.workArea;
-    const right = area.x + area.width - 160;
-    const bottom = area.y + area.height - 160;
+    const right = area.x + area.width - PILL_WIDTH;
+    const bottom = area.y + area.height - PILL_HEIGHT;
     if (idle.x < area.x + 24) idle.x = area.x;
     else if (idle.x > right - 24) idle.x = right;
     if (idle.y < area.y + 24) idle.y = area.y;
@@ -781,10 +794,10 @@ export class PetWindow {
       y: bounds.y + bounds.height / 2,
     });
     const idle = this.positions.positions[String(display.id)] ?? { x: bounds.x, y: bounds.y };
-    const width = this.expanded ? 330 : 160;
-    const height = this.expanded ? 390 : 160;
+    const width = PILL_WIDTH;
+    const height = this.expanded ? 88 : PILL_HEIGHT;
     const pos = clampPosition(
-      { x: idle.x + 160 - width, y: idle.y + 160 - height },
+      { x: idle.x + PILL_WIDTH - width, y: idle.y + PILL_HEIGHT - height },
       display.workArea,
       width,
       height,
@@ -799,10 +812,10 @@ export class PetWindow {
     this.positions.activeDisplayId = String(display.id);
     this.scheduleSavePositions();
     const window = this.ensureWindow();
-    const width = this.expanded ? 330 : 160;
-    const height = this.expanded ? 390 : 160;
+    const width = PILL_WIDTH;
+    const height = this.expanded ? 88 : PILL_HEIGHT;
     window.setBounds(
-      { x: position.x + 160 - width, y: position.y + 160 - height, width, height },
+      { x: position.x + PILL_WIDTH - width, y: position.y + PILL_HEIGHT - height, width, height },
       false,
     );
   }

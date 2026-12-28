@@ -179,6 +179,41 @@ contextBridge.exposeInMainWorld("agentOS", {
     delete: (id: string) => ipcRenderer.invoke("memory:delete", id),
     clearWorking: (sessionId?: string) => ipcRenderer.invoke("memory:clearWorking", sessionId),
   },
+  onboarding: {
+    detectOllama: () => ipcRenderer.invoke("onboarding:detectOllama"),
+    detectDocker: () => ipcRenderer.invoke("onboarding:detectDocker"),
+    probeKey: (key: string, provider: string) =>
+      ipcRenderer.invoke("onboarding:probeKey", key, provider),
+  },
+  companion: {
+    publishState: (state: unknown) => ipcRenderer.send("companion:publish-state", state),
+    onState: (
+      handler: (state: { narration: string; running: boolean; paused: boolean }) => void,
+    ) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        state: { narration: string; running: boolean; paused: boolean },
+      ) => handler(state);
+      ipcRenderer.on("companion:state", listener);
+      return () => ipcRenderer.removeListener("companion:state", listener);
+    },
+    control: (action: "pause" | "resume" | "takeover" | "stop") =>
+      ipcRenderer.invoke("companion:control", action),
+    onControl: (handler: (action: "pause" | "resume" | "takeover" | "stop") => void) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        action: "pause" | "resume" | "takeover" | "stop",
+      ) => handler(action);
+      ipcRenderer.on("companion:control", listener);
+      return () => ipcRenderer.removeListener("companion:control", listener);
+    },
+    dictate: (text: string) => ipcRenderer.invoke("companion:dictate", text),
+    onDictate: (handler: (text: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, text: string) => handler(text);
+      ipcRenderer.on("companion:dictate", listener);
+      return () => ipcRenderer.removeListener("companion:dictate", listener);
+    },
+  },
   notify: (title: string, body: string) =>
     ipcRenderer.invoke("app:notify", title, body) as Promise<void>,
   crash: {

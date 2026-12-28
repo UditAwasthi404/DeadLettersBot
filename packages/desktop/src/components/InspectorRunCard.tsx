@@ -8,6 +8,7 @@ export function InspectorRunCard({
   onStop,
   onTogglePause,
   onSaveRoutine,
+  onSaveSkill,
   onScheduleDaily,
   onHideSuggestions,
 }: {
@@ -18,10 +19,11 @@ export function InspectorRunCard({
   onStop: () => void;
   onTogglePause: () => void;
   onSaveRoutine?: () => void;
+  onSaveSkill?: () => void;
   onScheduleDaily?: () => void;
   onHideSuggestions?: () => void;
 }) {
-  const suggestions = !running && onSaveRoutine && onScheduleDaily;
+  const suggestions = !running && (onSaveRoutine || onSaveSkill);
   return (
     <>
       <section className="sp-agent-section">
@@ -34,7 +36,11 @@ export function InspectorRunCard({
           {running ? (
             <div className="inspector-run-actions">
               <button type="button" onClick={onTogglePause}>
-                {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+                {paused ? (
+                  <Play size={14} aria-hidden="true" />
+                ) : (
+                  <Pause size={14} aria-hidden="true" />
+                )}
                 {paused ? "Resume" : "Pause"}
               </button>
               <button type="button" onClick={onStop}>
@@ -56,13 +62,22 @@ export function InspectorRunCard({
             ) : null}
           </div>
           <div className="sp-agent-card inspector-run-actions">
-            <button type="button" onClick={onSaveRoutine}>
-              <ListChecks size={14} aria-hidden="true" />
-              Save as routine
-            </button>
-            <button type="button" onClick={onScheduleDaily}>
-              Schedule daily
-            </button>
+            {onSaveSkill ? (
+              <button type="button" onClick={onSaveSkill}>
+                Save as Skill
+              </button>
+            ) : null}
+            {onSaveRoutine ? (
+              <button type="button" onClick={onSaveRoutine}>
+                <ListChecks size={14} aria-hidden="true" />
+                Save as routine
+              </button>
+            ) : null}
+            {onScheduleDaily ? (
+              <button type="button" onClick={onScheduleDaily}>
+                Schedule daily
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}
