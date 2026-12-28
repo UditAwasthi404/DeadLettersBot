@@ -265,6 +265,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/skills/from-run": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Compile a verified run into a reusable skill */
+    post: operations["postV1SkillsFromRun"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/skills/draft": {
     parameters: {
       query?: never;
@@ -312,6 +329,23 @@ export interface paths {
     put?: never;
     /** Create a routine */
     post: operations["postV1Routines"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/routines/parse-schedule": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Compile a plain-English schedule into cron or an interval */
+    post: operations["postV1RoutinesParseSchedule"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2390,6 +2424,97 @@ export interface operations {
       };
     };
   };
+  postV1SkillsFromRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name?: string;
+          description?: string;
+          ownerBotId?: string;
+          /** @enum {string} */
+          sensitivePolicy?: "refuse" | "strip";
+          parameters?: {
+            [key: string]: string;
+          };
+          run?: unknown;
+          teach?: {
+            domain?: string;
+            goal?: string;
+            events?: {
+              action: string;
+              label?: string;
+              value?: string;
+              url?: string;
+            }[];
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Compile a verified run into a reusable skill */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            id: string;
+            name: string;
+            description: string;
+            steps: {
+              instruction: string;
+              approvalRequired?: boolean;
+              /** @enum {string} */
+              onError?: "stop" | "retry" | "skip" | "notify_user" | "custom_prompt";
+              maxAttempts?: number;
+              customPrompt?: string;
+            }[];
+            version: number;
+            ownerBotId: string | null;
+          };
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+    };
+  };
   postV1SkillsDraft: {
     parameters: {
       query?: never;
@@ -2716,7 +2841,7 @@ export interface operations {
           botId: string;
           skillId: string;
           name: string;
-          trigger:
+          trigger?:
             | {
                 /** @enum {string} */
                 type: "cron";
@@ -2746,6 +2871,7 @@ export interface operations {
                 query?: string;
                 calendarId?: string;
               };
+          schedulePhrase?: string;
           enabled?: boolean;
           /** @enum {string} */
           onError?: "notify_user" | "retry" | "pause";
@@ -2806,6 +2932,75 @@ export interface operations {
               updatedAt: string;
             };
             webhookSecret?: string;
+          };
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+    };
+  };
+  postV1RoutinesParseSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          phrase: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Compile a plain-English schedule into cron or an interval */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @enum {boolean} */
+            ok: true;
+            /** @enum {string} */
+            kind: "cron" | "interval";
+            phrase: string;
+            cron?: string;
+            intervalMs?: number;
+            nextRunAt: string | null;
+            summary: string;
           };
         };
       };
@@ -2946,6 +3141,7 @@ export interface operations {
                 query?: string;
                 calendarId?: string;
               };
+          schedulePhrase?: string;
           enabled?: boolean;
           /** @enum {string} */
           onError?: "notify_user" | "retry" | "pause";

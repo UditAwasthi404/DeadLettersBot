@@ -5,8 +5,8 @@
  * B4 — Behavior Best-of-N (opt-in budget).
  */
 
-import { induceRecipe, type InducedRecipe, provenanceFor } from "./workflow-memory.ts";
 import type { FlowStep } from "./agent-harness.ts";
+import { type InducedRecipe, induceRecipe, provenanceFor } from "./workflow-memory.ts";
 
 export interface TeachEvent {
   action: string;
@@ -28,6 +28,10 @@ export class TeachRecorder {
 
   record(event: TeachEvent): void {
     this.events.push(event);
+  }
+
+  recordedEvents(): TeachEvent[] {
+    return this.events.map((event) => ({ ...event }));
   }
 
   toRecipe(): InducedRecipe | null {
@@ -62,24 +66,27 @@ export function lookaheadCritic(
 ): LookaheadCandidate[] {
   const goal = context.subgoal.toLowerCase();
   const outline = context.outline.toLowerCase();
-  return candidates.slice(0, 3).map((c, i) => {
-    const blob = `${c.action} ${c.detail ?? ""}`.toLowerCase();
-    let score = 0.2;
-    const words = goal.split(/\s+/).filter((w) => w.length >= 4);
-    for (const w of words) {
-      if (blob.includes(w)) score += 0.2;
-      if (outline.includes(w) && blob.includes(w)) score += 0.15;
-    }
-    if (/submit|send|pay|delete/i.test(blob) && !/submit|send|pay|delete/i.test(goal)) {
-      score -= 0.4;
-    }
-    return {
-      id: `c${i + 1}`,
-      action: c.action,
-      score: Math.max(0, Math.min(1, score)),
-      reason: score >= 0.5 ? "Aligns with subgoal" : "Weak match; prefer safer option",
-    };
-  }).sort((a, b) => b.score - a.score);
+  return candidates
+    .slice(0, 3)
+    .map((c, i) => {
+      const blob = `${c.action} ${c.detail ?? ""}`.toLowerCase();
+      let score = 0.2;
+      const words = goal.split(/\s+/).filter((w) => w.length >= 4);
+      for (const w of words) {
+        if (blob.includes(w)) score += 0.2;
+        if (outline.includes(w) && blob.includes(w)) score += 0.15;
+      }
+      if (/submit|send|pay|delete/i.test(blob) && !/submit|send|pay|delete/i.test(goal)) {
+        score -= 0.4;
+      }
+      return {
+        id: `c${i + 1}`,
+        action: c.action,
+        score: Math.max(0, Math.min(1, score)),
+        reason: score >= 0.5 ? "Aligns with subgoal" : "Weak match; prefer safer option",
+      };
+    })
+    .sort((a, b) => b.score - a.score);
 }
 
 /** B5 — allow only pure data transforms in a sandbox (no network, no fs escape). */
@@ -87,7 +94,9 @@ export function runScriptSandbox(
   code: string,
   input: { csv?: string; json?: unknown },
 ): { ok: boolean; result?: unknown; error?: string } {
-  if (/require\s*\(|import\s+|process\.|fetch\s*\(|child_process|fs\.|net\.|eval\s*\(/i.test(code)) {
+  if (
+    /require\s*\(|import\s+|process\.|fetch\s*\(|child_process|fs\.|net\.|eval\s*\(/i.test(code)
+  ) {
     return { ok: false, error: "run_script blocked: disallowed API in sandbox." };
   }
   try {

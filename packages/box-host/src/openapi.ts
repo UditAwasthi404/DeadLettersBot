@@ -174,7 +174,8 @@ const CreateRoutine = z.object({
   botId: z.string(),
   skillId: z.string(),
   name: z.string().trim().min(1).max(120),
-  trigger: RoutineTrigger,
+  trigger: RoutineTrigger.optional(),
+  schedulePhrase: z.string().trim().min(1).max(200).optional(),
   enabled: z.boolean().optional(),
   onError: z.enum(["notify_user", "retry", "pause"]).optional(),
 });
@@ -567,6 +568,39 @@ add({
 });
 add({
   method: "post",
+  path: "/v1/skills/from-run",
+  summary: "Compile a verified run into a reusable skill",
+  body: z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    description: z.string().max(2000).optional(),
+    ownerBotId: z.string().optional(),
+    sensitivePolicy: z.enum(["refuse", "strip"]).optional(),
+    parameters: z.record(z.string(), z.string()).optional(),
+    run: z.unknown().optional(),
+    teach: z
+      .object({
+        domain: z.string().optional(),
+        goal: z.string().optional(),
+        events: z
+          .array(
+            z.object({
+              action: z.string(),
+              label: z.string().optional(),
+              value: z.string().optional(),
+              url: z.string().optional(),
+            }),
+          )
+          .min(1)
+          .max(200)
+          .optional(),
+      })
+      .optional(),
+  }),
+  response: Skill,
+  status: 201,
+});
+add({
+  method: "post",
   path: "/v1/skills/draft",
   summary: "Draft a skill from a task description or browser recording",
   body: z.union([
@@ -591,6 +625,21 @@ add({
   response: Deleted,
 });
 add({ method: "get", path: "/v1/routines", summary: "List routines", response: z.array(Routine) });
+add({
+  method: "post",
+  path: "/v1/routines/parse-schedule",
+  summary: "Compile a plain-English schedule into cron or an interval",
+  body: z.object({ phrase: z.string().trim().min(1).max(200) }),
+  response: z.object({
+    ok: z.literal(true),
+    kind: z.enum(["cron", "interval"]),
+    phrase: z.string(),
+    cron: z.string().optional(),
+    intervalMs: z.number().optional(),
+    nextRunAt: z.string().nullable(),
+    summary: z.string(),
+  }),
+});
 add({
   method: "post",
   path: "/v1/routines",

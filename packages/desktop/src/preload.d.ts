@@ -72,6 +72,35 @@ declare global {
       perf?: {
         appendRun(record: unknown): Promise<void>;
       };
+      skills?: {
+        list(): Promise<unknown>;
+        search(query: string): Promise<unknown>;
+        get(id: string): Promise<unknown>;
+        save(payload: unknown): Promise<unknown>;
+        update(id: string, patch: unknown): Promise<unknown>;
+        delete(id: string): Promise<boolean>;
+        compile(payload: unknown): Promise<unknown>;
+        run(id: string, params?: Record<string, string>): Promise<unknown>;
+      };
+      routines?: {
+        list(): Promise<unknown>;
+        get(id: string): Promise<unknown>;
+        save(payload: unknown): Promise<unknown>;
+        update(id: string, patch: unknown): Promise<unknown>;
+        delete(id: string): Promise<boolean>;
+        parseSchedule(phrase: string): Promise<unknown>;
+        history(id: string): Promise<unknown>;
+        run(id: string): Promise<unknown>;
+      };
+      memory?: {
+        list(layer?: "working" | "semantic" | "procedural"): Promise<unknown>;
+        search(query: string, layer?: "working" | "semantic" | "procedural"): Promise<unknown>;
+        save(payload: unknown): Promise<unknown>;
+        update(id: string, patch: unknown): Promise<unknown>;
+        pin(id: string, pinned?: boolean): Promise<unknown>;
+        delete(id: string): Promise<boolean>;
+        clearWorking(sessionId?: string): Promise<unknown>;
+      };
       notify?(title: string, body: string): Promise<void>;
       crash?: {
         setEnabled(enabled: boolean): Promise<void>;
