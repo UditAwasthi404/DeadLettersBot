@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   type ActivityStatus,
   type TranscriptItem,
@@ -19,7 +19,7 @@ type ActivityGroupProps = {
   defaultOpen?: boolean;
 };
 
-export function ActivityGroup({
+function ActivityGroupView({
   steps,
   status = "done",
   durationMs,
@@ -98,6 +98,8 @@ export function ActivityGroup({
     </article>
   );
 }
+
+export const ActivityGroup = memo(ActivityGroupView);
 
 /** Hook helper for exit animation timing (fade ~180ms). */
 export function useActivityExit(visible: boolean, onGone?: () => void): boolean {

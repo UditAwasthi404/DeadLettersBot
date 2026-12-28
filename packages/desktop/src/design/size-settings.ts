@@ -1,7 +1,7 @@
 export const STORAGE_SIZE_SETTINGS = "agentos:size-settings";
 
-/** Matches `--font-scale` in tokens.css. */
-export const BASE_FONT_SCALE = 1.3;
+/** Matches `--font-scale` in tokens.css. Default multiplier is 1. */
+export const BASE_FONT_SCALE = 1;
 
 export type SizeSettings = {
   uiScale: number;

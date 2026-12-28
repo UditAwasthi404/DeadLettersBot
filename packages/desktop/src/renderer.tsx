@@ -4,14 +4,13 @@ import {
   Button,
   Dialog,
   DropdownMenu,
-  Popover,
   Select,
   Tabs,
   TextArea,
   TextField,
 } from "@radix-ui/themes";
 import * as React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ClerkBridge } from "./ClerkBoundary.tsx";
 import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
@@ -33,50 +32,24 @@ import {
 import { AppButton } from "./components/AppButton.tsx";
 import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
-import { ComposerSuggest } from "./components/ComposerSuggest.tsx";
-import { type ComposerChip, ComposerTray } from "./components/ComposerTray.tsx";
-import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
+import type { DuoSidebarConversation } from "./components/DuoSidebar.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
-import { GlassAppearance } from "./components/GlassAppearance.tsx";
-import { SizeSettings } from "./components/SizeSettings.tsx";
-import { applySizeSettings, readSizeSettings } from "./design/size-settings.ts";
-import { mirrorAppearanceToCompanion } from "./design/companion-mirror.ts";
 import { HostControlCard } from "./components/HostControlCard.tsx";
 import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
 import { LibraryFiles } from "./components/LibraryFiles.tsx";
 import { Onboarding } from "./components/Onboarding.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
-import { PersonalizationPickers } from "./components/PersonalizationPickers.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
 import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
 import { Skeleton } from "./components/Skeleton.tsx";
-import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
 import { ToastStack } from "./components/Toast.tsx";
-import { TranscriptView } from "./components/TranscriptView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
-import {
-  attachmentRejectReason,
-  classifyPaste,
-  composeOutgoingPrompt,
-  composerBoxHeight,
-  draftStorageKey,
-  hostFromUrl,
-  lineCount,
-  pastedTextLabel,
-  visibleOutgoingText,
-} from "./composer-paste.ts";
-import {
-  type ComposerSuggestion,
-  type ComposerSurface,
-  activeToken,
-  applyToken,
-  filterMentions,
-  filterSlash,
-  withComposerMode,
-} from "./composer-suggest.ts";
+import { composeOutgoingPrompt, visibleOutgoingText } from "./composer-paste.ts";
+import { type ComposerSurface, withComposerMode } from "./composer-suggest.ts";
 import type { ConversationListItem } from "./conversation-buckets.ts";
+import { mirrorAppearanceToCompanion } from "./design/companion-mirror.ts";
 import {
   AlertTriangle,
   ArrowDown,
@@ -110,6 +83,65 @@ import {
   Webhook,
   X,
 } from "./design/icons/index.ts";
+import { applySizeSettings, readSizeSettings } from "./design/size-settings.ts";
+import { LiveStage } from "./features/activity/LiveStage.tsx";
+import {
+  AppSelect,
+  type AutoReviewRule,
+  type Bot,
+  CONNECTOR_CARDS,
+  type ChatItem,
+  type ConfirmationDialogState,
+  type ConnectorItem,
+  type ConversationCacheEntry,
+  type Frame,
+  type LocalPolicy,
+  type McpServerItem,
+  type MemoryEntry,
+  type MemoryEvidenceEntry,
+  type MemoryReviewSuggestion,
+  type PendingAttachment,
+  type PermissionLevel,
+  type RoutineItem,
+  type RoutineRunItem,
+  type SkillItem,
+  type SkillStepDraft,
+  type SubagentItem,
+  type WebhookDeliveryItem,
+  type WebhookEventName,
+  type WebhookSubscriptionItem,
+  agentAccent,
+  clerkPublishableKey,
+  connectorEventTriggerFromDraft,
+  connectorServiceLabel,
+  cronPreview,
+  exactToolPattern,
+  gatewayHost,
+  isAccountEmail,
+  isLocalPolicy,
+  providerLabel,
+  routineTriggerLabel,
+  screenErrorMessage,
+  subagentToolLabels,
+} from "./features/app-runtime.tsx";
+import { ChatTimeline } from "./features/chat/ChatTimeline.tsx";
+import { Composer, type ComposerHandle } from "./features/composer/Composer.tsx";
+import {
+  type ExecutionMode,
+  parseExecutionMode,
+  readStoredExecutionMode,
+  writeStoredExecutionMode,
+} from "./features/host/execution-mode.ts";
+import type {
+  GroundingTelemetry,
+  RouteTelemetry,
+  StepWaterfall,
+} from "./features/settings/ProTelemetryPanel.tsx";
+import { SettingsDrawer } from "./features/settings/SettingsDrawer.tsx";
+import { exportDesktopTrace } from "./features/settings/export-trace.ts";
+import { readProMode, writeProMode } from "./features/settings/pro-mode.ts";
+import { Sidebar } from "./features/shell/Sidebar.tsx";
+import { TopBar } from "./features/shell/TopBar.tsx";
 import { type ChatFileArtifact, isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
 import { historyPath, mergeSearchText } from "./history-query.ts";
 import { type HostFix, hostControlStatus } from "./host-status.ts";
@@ -141,19 +173,12 @@ import { startVoiceSteerController } from "./voice-steer.ts";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
 import "./design/tokens.css";
-import "./design/glass.css";
 import "./design/personalization.css";
-import "./design/themes.css";
-import "./design/liquid-glass.css";
-import "./design/ultron.css";
+import "./design/dlb-layout.css";
 import "./shell.css";
 import "./design/window-chrome.css";
 import "./components.css";
-import "./grok.css";
-import "./duo.css";
 import "./sidebar.css";
-import "./design/spotify.css";
-import "./design/google.css";
 import "./design/window-clear.css";
 import "./design/run-perf.css";
 import "./design/live-steps.css";
@@ -166,493 +191,13 @@ import "./design/composer-send.css";
 import "./design/onboarding.css";
 import "./pet/pet-settings.css";
 import "./design/size-settings.css";
-import "./design/monochrome-tokens.css";
-
-function agentAccent(name: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < name.length; i += 1) {
-    hash ^= name.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `hsl(${252 + (Math.abs(hash) % 16)} 46% 78%)`;
-}
+import "./design/product.css";
+import "./design/dlb-theme.css";
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
 );
 const ClerkAuthScreen = React.lazy(() => import("./ClerkAuthScreen.tsx"));
-
-function clerkPublishableKey(): string {
-  const mock = import.meta.env.CLERK_MOCK ?? import.meta.env.VITE_CLERK_MOCK;
-  if (mock === "1") return "";
-  return (
-    import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ||
-    import.meta.env.CLERK_PUBLISHABLE_KEY ||
-    ""
-  ).trim();
-}
-
-type AppSelectProps = {
-  value?: string | number;
-  defaultValue?: string | number;
-  onChange?: React.ChangeEventHandler<HTMLSelectElement>;
-  children: React.ReactNode;
-  className?: string;
-  "aria-label"?: string;
-  disabled?: boolean;
-  required?: boolean;
-  name?: string;
-};
-
-function AppSelect({
-  value,
-  defaultValue,
-  onChange,
-  children,
-  className,
-  "aria-label": ariaLabel,
-  disabled,
-  required,
-  name,
-}: AppSelectProps) {
-  const options = React.Children.toArray(children).filter(
-    (child): child is React.ReactElement<React.OptionHTMLAttributes<HTMLOptionElement>> =>
-      React.isValidElement(child) && child.type === "option",
-  );
-  // Radix Select.Item forbids value=""; map empty options to a sentinel and never
-  // pass a controlled value that is missing from the item list (that blanks the UI).
-  const emptyOptionValue = "__agentos_empty_option__";
-  const placeholder = options.find((option) => option.props.value === "");
-  const selectedValue = value == null ? undefined : String(value);
-  const initialValue = defaultValue == null ? undefined : String(defaultValue);
-  const itemValues = new Set(
-    options.map((option, index) => {
-      const raw = String(option.props.value ?? index);
-      return raw === "" ? emptyOptionValue : raw;
-    }),
-  );
-  const fallbackValue = itemValues.values().next().value as string | undefined;
-  const resolve = (raw: string | undefined): string | undefined => {
-    if (raw === undefined) return undefined;
-    if (itemValues.size === 0) return undefined;
-    const candidate = raw === "" ? emptyOptionValue : raw;
-    if (itemValues.has(candidate)) return candidate;
-    if (placeholder) return emptyOptionValue;
-    return fallbackValue;
-  };
-  const resolvedValue = resolve(selectedValue);
-  const resolvedDefault = resolve(initialValue);
-  const controlled = value !== undefined;
-
-  return (
-    <Select.Root
-      value={controlled ? resolvedValue : undefined}
-      defaultValue={controlled ? undefined : resolvedDefault}
-      onValueChange={(nextValue) => {
-        const nextTarget = { value: nextValue === emptyOptionValue ? "" : nextValue };
-        onChange?.({ target: nextTarget } as React.ChangeEvent<HTMLSelectElement>);
-      }}
-      disabled={disabled || itemValues.size === 0}
-      required={required}
-      name={name}
-    >
-      <Select.Trigger
-        className={`app-select${className ? ` ${className}` : ""}`}
-        aria-label={ariaLabel}
-        placeholder={
-          placeholder ? String(placeholder.props.children ?? "Choose an option") : undefined
-        }
-      />
-      <Select.Content position="popper">
-        {options.map((option, index) => {
-          const rawValue = String(option.props.value ?? index);
-          const optionValue = rawValue === "" ? emptyOptionValue : rawValue;
-          return (
-            <Select.Item key={optionValue} value={optionValue} disabled={option.props.disabled}>
-              {option.props.children ??
-                option.props.label ??
-                (rawValue === "" ? "Default" : rawValue)}
-            </Select.Item>
-          );
-        })}
-      </Select.Content>
-    </Select.Root>
-  );
-}
-
-type LocalPolicy = "never" | "always_confirm" | "always_allow";
-type PermissionLevel = 0 | 1 | 2 | 3;
-type AutoReviewRule = { actionPattern: string; mode: "require" | "always_allow" };
-
-function exactToolPattern(toolName: string): string {
-  return `^${toolName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
-}
-
-interface Bot {
-  id: string;
-  name: string;
-  role: string;
-  inferenceSettings?: { providerId?: string; model?: string };
-  localMachineAccess?: LocalPolicy;
-  hostMaster?: boolean;
-  retainData?: boolean;
-  approvalSettings?: { autoReviewRules: AutoReviewRule[]; defaultLevel: PermissionLevel };
-}
-
-function isLocalPolicy(value: string | null | undefined): value is LocalPolicy {
-  return value === "never" || value === "always_confirm" || value === "always_allow";
-}
-interface MemoryEntry {
-  id: string;
-  scope: "agent" | "user" | "project";
-  content: string;
-  source: string;
-  isUserAuthored: boolean;
-  updatedAt: string;
-  staleAfter: string | null;
-}
-interface MemoryEvidenceEntry {
-  id: string;
-  turnId: string;
-  createdAt: string;
-}
-interface MemoryReviewSuggestion {
-  id: string;
-  memoryId: string;
-  turnId: string;
-  action: "update" | "delete";
-  existingContent: string;
-  currentContent: string | null;
-  proposedContent: string | null;
-  reason: string | null;
-  createdAt: string;
-}
-interface SkillItem {
-  id: string;
-  ownerBotId: string | null;
-  name: string;
-  description: string;
-  version?: number;
-  steps: Array<{
-    instruction: string;
-    approvalRequired?: boolean;
-    onError?: "stop" | "retry" | "skip" | "notify_user" | "custom_prompt";
-    maxAttempts?: number;
-    customPrompt?: string;
-  }>;
-}
-interface SkillStepDraft {
-  instruction: string;
-  approvalRequired: boolean;
-  onError: "stop" | "retry" | "skip" | "notify_user" | "custom_prompt";
-  maxAttempts: number;
-  customPrompt: string;
-}
-interface RoutineItem {
-  id: string;
-  botId: string;
-  skillId: string;
-  name: string;
-  enabled: boolean;
-  trigger:
-    | { type: "cron"; schedule?: string }
-    | { type: "webhook" }
-    | { type: "inter_bot_message"; senderBotId?: string }
-    | { type: "file_change"; path?: string }
-    | {
-        type: "connector_event";
-        service: "gmail" | "google-calendar";
-        sender?: string;
-        subject?: string;
-        query?: string;
-        calendarId?: string;
-      };
-  lastTriggeredAt: string | null;
-  nextRunAt?: string | null;
-  cronTimezone?: string | null;
-  onError?: "notify_user" | "retry" | "pause";
-}
-interface RoutineRunItem {
-  id: string;
-  triggeredAt: string;
-  status: string;
-  durationMs: number | null;
-  inputSummary: string;
-  outputSummary: string;
-  errorMessage: string | null;
-}
-
-function routineTriggerLabel(trigger: RoutineItem["trigger"], bots: Bot[]): string {
-  if (trigger.type === "cron") return trigger.schedule ?? "Cron";
-  if (trigger.type === "webhook") return "Webhook";
-  if (trigger.type === "file_change") return `File change ${trigger.path ?? ""}`.trim();
-  if (trigger.type === "connector_event")
-    return trigger.service === "gmail"
-      ? `Gmail event${trigger.sender ? ` from ${trigger.sender}` : ""}${trigger.subject ? ` · ${trigger.subject}` : ""}`
-      : `Calendar event${trigger.subject ? ` · ${trigger.subject}` : ""}`;
-  const senderName = trigger.senderBotId
-    ? (bots.find((bot) => bot.id === trigger.senderBotId)?.name ?? "selected bot")
-    : "any bot";
-  return `Inter-bot message from ${senderName}`;
-}
-
-function subagentToolLabels(allowedTools: string[]): string[] {
-  const tools = new Set(allowedTools);
-  return [
-    tools.has("ReadFile") || tools.has("ListDirectory") ? "Workspace files" : "",
-    [...tools].some((tool) => tool.startsWith("Browser")) ? "Browser" : "",
-    tools.has("SearchWeb") || tools.has("FetchURL") ? "Web search" : "",
-    tools.has("ConnectorCall") ? "Read-only connectors" : "",
-  ].filter(Boolean);
-}
-
-const PROVIDER_LABELS: Record<string, string> = {
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  google: "Google",
-  mistral: "Mistral",
-  ollama: "Ollama",
-  local: "Local",
-};
-
-function providerLabel(id: string): string {
-  return PROVIDER_LABELS[id] ?? id.replace(/^\w/, (letter) => letter.toUpperCase());
-}
-
-const CONNECTOR_LABELS: Record<string, string> = {
-  gmail: "Gmail",
-  "google-calendar": "Google Calendar",
-  "google-drive": "Google Drive",
-  microsoft: "Microsoft",
-  salesforce: "Salesforce",
-};
-
-function connectorServiceLabel(service: string): string {
-  return CONNECTOR_LABELS[service] ?? providerLabel(service);
-}
-
-type ConnectorEventTrigger = Extract<RoutineItem["trigger"], { type: "connector_event" }>;
-
-function connectorEventTriggerFromDraft(input: {
-  service: ConnectorEventTrigger["service"];
-  sender: string;
-  subject: string;
-  query: string;
-  calendarId: string;
-}): ConnectorEventTrigger | null {
-  const sender = input.sender.trim();
-  const subject = input.subject.trim();
-  const query = input.query.trim();
-  const calendarId = input.calendarId.trim();
-  if (input.service === "google-calendar") {
-    if (!subject) return null;
-    return {
-      type: "connector_event",
-      service: input.service,
-      subject,
-      ...(calendarId ? { calendarId } : {}),
-    };
-  }
-  if (!sender && !subject && !query) return null;
-  return {
-    type: "connector_event",
-    service: input.service,
-    ...(sender ? { sender } : {}),
-    ...(subject ? { subject } : {}),
-    ...(query ? { query } : {}),
-  };
-}
-
-function cronFieldOk(field: string, min: number, max: number): boolean {
-  return field.split(",").every((part) => {
-    const [base, step] = part.split("/");
-    if (step !== undefined && (!/^\d+$/.test(step) || Number(step) < 1)) return false;
-    if (!base || base === "*") return true;
-    const pieces = base.split("-");
-    return (
-      (pieces.length === 1 || pieces.length === 2) &&
-      pieces.every((n) => /^\d+$/.test(n) && Number(n) >= min && Number(n) <= max)
-    );
-  });
-}
-
-function gatewayHost(value: string): string {
-  try {
-    return new URL(value).host;
-  } catch {
-    return "Set a gateway";
-  }
-}
-
-function screenErrorMessage(raw: string): string {
-  const message = raw.trim();
-  if (!message) return "The remote display is unavailable right now.";
-  const lower = message.toLowerCase();
-  if (lower.includes("econnrefused") || lower.includes("fetch failed"))
-    return "Can't reach the gateway. Make sure the local DeadLetterBot stack is running.";
-  if (lower.includes("timed out") || lower.includes("timeout"))
-    return "Timed out while waiting for the agent screen. The VM may still be starting.";
-  if (lower.includes("unauthorized") || lower.includes("401"))
-    return "Your session expired. Sign in again, then reopen the agent screen.";
-  if (lower.includes("not found") || lower.includes("404"))
-    return "This bot's VM screen isn't available yet. Try again in a moment.";
-  if (lower.includes("closed") || lower.includes("disconnect"))
-    return "The VM screen connection closed. Retry to reconnect.";
-  return message;
-}
-
-function isAccountEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
-
-function cronPreview(expression: string): string {
-  const fields = expression.trim().split(/\s+/);
-  if (fields.length !== 5) return "Use five fields: minute hour day month weekday.";
-  const [minute, hour, day, month, weekday] = fields;
-  if (
-    !minute ||
-    !hour ||
-    !day ||
-    !month ||
-    !weekday ||
-    !cronFieldOk(minute, 0, 59) ||
-    !cronFieldOk(hour, 0, 23) ||
-    !cronFieldOk(day, 1, 31) ||
-    !cronFieldOk(month, 1, 12) ||
-    !cronFieldOk(weekday, 0, 7)
-  )
-    return "That expression is not a five-field cron schedule.";
-  if (
-    minute === "0" &&
-    hour &&
-    /^\d+$/.test(hour) &&
-    day === "*" &&
-    month === "*" &&
-    weekday === "*"
-  )
-    return `Daily at ${hour.padStart(2, "0")}:00.`;
-  return "Five-field cron schedule.";
-}
-
-const CONNECTOR_CARDS = [
-  { id: "gmail", label: "Gmail", oauth: "gmail" },
-  { id: "google-calendar", label: "Google Calendar", oauth: "google-calendar" },
-  { id: "google-drive", label: "Google Drive", oauth: "google-drive" },
-  { id: "onedrive", label: "OneDrive", oauth: "microsoft" },
-  { id: "outlook-mail", label: "Outlook Mail", oauth: "microsoft" },
-  { id: "outlook-calendar", label: "Outlook Calendar", oauth: "microsoft" },
-  { id: "teams", label: "Teams", oauth: "microsoft" },
-  { id: "sharepoint", label: "SharePoint", oauth: "microsoft" },
-  { id: "salesforce", label: "Salesforce", oauth: "salesforce" },
-] as const;
-interface ConnectorItem {
-  service: string;
-  scopes: string[];
-  expiresAt: string | null;
-  connectedAt: string;
-}
-interface McpServerItem {
-  id: string;
-  name: string;
-  url: string;
-  cachedTools: Array<{ name: string }>;
-  lastHealth: string;
-  lastError: string | null;
-  lastCheckedAt: string | null;
-}
-type WebhookEventName = "turn.settled" | "routine.completed" | "approval.required";
-interface WebhookSubscriptionItem {
-  id: string;
-  url: string;
-  events: WebhookEventName[];
-  createdAt: string;
-}
-interface WebhookDeliveryItem {
-  id: string;
-  subscriptionId: string;
-  event: WebhookEventName;
-  status: string;
-  attemptCount: number;
-  lastStatusCode: number | null;
-  lastError: string | null;
-  createdAt: string;
-}
-interface SubagentItem {
-  id: string;
-  parentBotId: string;
-  taskDescription: string;
-  allowedTools: string[];
-  status: "queued" | "running" | "completed" | "error" | "cancelled" | "stalled";
-  result: string | null;
-  usage: { promptTokens: number; completionTokens: number; totalTokens: number } | null;
-  stallCount: number;
-  lastProgressAt: string | null;
-  stallEvents: Array<{ at: string; reason: string }>;
-  steeringEvents: Array<{ at: string; message: string }>;
-  createdAt: string;
-  startedAt: string | null;
-  completedAt: string | null;
-}
-interface ChatItem {
-  id: string;
-  role: "user" | "assistant" | "tool";
-  content: string;
-  runId?: string;
-  agentId?: string;
-  toolName?: string;
-  approval?: { actionId: string; permissionLevel: number };
-  /** Base64 JPEG from the computer action, already size-capped by the runner. */
-  thumbnail?: string;
-  modality?: "text" | "screenshot";
-  endTurn?: boolean;
-  createdAt?: string;
-  nonce?: string;
-  durationMs?: number;
-  file?: {
-    name: string;
-    path: string;
-    sizeBytes: number;
-    mimeType: string;
-    attachmentId: string;
-  };
-}
-
-type ConversationCacheEntry = { items: ChatItem[]; scrollTop: number };
-interface ConfirmationDialogState {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  destructive: boolean;
-}
-type PendingAttachment = ComposerChip;
-
-interface Frame {
-  type: string;
-  agentId?: string;
-  runId?: string;
-  reason?: string;
-  delta?: string;
-  content?: string;
-  endTurn?: boolean;
-  toolName?: string;
-  params?: unknown;
-  result?: unknown;
-  actionId?: string;
-  actionDescription?: string;
-  permissionLevel?: number;
-  code?: string;
-  message?: string;
-  step?: number;
-  stepBudget?: number;
-  label?: string;
-  plan?: string;
-  checklist?: Array<{ title: string; state: string }>;
-  thumbnail?: string;
-  modality?: string;
-  timings?: unknown;
-  applied?: string;
-  transcript?: string;
-}
 
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const theme = useThemeMode();
@@ -695,7 +240,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [openArtifact, setOpenArtifact] = useState<ChatFileArtifact | null>(null);
   const [suggestionsHidden, setSuggestionsHidden] = useState(false);
-  const [composerMultiline, setComposerMultiline] = useState(false);
   const [mainScrolled, setMainScrolled] = useState(false);
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
   useEffect(() => {
@@ -757,6 +301,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     let active = true;
     void window.agentOS.host.getState().then((next) => {
       if (active) setHostState(next);
+    });
+    void window.agentOS.host.getExecutionMode?.().then((mode) => {
+      if (active) setExecutionMode(parseExecutionMode(mode));
+    });
+    void window.agentOS.host.getPolicyRules?.().then((rules) => {
+      if (active) setPolicyRules(rules);
     });
     void window.agentOS.host.getLog().then((entries) => {
       if (active) setHostLog(entries);
@@ -835,8 +385,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   useEffect(() => {
     setOpenArtifact(null);
   }, [conversationId]);
-  const [draft, setDraft] = useState("");
-  const [caret, setCaret] = useState(0);
   const [composerSurface, setComposerSurface] = useState<ComposerSurface>("chat");
   const surfaceTouched = useRef(false);
   useEffect(() => {
@@ -844,7 +392,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     const bot = bots.find((item) => item.id === botId);
     if (bot?.hostMaster && hostState?.optedIn) setComposerSurface("host");
   }, [bots, botId, hostState?.optedIn]);
-  const [suggestIndex, setSuggestIndex] = useState(0);
   const [listening, setListening] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState("");
   const [voiceLevels, setVoiceLevels] = useState([0, 0, 0, 0, 0]);
@@ -929,6 +476,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [inferenceProviders, setInferenceProviders] = useState<string[]>([]);
   const [inferenceProviderId, setInferenceProviderId] = useState("");
   const [inferenceModel, setInferenceModel] = useState("");
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [proMode, setProMode] = useState(() => readProMode());
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(() =>
+    readStoredExecutionMode(),
+  );
+  const [stepWaterfall, setStepWaterfall] = useState<StepWaterfall | null>(null);
+  const [routeTelemetry, setRouteTelemetry] = useState<RouteTelemetry | null>(null);
+  const [groundingTelemetry, setGroundingTelemetry] = useState<GroundingTelemetry | null>(null);
+  const [policyRules, setPolicyRules] = useState<unknown>([]);
   const [retainData, setRetainData] = useState(true);
   const [updateReady, setUpdateReady] = useState(false);
   const [skillDragIndex, setSkillDragIndex] = useState<number | null>(null);
@@ -946,7 +502,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [screenError, setScreenError] = useState("");
   const [screenAttempt, setScreenAttempt] = useState(0);
   const screenSessionRef = useRef<RawVncSession | null>(null);
-  const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
   const [sendingPrompt, setSendingPrompt] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -1010,8 +565,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
   const [historyPending, setHistoryPending] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerHandle = useRef<ComposerHandle>(null);
   const composerDockRef = useRef<HTMLDivElement>(null);
   const confirmationResolver = useRef<((confirmed: boolean) => void) | null>(null);
   const [localAccess, setLocalAccess] = useState<LocalPolicy>("always_confirm");
@@ -1053,12 +607,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [perfLive, setPerfLive] = useState<ClientRunRecord | null>(null);
   const [perfHistory, setPerfHistory] = useState<ClientRunRecord[]>(readStoredRuns);
   const toolStarts = useRef<Array<{ name: string; at: number }>>([]);
-  const retryFiles = useRef(new Map<string, File>());
   const dropDepth = useRef(0);
-  const shiftHeld = useRef(false);
   const speechRef = useRef<{ stop: () => void } | null>(null);
   const voiceFrame = useRef(0);
-  const draftOwner = useRef("");
   const queuedRef = useRef<{ prompt: string; attachments: PendingAttachment[] } | null>(null);
   /** Agent whose Stop was pressed before the gateway assigned a run id. */
   const pendingStopRef = useRef("");
@@ -1069,6 +620,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const dispatchPromptRef = useRef<
     (prompt: string, attachments: PendingAttachment[]) => Promise<void>
   >(async () => {});
+  const branchFromMessageRef = useRef<(item: ChatItem) => Promise<void>>(async () => {});
+  const openRoutineCreateRef = useRef<
+    (
+      triggerType?: "cron" | "webhook" | "inter_bot_message" | "file_change",
+      draft?: { name?: string; schedule?: string },
+    ) => void
+  >(() => {});
   const [elapsedLabel, setElapsedLabel] = useState("");
   const [stepProgress, setStepProgress] = useState<{ step: number; stepBudget: number } | null>(
     null,
@@ -1107,6 +665,56 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       const frame = unknownFrame as Frame;
       const perfUpdate = runRecorder.current.observe(frame);
       if (perfUpdate?.paint) setPerfLive(perfUpdate.record);
+      const timingRow =
+        frame.timings && typeof frame.timings === "object"
+          ? (frame.timings as Record<string, unknown>)
+          : null;
+      const steps = timingRow && Array.isArray(timingRow.steps) ? timingRow.steps : [];
+      const lastStep = steps.length ? (steps[steps.length - 1] as Record<string, unknown>) : null;
+      if (lastStep) {
+        setStepWaterfall({
+          capture_ms: typeof lastStep.capture_ms === "number" ? lastStep.capture_ms : undefined,
+          uia_ms: typeof lastStep.uia_ms === "number" ? lastStep.uia_ms : undefined,
+          ttft_ms: typeof lastStep.ttft_ms === "number" ? lastStep.ttft_ms : undefined,
+          exec_ms: typeof lastStep.exec_ms === "number" ? lastStep.exec_ms : undefined,
+          grounding: typeof lastStep.grounding === "string" ? lastStep.grounding : undefined,
+        });
+        if (typeof lastStep.grounding === "string") {
+          setGroundingTelemetry({
+            tier: lastStep.grounding,
+            cdpAttached: lastStep.grounding === "cdp",
+          });
+        }
+      }
+      const decisions =
+        timingRow && Array.isArray(timingRow.inferenceDecisions)
+          ? timingRow.inferenceDecisions
+          : [];
+      const lastDecision = decisions.length
+        ? (decisions[decisions.length - 1] as Record<string, unknown>)
+        : null;
+      if (lastDecision) {
+        const skipped = Array.isArray(lastDecision.skipped)
+          ? lastDecision.skipped
+              .map((row) =>
+                row && typeof row === "object" && "providerId" in row
+                  ? String((row as { providerId: unknown }).providerId)
+                  : "",
+              )
+              .filter(Boolean)
+          : [];
+        const reasons = Array.isArray(lastDecision.reasons)
+          ? lastDecision.reasons.map((reason) => String(reason))
+          : [];
+        setRouteTelemetry({
+          selectedProviderId:
+            typeof lastDecision.selectedProviderId === "string"
+              ? lastDecision.selectedProviderId
+              : undefined,
+          skipped,
+          reasons,
+        });
+      }
       if (perfUpdate?.finished) {
         setPerfHistory((rows) => {
           const next = [...rows, perfUpdate.record].slice(-40);
@@ -1362,7 +970,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           frame.transcript.trim()
         ) {
           const text = frame.transcript.trim();
-          setDraft((current) => (current ? `${current} ${text}` : text));
+          composerHandle.current?.appendDraft(text);
         }
       }
     });
@@ -1677,45 +1285,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   useEffect(() => {
     if (sessionReady && !signedIn && authMode === "create") accountNameRef.current?.focus();
   }, [sessionReady, signedIn, authMode]);
-
-  useEffect(() => {
-    const node = composerRef.current;
-    if (node && !draft) node.style.height = "";
-  }, [draft]);
-
-  const skipDraftSave = useRef(false);
-  useEffect(() => {
-    const previous = draftOwner.current;
-    if (previous === conversationId) return;
-    try {
-      if (previous) {
-        if (draft) localStorage.setItem(draftStorageKey(previous), draft);
-        else localStorage.removeItem(draftStorageKey(previous));
-      }
-      const saved = conversationId
-        ? (localStorage.getItem(draftStorageKey(conversationId)) ?? "")
-        : "";
-      skipDraftSave.current = true;
-      setDraft(saved);
-    } catch {
-      setDraft("");
-    }
-    draftOwner.current = conversationId;
-  }, [conversationId, draft]);
-
-  useEffect(() => {
-    if (skipDraftSave.current) {
-      skipDraftSave.current = false;
-      return;
-    }
-    if (!conversationId || draftOwner.current !== conversationId) return;
-    try {
-      if (draft) localStorage.setItem(draftStorageKey(conversationId), draft);
-      else localStorage.removeItem(draftStorageKey(conversationId));
-    } catch {
-      // ignore quota
-    }
-  }, [draft, conversationId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -2239,7 +1808,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function loadInferenceSettings() {
+  async function loadInferenceSettings(openWorkspace = true) {
     if (!botId) return;
     try {
       const [bot, providerResponse] = (await Promise.all([
@@ -2251,13 +1820,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setInferenceProviderId(bot.inferenceSettings?.providerId ?? "");
       setInferenceModel(bot.inferenceSettings?.model ?? "");
       setRetainData(bot.retainData !== false);
-      showWorkspace("model");
+      if (openWorkspace) showWorkspace("model");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
 
-  async function loadSecuritySettings() {
+  async function loadApprovalSettings(openWorkspace = false) {
     if (!botId || !token) return;
     try {
       const bot = (await window.agentOS.apiRequest({
@@ -2268,19 +1837,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setApprovalRules(bot.approvalSettings?.autoReviewRules ?? []);
       setApprovalDefaultLevel(bot.approvalSettings?.defaultLevel ?? 0);
       setApprovalToolName("");
-      showWorkspace("security");
+      if (openWorkspace) showWorkspace("security");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
 
-  async function saveApprovalSettings() {
+  async function loadSecuritySettings() {
+    await loadApprovalSettings(true);
+  }
+
+  async function saveApprovalSettings(level = approvalDefaultLevel) {
     if (!botId || approvalSaving) return;
     setApprovalSaving(true);
     try {
       const approvalSettings = {
         autoReviewRules: approvalRules,
-        defaultLevel: approvalDefaultLevel,
+        defaultLevel: level,
       };
       await window.agentOS.apiRequest({
         baseUrl,
@@ -2624,6 +2197,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setRoutineCreateSenderBotId("");
     setRoutineCreateOpen(true);
   }
+  openRoutineCreateRef.current = openRoutineCreate;
 
   async function createRoutine(event: React.FormEvent) {
     event.preventDefault();
@@ -3366,124 +2940,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function uploadChip(id: string, file: File) {
-    if (!botId || !token) return;
-    try {
-      const stored = (await window.agentOS.apiRequest({
-        baseUrl,
-        token,
-        path: `/v1/bots/${botId}/attachments`,
-        method: "POST",
-        body: {
-          name: file.name || "Pasted image",
-          mimeType: file.type || "application/octet-stream",
-          dataBase64: await fileToBase64(file),
-        },
-      })) as PendingAttachment;
-      retryFiles.current.delete(id);
-      setPendingFiles((current) =>
-        current.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                ...stored,
-                kind: item.kind,
-                previewUrl: item.previewUrl,
-                status: "ready",
-                error: undefined,
-              }
-            : item,
-        ),
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setPendingFiles((current) =>
-        current.map((item) =>
-          item.id === id ? { ...item, status: "error", error: message } : item,
-        ),
-      );
-    }
-  }
-
-  async function addDroppedFiles(files: FileList | File[]) {
-    if (!botId || !token) {
-      setError("Connect and choose a bot before attaching files.");
-      return;
-    }
-    let used = pendingFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
-    for (const file of Array.from(files)) {
-      const name = file.name || "Pasted image";
-      const reason = attachmentRejectReason(name, file.size, used);
-      if (reason) {
-        setError(reason);
-        if (reason.includes("25 MB")) break;
-        continue;
-      }
-      used += file.size;
-      const id = crypto.randomUUID();
-      const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-      retryFiles.current.set(id, file);
-      setPendingFiles((current) => [
-        ...current,
-        {
-          id,
-          name,
-          mimeType: file.type || "application/octet-stream",
-          sizeBytes: file.size,
-          uri: "",
-          kind: previewUrl ? "image" : "file",
-          previewUrl,
-          status: "uploading",
-        },
-      ]);
-      void uploadChip(id, file);
-    }
-  }
-
-  function addTextChip(text: string) {
-    const id = crypto.randomUUID();
-    setPendingFiles((current) => [
-      ...current,
-      {
-        id,
-        name: pastedTextLabel(text),
-        mimeType: "text/plain",
-        sizeBytes: new Blob([text]).size,
-        uri: "",
-        kind: "text",
-        text,
-        lineCount: lineCount(text),
-        status: "ready",
-      },
-    ]);
-  }
-
-  function addLinkChip(url: string) {
-    const id = crypto.randomUUID();
-    setPendingFiles((current) => [
-      ...current,
-      {
-        id,
-        name: hostFromUrl(url),
-        mimeType: "text/uri-list",
-        sizeBytes: url.length,
-        uri: "",
-        kind: "link",
-        text: url,
-        status: "ready",
-      },
-    ]);
-  }
-
-  function removeChip(id: string) {
-    setPendingFiles((current) => {
-      const chip = current.find((item) => item.id === id);
-      if (chip?.previewUrl) URL.revokeObjectURL(chip.previewUrl);
-      return current.filter((item) => item.id !== id);
-    });
-    retryFiles.current.delete(id);
-  }
-
   const inspectorRunRef = useRef("");
   useEffect(() => {
     if (!activeRun) setInspectorDismissed(false);
@@ -3563,8 +3019,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         createdAt,
       },
     ]);
-    setDraft("");
-    setPendingFiles([]);
+    composerHandle.current?.clear();
     setError("");
     setTurnError("");
     setTurnStopped(false);
@@ -3601,8 +3056,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       }
     } catch (err) {
       setItems((old) => old.filter((item) => item.id !== optimisticMessageId));
-      setDraft((current) => current || prompt);
-      setPendingFiles((current) => (current.length ? current : attachments));
+      composerHandle.current?.restore(prompt, attachments);
       setError(err instanceof Error ? err.message : String(err));
       setAgentActivity("");
       pendingStopRef.current = "";
@@ -3615,18 +3069,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   dispatchPromptRef.current = dispatchPrompt;
 
-  async function sendPrompt(event: React.FormEvent) {
-    event.preventDefault();
+  async function sendPrompt(prompt: string, attachments: PendingAttachment[]) {
     if (sendingPrompt) return;
     if (status !== "connected") return;
-    const prompt = draft.trim();
-    const attachments = pendingFiles;
     if ((!prompt && attachments.length === 0) || !botId) return;
     if (activeRun) {
       queuedRef.current = { prompt, attachments };
       setQueuedFollowUp({ prompt, attachments });
-      setDraft("");
-      setPendingFiles([]);
       return;
     }
     await dispatchPrompt(prompt, attachments);
@@ -3686,8 +3135,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setConversations((rows) => [row, ...rows.filter((item) => item.id !== row.id)]);
       conversationCacheRef.current.set(row.id, { items: [], scrollTop: 0 });
       setItems([]);
-      setDraft("");
-      setPendingFiles([]);
+      composerHandle.current?.clear();
       setAgentActivity("");
       setActiveRun("");
       setConversationId(row.id);
@@ -3700,8 +3148,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   async function branchFromMessage(item: ChatItem) {
     const text = item.content;
     if (!conversationId || !item.runId || !token || !botId) {
-      setDraft(text);
-      composerRef.current?.focus();
+      composerHandle.current?.setDraft(text);
+      composerHandle.current?.focus();
       return;
     }
     try {
@@ -3718,20 +3166,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setConversations((rows) => [row, ...rows.filter((existing) => existing.id !== row.id)]);
       conversationCacheRef.current.set(row.id, { items: [], scrollTop: 0 });
       setItems([]);
-      setDraft(text);
-      setPendingFiles([]);
+      composerHandle.current?.setDraft(text);
       setTurnError("");
       setAgentActivity("");
       setActiveRun("");
       setConversationId(row.id);
       showWorkspace("chat");
-      window.setTimeout(() => composerRef.current?.focus(), 0);
+      window.setTimeout(() => composerHandle.current?.focus(), 0);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-      setDraft(text);
-      composerRef.current?.focus();
+      composerHandle.current?.setDraft(text);
+      composerHandle.current?.focus();
     }
   }
+  branchFromMessageRef.current = branchFromMessage;
 
   async function renameConversation(id: string, title: string): Promise<boolean> {
     if (!token) return false;
@@ -3852,27 +3300,54 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function decide(item: ChatItem, decision: "allow_once" | "deny" | "always_allow") {
-    if (!item.runId || !item.approval) return;
-    try {
-      await window.agentOS.send({
-        type: "approve",
-        agentId: item.agentId ?? botId,
-        runId: item.runId,
-        actionId: item.approval.actionId,
-        decision,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+  const decide = useCallback(
+    async (item: ChatItem, decision: "allow_once" | "deny" | "always_allow") => {
+      if (!item.runId || !item.approval) return;
+      try {
+        await window.agentOS.send({
+          type: "approve",
+          agentId: item.agentId ?? botId,
+          runId: item.runId,
+          actionId: item.approval.actionId,
+          decision,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      setItems((old) =>
+        old.map((x) =>
+          x.id === item.id
+            ? { ...x, approval: undefined, content: `${x.content}\nDecision: ${decision}` }
+            : x,
+        ),
+      );
+    },
+    [botId],
+  );
+
+  const onTimelineEdit = useCallback((item: ChatItem) => {
+    void branchFromMessageRef.current(item);
+  }, []);
+  const onTimelineRetry = useCallback((text: string) => {
+    if (activeRunRef.current) {
+      queuedRef.current = { prompt: text, attachments: [] };
+      setQueuedFollowUp({ prompt: text, attachments: [] });
+      return;
     }
-    setItems((old) =>
-      old.map((x) =>
-        x.id === item.id
-          ? { ...x, approval: undefined, content: `${x.content}\nDecision: ${decision}` }
-          : x,
-      ),
-    );
-  }
+    void dispatchPromptRef.current(text, []);
+  }, []);
+  const onTimelineRoutine = useCallback((text: string) => {
+    openRoutineCreateRef.current("cron", { name: chatTitleFromPrompt(text) });
+  }, []);
+  const onTimelineOpenFile = useCallback((file: NonNullable<ChatItem["file"]>) => {
+    setOpenArtifact(file);
+  }, []);
+  const onTimelineNotice = useCallback((message: string) => {
+    setNotice(message);
+  }, []);
+  const onTimelineError = useCallback((err: unknown) => {
+    setError(err instanceof Error ? err.message : String(err));
+  }, []);
 
   function showWorkspace(
     next:
@@ -3899,6 +3374,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setPetOpen(next === "pet");
     setSettingsOpen(next === "settings");
     setConnectOpen(false);
+    if (next === "settings") {
+      void loadInferenceSettings(false);
+      void loadApprovalSettings();
+    }
     if (next === "chat") {
       setScreenMode((mode) => mode ?? "view");
       shouldAutoScrollRef.current = true;
@@ -4332,42 +3811,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     onend: (() => void) | null;
   };
 
-  const composerToken = activeToken(draft, caret);
-  const mentionOptions = [
-    ...bots.map((bot) => ({ id: `agent:${bot.id}`, label: bot.name, hint: "Agent" })),
-    ...items
-      .filter((item) => item.file)
-      .map((item) => ({
-        id: `file:${item.file?.attachmentId}`,
-        label: item.file?.name ?? "File",
-        hint: "File",
-      })),
-    ...pendingFiles
-      .filter((file) => file.kind === "file" || file.kind === "image")
-      .map((file) => ({ id: `chip:${file.id}`, label: file.name, hint: "File" })),
-  ];
-  const suggestions: ComposerSuggestion[] = composerToken
-    ? composerToken.kind === "slash"
-      ? filterSlash(composerToken.query)
-      : filterMentions(composerToken.query, mentionOptions)
-    : [];
-  const suggestionPick = Math.min(suggestIndex, Math.max(0, suggestions.length - 1));
-
-  function chooseSuggestion(item: ComposerSuggestion) {
-    if (!composerToken) return;
-    const next = applyToken(draft, composerToken, caret, item.insert);
-    setDraft(next.text);
-    setCaret(next.caret);
-    setSuggestIndex(0);
-    if (item.action === "computer") {
-      surfaceTouched.current = true;
-      setComposerSurface("host");
-    }
-    if (item.action === "routine") showWorkspace("automation");
-    if (item.action === "model") showWorkspace("model");
-    if (item.action === "clear") void clearChat();
-  }
-
   function stopVoice() {
     speechRef.current?.stop();
     speechRef.current = null;
@@ -4458,7 +3901,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             transcript: cleanFinal,
           });
         } else {
-          setDraft((current) => (current ? `${current} ${cleanFinal}` : cleanFinal));
+          composerHandle.current?.appendDraft(cleanFinal);
         }
       }
       setVoiceInterim(interim.trim());
@@ -4716,7 +4159,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       ) : null}
       <div className="sp-body">
         <div className="sp-left">
-          <DuoSidebar
+          <Sidebar
             collapsed={sidebarCollapsed}
             onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
             primaryNavItems={primaryNavItems}
@@ -4886,9 +4329,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             event.preventDefault();
             dropDepth.current = 0;
             setDragOver(false);
-            void addDroppedFiles(event.dataTransfer.files).catch((err) =>
-              setError(err instanceof Error ? err.message : String(err)),
-            );
+            void composerHandle.current
+              ?.attachFiles(event.dataTransfer.files)
+              .catch((err) => setError(err instanceof Error ? err.message : String(err)));
           }}
         >
           {dragOver && workspace === "chat" ? (
@@ -4899,7 +4342,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ready={updateReady}
               onRestart={() => void window.agentOS.restartToUpdate()}
             />
-            <header className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
+            <TopBar className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
               <div className="chat-identity">
                 {workspace === "chat" ? (
                   <div className="chat-pill">
@@ -4985,7 +4428,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </AppButton>
                 )}
               </div>
-            </header>
+            </TopBar>
             <Dialog.Root open={botDraftOpen} onOpenChange={setBotDraftOpen}>
               <Dialog.Content maxWidth="460px">
                 <Dialog.Title>New bot</Dialog.Title>
@@ -5035,269 +4478,56 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </Dialog.Content>
             </Dialog.Root>
             {workspace === "settings" && (
-              <section className="messages memory-view settings-view kitty-panel-enter">
-                <PanelHeader
-                  title="Settings"
-                  subtitle="Everyday preferences. Deeper tools live under More in the library."
-                />
-                <nav className="settings-jump" aria-label="Settings sections">
-                  {(
-                    [
-                      ["settings-appearance", "Appearance"],
-                      ["settings-size", "Size & scaling"],
-                      ["settings-workspace", "Workspace"],
-                      ["settings-host", "This computer"],
-                      ["settings-companion", "Companion"],
-                      ["settings-quiet", "Quiet hours"],
-                      ["settings-more", "More"],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-controls={id}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key !== "ArrowRight" &&
-                          event.key !== "ArrowLeft" &&
-                          event.key !== "Home" &&
-                          event.key !== "End"
-                        ) {
-                          return;
-                        }
-                        const buttons = Array.from(
-                          event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                            "button",
-                          ) ?? [],
-                        );
-                        const index = buttons.indexOf(event.currentTarget);
-                        if (index < 0) return;
-                        const nextIndex =
-                          event.key === "Home"
-                            ? 0
-                            : event.key === "End"
-                              ? buttons.length - 1
-                              : event.key === "ArrowRight"
-                                ? (index + 1) % buttons.length
-                                : (index - 1 + buttons.length) % buttons.length;
-                        event.preventDefault();
-                        buttons[nextIndex]?.focus();
-                      }}
-                      onClick={() => {
-                        const reduce = window.matchMedia(
-                          "(prefers-reduced-motion: reduce)",
-                        ).matches;
-                        document.getElementById(id)?.scrollIntoView({
-                          block: "start",
-                          behavior: reduce ? "auto" : "smooth",
-                        });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </nav>
-                <article id="settings-appearance" className="memory-entry settings-card">
-                  <h3>Appearance</h3>
-                  <p className="settings-copy">
-                    Light or dark, plus color themes, chat wallpapers, and companion icons — all
-                    stored on this device.
-                  </p>
-                  <ThemeToggle withLabel />
-                  <GlassAppearance />
-                  <PersonalizationPickers />
-                </article>
-                <article id="settings-size" className="memory-entry settings-card">
-                  <h3>Size &amp; scaling</h3>
-                  <p className="settings-copy">
-                    Adjust zoom, text, icons, spacing and panel widths. Changes apply right away and
-                    stay on this device.
-                  </p>
-                  <SizeSettings
-                    sidebarWidth={leftWidth}
-                    onSidebarWidth={(width, reset) => {
-                      setLeftWidth(width);
-                      if (!reset) setSidebarCollapsed(false);
-                    }}
-                    inspectorWidth={rightWidth}
-                    onInspectorWidth={setRightWidth}
-                    companionSize={petSettings.size}
-                    onCompanionSize={(size) => void savePetSettings({ size })}
-                  />
-                </article>
-                <article id="settings-workspace" className="memory-entry settings-card">
-                  <h3>Workspace</h3>
-                  <p className="settings-copy">
-                    {status === "connected"
-                      ? `Connected to ${gatewayHost(baseUrl)}`
-                      : "Not connected to a gateway yet."}
-                  </p>
-                  <label className="skill-approval-toggle">
-                    <input
-                      type="checkbox"
-                      checked={crashReports}
-                      onChange={(event) => {
-                        const enabled = event.target.checked;
-                        setCrashReports(enabled);
-                        try {
-                          localStorage.setItem("agentos:crash-reports", enabled ? "1" : "0");
-                        } catch {
-                          // Ignore private-mode storage failures.
-                        }
-                        void window.agentOS.crash?.setEnabled(enabled);
-                      }}
-                    />
-                    Save crash reports on this computer
-                  </label>
-                  <p className="settings-copy">
-                    Reports stay in this app’s data folder. They are not uploaded.
-                  </p>
-                  <div className="memory-actions">
-                    <AppButton type="button" onClick={() => setConnectOpen(true)}>
-                      Connection
-                    </AppButton>
-                    <AppButton
-                      type="button"
-                      disabled={!botId}
-                      onClick={() => void loadInferenceSettings()}
-                    >
-                      Model
-                    </AppButton>
-                  </div>
-                </article>
-                <HostControlCard
-                  bots={bots}
-                  state={hostState}
-                  statusLine={settingsHostStatus.line}
-                  log={hostLog}
-                  busy={!token}
-                  onOptIn={setHostOptIn}
-                  onSpeed={(speed) => {
-                    void window.agentOS.host.setSpeed(speed).then(setHostState);
-                  }}
-                  onCategories={(categories) => {
-                    void window.agentOS.host.setCategories(categories).then(setHostState);
-                  }}
-                  onMaster={(targetId, enabled) => {
-                    void setBotMaster(targetId, enabled);
-                  }}
-                  onStop={() => {
-                    void window.agentOS.host.stop().then(setHostState);
-                  }}
-                  onResume={() => {
-                    void window.agentOS.host.resume().then(setHostState);
-                  }}
-                />
-                <article id="settings-companion" className="memory-entry settings-card">
-                  <h3>Companion</h3>
-                  <label className="skill-approval-toggle">
-                    <input
-                      type="checkbox"
-                      checked={petSettings.enabled}
-                      onChange={(event) => void savePetSettings({ enabled: event.target.checked })}
-                    />
-                    Show the companion on the desktop
-                  </label>
-                  <label className="skill-approval-toggle">
-                    <input
-                      type="checkbox"
-                      checked={petSettings.launchOnLogin}
-                      onChange={(event) =>
-                        void savePetSettings({ launchOnLogin: event.target.checked })
-                      }
-                    />
-                    Launch DeadLetterBot when I sign in to Windows
-                  </label>
-                  <label className="skill-approval-toggle">
-                    <input
-                      type="checkbox"
-                      checked={petSettings.sound}
-                      onChange={(event) => void savePetSettings({ sound: event.target.checked })}
-                    />
-                    Soft mew sounds
-                  </label>
-                  <div className="memory-actions">
-                    <AppButton type="button" onClick={() => showWorkspace("pet")}>
-                      Companion details
-                    </AppButton>
-                  </div>
-                </article>
-                <article id="settings-quiet" className="memory-entry settings-card">
-                  <h3>Quiet hours</h3>
-                  <label className="skill-approval-toggle">
-                    <input
-                      type="checkbox"
-                      checked={petSettings.doNotDisturb}
-                      onChange={(event) =>
-                        void savePetSettings({ doNotDisturb: event.target.checked })
-                      }
-                    />
-                    Do Not Disturb
-                  </label>
-                  <label className="skill-approval-toggle">
-                    <input
-                      type="checkbox"
-                      checked={petSettings.dndScheduleEnabled}
-                      onChange={(event) =>
-                        void savePetSettings({ dndScheduleEnabled: event.target.checked })
-                      }
-                    />
-                    Scheduled quiet hours
-                  </label>
-                  {petSettings.dndScheduleEnabled && (
-                    <div className="pet-schedule-fields">
-                      <label>
-                        From{" "}
-                        <input
-                          type="time"
-                          value={petSettings.dndStart}
-                          onChange={(event) =>
-                            void savePetSettings({ dndStart: event.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        Until{" "}
-                        <input
-                          type="time"
-                          value={petSettings.dndEnd}
-                          onChange={(event) => void savePetSettings({ dndEnd: event.target.value })}
-                        />
-                      </label>
-                    </div>
-                  )}
-                </article>
-                <article id="settings-more" className="memory-entry settings-card">
-                  <h3>More controls</h3>
-                  <p className="settings-copy">
-                    Security, connectors, webhooks, and local computer access stay under More so the
-                    library stays short.
-                  </p>
-                  <div className="memory-actions settings-link-row">
-                    <AppButton
-                      type="button"
-                      disabled={!botId || !token}
-                      onClick={() => void loadSecuritySettings()}
-                    >
-                      Security
-                    </AppButton>
-                    <AppButton
-                      type="button"
-                      disabled={!token}
-                      onClick={() => void loadConnectors()}
-                    >
-                      Connectors
-                    </AppButton>
-                    <AppButton
-                      type="button"
-                      disabled={!botId}
-                      onClick={() => void openLocalSettings()}
-                    >
-                      Local shell
-                    </AppButton>
-                  </div>
-                </article>
-              </section>
+              <SettingsDrawer
+                pro={proMode}
+                onProChange={(enabled) => {
+                  setProMode(enabled);
+                  writeProMode(enabled);
+                }}
+                providers={inferenceProviders}
+                providerId={inferenceProviderId}
+                model={inferenceModel}
+                apiKey={apiKeyDraft}
+                ollamaDetected={inferenceProviders.includes("ollama")}
+                onProviderId={setInferenceProviderId}
+                onModel={setInferenceModel}
+                onApiKey={setApiKeyDraft}
+                onSaveModel={() => void saveInferenceSettings()}
+                executionMode={executionMode}
+                onExecutionMode={(mode) => {
+                  setExecutionMode(mode);
+                  writeStoredExecutionMode(mode);
+                  void window.agentOS.host.setExecutionMode(mode).then(setHostState);
+                  if (mode === "protected_pc") setHostOptIn(true);
+                  if (mode === "sandbox") setHostOptIn(false);
+                }}
+                safetyTier={approvalDefaultLevel}
+                onSafetyTier={(level) => {
+                  const next = level as PermissionLevel;
+                  setApprovalDefaultLevel(next);
+                  void saveApprovalSettings(next);
+                }}
+                companionEnabled={petSettings.enabled}
+                onCompanionEnabled={(enabled) => void savePetSettings({ enabled })}
+                updateReady={updateReady}
+                onRestartUpdate={() => void window.agentOS.restartToUpdate()}
+                versionLabel="2027"
+                route={routeTelemetry}
+                waterfall={stepWaterfall}
+                grounding={groundingTelemetry}
+                live={perfLive}
+                history={perfHistory}
+                policyRules={policyRules}
+                onExportTrace={() => {
+                  exportDesktopTrace({
+                    waterfall: stepWaterfall,
+                    route: routeTelemetry,
+                    grounding: groundingTelemetry,
+                    executionMode,
+                    policyRules,
+                  });
+                }}
+              />
             )}
             {workspace === "pet" && (
               <section className="messages memory-view kitty-panel-enter">
@@ -7279,12 +6509,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       botName={selectedBot?.name}
                       disabled={!botId}
                       onPick={(suggestion) => {
-                        setDraft(suggestion);
-                        composerRef.current?.focus();
+                        composerHandle.current?.setDraft(suggestion);
+                        composerHandle.current?.focus();
                       }}
                     />
                   ) : null}
-                  <TranscriptView
+                  <ChatTimeline
                     items={items}
                     scrollRef={scrollRef}
                     stickToBottom={!showJumpToLatest}
@@ -7297,23 +6527,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     turnDurationMs={turnDurationMs}
                     turnStopped={turnStopped}
                     onDecide={decide}
-                    onEdit={(item) => {
-                      void branchFromMessage(item);
-                    }}
-                    onRetry={(text) => {
-                      if (activeRun) {
-                        queuedRef.current = { prompt: text, attachments: [] };
-                        setQueuedFollowUp({ prompt: text, attachments: [] });
-                        return;
-                      }
-                      void dispatchPrompt(text, []);
-                    }}
-                    onRoutine={(text) =>
-                      openRoutineCreate("cron", { name: chatTitleFromPrompt(text) })
-                    }
-                    onOpenFile={(file) => setOpenArtifact(file)}
-                    onNotice={(message) => setNotice(message)}
-                    onError={(err) => setError(err instanceof Error ? err.message : String(err))}
+                    onEdit={onTimelineEdit}
+                    onRetry={onTimelineRetry}
+                    onRoutine={onTimelineRoutine}
+                    onOpenFile={onTimelineOpenFile}
+                    onNotice={onTimelineNotice}
+                    onError={onTimelineError}
                   />
                   {turnError ? (
                     <TurnErrorCard
@@ -7360,311 +6579,72 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 (screenPresentation !== "fullscreen" &&
                   screenMode !== "handoff" &&
                   screenMode !== "control")) && (
-                <div className="composer-dock" ref={composerDockRef}>
-                  {chatHostStatus.fix ? (
-                    <output className="host-setup-banner">
-                      <p>{chatHostStatus.line}</p>
-                      <button type="button" onClick={() => void applyHostFix(chatHostStatus.fix)}>
-                        {chatHostStatus.fixLabel}
-                      </button>
-                    </output>
-                  ) : null}
-                  <form
-                    className={[
-                      "composer",
-                      dragOver ? "dragover" : "",
-                      composerMultiline ? "is-multiline" : "",
-                      draft.trim() || pendingFiles.length > 0 ? "is-ready" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    onSubmit={(e) => void sendPrompt(e)}
-                  >
-                    {queuedFollowUp ? (
-                      <p className="composer-queue">
-                        <span>
-                          Will send after this step
-                          {queuedFollowUp.prompt ? `: ${queuedFollowUp.prompt.slice(0, 80)}` : ""}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            queuedRef.current = null;
-                            setQueuedFollowUp(null);
-                          }}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!activeRun || !botId) return;
-                            void window.agentOS.send({
-                              type: "interrupt",
-                              agentId: botId,
-                              runId: activeRun,
-                            });
-                          }}
-                        >
-                          Send now
-                        </button>
-                      </p>
-                    ) : null}
-                    <ComposerTray
-                      chips={pendingFiles}
-                      onRemove={removeChip}
-                      onRetry={(id) => {
-                        const file = retryFiles.current.get(id);
-                        if (!file) return;
-                        setPendingFiles((current) =>
-                          current.map((item) =>
-                            item.id === id
-                              ? { ...item, status: "uploading", error: undefined }
-                              : item,
-                          ),
-                        );
-                        void uploadChip(id, file);
-                      }}
-                      onEditText={(chip) => {
-                        if (!chip.text) return;
-                        setDraft((current) =>
-                          current ? `${current}\n\n${chip.text}` : (chip.text ?? ""),
-                        );
-                        removeChip(chip.id);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="composer-icon"
-                      title="Attach files"
-                      aria-label="Attach files"
-                      disabled={!botId}
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <Plus size={18} aria-hidden="true" />
-                    </button>
-                    <TextArea
-                      ref={composerRef}
-                      aria-label={
-                        botId
-                          ? `Message ${selectedBot?.name ?? "your agent"}`
-                          : "Connect and choose a bot"
-                      }
-                      value={draft}
-                      onChange={(event) => {
-                        setDraft(event.target.value);
-                        setCaret(event.target.selectionStart ?? event.target.value.length);
-                        setSuggestIndex(0);
-                        const node = event.target;
-                        node.style.height = "0px";
-                        const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
-                        node.style.height = `${next}px`;
-                        setComposerMultiline(next > 48);
-                      }}
-                      onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-                      onPaste={(event) => {
-                        const data = event.clipboardData;
-                        const files: File[] = [];
-                        const push = (file: File | null) => {
-                          if (!file) return;
-                          if (
-                            files.some(
-                              (existing) =>
-                                existing.name === file.name &&
-                                existing.size === file.size &&
-                                existing.type === file.type &&
-                                existing.lastModified === file.lastModified,
-                            )
-                          ) {
-                            return;
-                          }
-                          files.push(file);
-                        };
-                        if (data.files) for (const file of Array.from(data.files)) push(file);
-                        if (data.items) {
-                          for (const item of Array.from(data.items)) {
-                            if (item.kind === "file") push(item.getAsFile());
-                          }
+                <Composer
+                  ref={composerHandle}
+                  conversationId={conversationId}
+                  botId={botId}
+                  botName={selectedBot?.name ?? "your agent"}
+                  connected={status === "connected"}
+                  token={token}
+                  baseUrl={baseUrl}
+                  activeRun={activeRun}
+                  sendingPrompt={sendingPrompt}
+                  queuedFollowUp={queuedFollowUp}
+                  composerSurface={composerSurface}
+                  modelLabel={modelLabelFor(selectedBot)}
+                  mentionOptions={[
+                    ...bots.map((bot) => ({
+                      id: `agent:${bot.id}`,
+                      label: bot.name,
+                      hint: "Agent",
+                    })),
+                    ...items
+                      .filter((item) => item.file)
+                      .map((item) => ({
+                        id: `file:${item.file?.attachmentId}`,
+                        label: item.file?.name ?? "File",
+                        hint: "File",
+                      })),
+                  ]}
+                  lastUserText={
+                    [...items].reverse().find((item) => item.role === "user")?.content ?? ""
+                  }
+                  listening={listening}
+                  voiceInterim={voiceInterim}
+                  voiceLevels={voiceLevels}
+                  hostBanner={
+                    chatHostStatus.fix
+                      ? {
+                          line: chatHostStatus.line,
+                          fixLabel: chatHostStatus.fixLabel ?? "Fix",
+                          onFix: () => void applyHostFix(chatHostStatus.fix),
                         }
-                        const plain = data.getData("text/plain") ?? "";
-                        const kind = classifyPaste({
-                          shiftKey: shiftHeld.current,
-                          plainText: plain,
-                          fileCount: files.length,
-                        });
-                        if (kind === "inline") return;
-                        event.preventDefault();
-                        if (kind === "files") {
-                          void addDroppedFiles(files).catch((err) =>
-                            setError(err instanceof Error ? err.message : String(err)),
-                          );
-                        } else if (kind === "text-chip") addTextChip(plain);
-                        else if (kind === "link") addLinkChip(plain.trim());
-                      }}
-                      placeholder={
-                        botId
-                          ? `Message ${selectedBot?.name ?? "your agent"}`
-                          : "Connect and choose a bot"
-                      }
-                      disabled={!botId}
-                      rows={1}
-                      onKeyUp={(event) => {
-                        if (event.key === "Shift") shiftHeld.current = false;
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Shift") shiftHeld.current = true;
-                        if (
-                          suggestions.length > 0 &&
-                          (event.key === "ArrowDown" || event.key === "ArrowUp")
-                        ) {
-                          event.preventDefault();
-                          setSuggestIndex((current) => {
-                            const next = event.key === "ArrowDown" ? current + 1 : current - 1;
-                            return (next + suggestions.length) % suggestions.length;
-                          });
-                          return;
-                        }
-                        if (
-                          suggestions.length > 0 &&
-                          event.key === "Enter" &&
-                          suggestions[suggestionPick]
-                        ) {
-                          event.preventDefault();
-                          chooseSuggestion(suggestions[suggestionPick]);
-                          return;
-                        }
-                        if (event.key === "Escape") {
-                          event.currentTarget.blur();
-                          return;
-                        }
-                        if (
-                          event.key === "ArrowUp" &&
-                          !draft &&
-                          event.currentTarget.selectionStart === 0
-                        ) {
-                          const last = [...items].reverse().find((item) => item.role === "user");
-                          if (last?.content) {
-                            event.preventDefault();
-                            setDraft(last.content);
-                          }
-                          return;
-                        }
-                        if (event.key === "Enter" && !event.shiftKey) {
-                          event.preventDefault();
-                          event.currentTarget.form?.requestSubmit();
-                        }
-                      }}
-                      className="app-textarea"
-                    />
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      hidden
-                      onChange={(event) => {
-                        const files = event.target.files;
-                        if (files?.length)
-                          void addDroppedFiles(files).catch((err) =>
-                            setError(err instanceof Error ? err.message : String(err)),
-                          );
-                        event.target.value = "";
-                      }}
-                    />
-                    <ComposerSuggest
-                      items={suggestions}
-                      selected={suggestionPick}
-                      onHover={setSuggestIndex}
-                      onChoose={chooseSuggestion}
-                    />
-                    {voiceInterim ? <p className="composer-interim">{voiceInterim}</p> : null}
-                    <div className="composer-footer">
-                      <button
-                        type="button"
-                        className="composer-mode"
-                        onClick={() => showWorkspace("model")}
-                      >
-                        {modelLabelFor(selectedBot)}
-                      </button>
-                      <button
-                        type="button"
-                        className={`composer-mode${composerSurface !== "chat" ? " is-on" : ""}`}
-                        aria-pressed={composerSurface !== "chat"}
-                        title="Where this message runs. This PC is the real computer. VM is the cloud browser."
-                        onClick={() => {
-                          surfaceTouched.current = true;
-                          setComposerSurface((mode) =>
-                            mode === "chat" ? "host" : mode === "host" ? "vm" : "chat",
-                          );
-                        }}
-                      >
-                        {composerSurface === "host"
-                          ? "This PC"
-                          : composerSurface === "vm"
-                            ? "VM"
-                            : "Chat"}
-                      </button>
-                      {listening ? (
-                        <span className="composer-wave" aria-hidden="true">
-                          {voiceLevels.map((level, index) => (
-                            <i key={index} style={{ height: `${4 + Math.round(level * 12)}px` }} />
-                          ))}
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        className={`composer-icon${listening ? " is-listening" : ""}`}
-                        aria-label={listening ? "Stop voice input" : "Voice input"}
-                        aria-pressed={listening}
-                        title={listening ? "Stop dictation" : "Dictate"}
-                        onClick={() => void toggleVoice()}
-                      >
-                        <Mic size={16} aria-hidden="true" />
-                      </button>
-                      <Button
-                        type={
-                          activeRun && !draft.trim() && pendingFiles.length === 0
-                            ? "button"
-                            : "submit"
-                        }
-                        variant="solid"
-                        className={`primary${activeRun && !draft.trim() && pendingFiles.length === 0 ? " is-stop" : ""}`}
-                        disabled={
-                          activeRun && !draft.trim() && pendingFiles.length === 0
-                            ? false
-                            : sendingPrompt ||
-                              !botId ||
-                              status !== "connected" ||
-                              (!draft.trim() && pendingFiles.length === 0)
-                        }
-                        aria-busy={sendingPrompt}
-                        aria-label={
-                          activeRun && !draft.trim() && pendingFiles.length === 0
-                            ? "Stop run"
-                            : sendingPrompt
-                              ? "Sending message"
-                              : "Send message"
-                        }
-                        title="Send · Enter"
-                        onClick={
-                          activeRun && !draft.trim() && pendingFiles.length === 0
-                            ? () => stopActiveRun()
-                            : undefined
-                        }
-                      >
-                        <span className="composer-send-glyph">
-                          {sendingPrompt ? (
-                            <LoaderCircle className="glyph spin" aria-hidden="true" />
-                          ) : (
-                            <>
-                              <ArrowUp className="glyph composer-glyph-send" aria-hidden="true" />
-                              <Square className="glyph composer-glyph-stop" aria-hidden="true" />
-                            </>
-                          )}
-                        </span>
-                      </Button>
-                    </div>
-                  </form>
-                </div>
+                      : null
+                  }
+                  onSurfaceChange={(surface) => {
+                    surfaceTouched.current = true;
+                    setComposerSurface(surface);
+                  }}
+                  onOpenModel={() => showWorkspace("settings")}
+                  onOpenAutomation={() => showWorkspace("automation")}
+                  onClearChat={() => void clearChat()}
+                  onSubmit={(prompt, attachments) => void sendPrompt(prompt, attachments)}
+                  onStop={() => stopActiveRun()}
+                  onQueueCancel={() => {
+                    queuedRef.current = null;
+                    setQueuedFollowUp(null);
+                  }}
+                  onQueueSendNow={() => {
+                    if (!activeRun || !botId) return;
+                    void window.agentOS.send({
+                      type: "interrupt",
+                      agentId: botId,
+                      runId: activeRun,
+                    });
+                  }}
+                  onToggleVoice={() => void toggleVoice()}
+                  onError={setError}
+                />
               )}
             <AlertDialog.Root
               open={confirmation !== null}
@@ -8113,24 +7093,37 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                         </button>
                         <div className="sp-agent-thumb">
                           {!computerInMain && screenMode && screenBotId ? (
-                            <AgentScreen
-                              chrome="stage"
-                              presentation="docked"
-                              mode={screenMode}
-                              phase={screenPhase}
-                              botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
-                              modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
-                              status={agentActivity || screenStatus}
-                              error={screenError}
-                              reason={handoff?.reason}
-                              interactive={false}
-                              canvasRef={setScreenCanvas}
-                              paused={pausedRun}
-                              onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
-                              onClose={() => setScreenMode(null)}
-                              onSetMode={() => {}}
-                              onReturnControl={() => void returnControl()}
-                            />
+                            <LiveStage
+                              caption={agentActivity || screenStatus || "Watching the screen"}
+                              onTakeOver={() => {
+                                if (!botId) return;
+                                setScreenMode("control");
+                                setScreenPresentation("fullscreen");
+                              }}
+                            >
+                              <AgentScreen
+                                chrome="stage"
+                                presentation="docked"
+                                mode={screenMode}
+                                phase={screenPhase}
+                                botName={
+                                  bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"
+                                }
+                                modelLabel={modelLabelFor(
+                                  bots.find((bot) => bot.id === screenBotId),
+                                )}
+                                status={agentActivity || screenStatus}
+                                error={screenError}
+                                reason={handoff?.reason}
+                                interactive={false}
+                                canvasRef={setScreenCanvas}
+                                paused={pausedRun}
+                                onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
+                                onClose={() => setScreenMode(null)}
+                                onSetMode={() => {}}
+                                onReturnControl={() => void returnControl()}
+                              />
+                            </LiveStage>
                           ) : (
                             <div className="sp-stage" aria-hidden="true" />
                           )}
@@ -8325,7 +7318,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </div>
         </aside>
       </div>
-      <RunPerfPanel live={perfLive} history={perfHistory} />
+      {proMode ? <RunPerfPanel live={perfLive} history={perfHistory} /> : null}
     </div>
   );
 }
