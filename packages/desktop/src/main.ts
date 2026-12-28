@@ -18,6 +18,7 @@ import { installCompanionSession } from "./companion-session";
 import { type CrashKind, formatCrashLine } from "./crash-report";
 import { nativeWindowTokens } from "./design/tokens";
 import { type HostSession, createHostSession } from "./host-session";
+import { registerLibraryIpc } from "./library-ipc";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
 import { PetWindow } from "./pet/PetWindow";
 import { createAppIcon } from "./pet/icon";
@@ -921,6 +922,7 @@ app.whenReady().then(async () => {
     },
   });
   hostSession.start();
+  registerLibraryIpc(app.getPath("userData"));
   petWindowRef = new PetWindow({
     getMainWindow: () => windowRef,
     devUrl: process.env.VITE_DEV_SERVER_URL,

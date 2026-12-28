@@ -1,6 +1,16 @@
 import type { Database } from "@agentos/shared";
 import { memories } from "@agentos/shared";
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
+import { scrubMemorySecrets } from "./secret-scrub.ts";
+
+export { LayeredMemoryStore } from "./layered-memory.ts";
+export type {
+  LayeredMemoryInput,
+  LayeredMemoryRecord,
+  LayeredMemorySnapshot,
+  MemoryLayer,
+} from "./layered-memory.ts";
+export { looksLikeSecret, scrubMemorySecrets } from "./secret-scrub.ts";
 
 export type MemoryScope = "agent" | "user" | "project";
 export interface MemoryInput {
@@ -20,10 +30,12 @@ export class MemoryStore {
   constructor(private readonly db: Database) {}
 
   async create(input: MemoryInput) {
+    const content = scrubMemorySecrets(input.content);
     const [row] = await this.db
       .insert(memories)
       .values({
         ...input,
+        content,
         botId: input.botId ?? null,
         projectId: input.projectId ?? null,
         sourceTurnId: input.sourceTurnId ?? null,
@@ -64,9 +76,13 @@ export class MemoryStore {
       eq(memories.accountId, accountId),
       automatic ? eq(memories.isUserAuthored, false) : undefined,
     );
+    const nextPatch = {
+      ...patch,
+      ...(patch.content !== undefined ? { content: scrubMemorySecrets(patch.content) } : {}),
+    };
     const [row] = await this.db
       .update(memories)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({ ...nextPatch, updatedAt: new Date() })
       .where(predicate)
       .returning();
     return row ?? null;

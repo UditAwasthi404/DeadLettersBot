@@ -2931,6 +2931,194 @@
         }
       }
     },
+    "/v1/skills/from-run": {
+      "post": {
+        "operationId": "postV1SkillsFromRun",
+        "summary": "Compile a verified run into a reusable skill",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "ownerBotId": {
+                    "type": "string"
+                  },
+                  "sensitivePolicy": {
+                    "type": "string",
+                    "enum": ["refuse", "strip"]
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "run": {},
+                  "teach": {
+                    "type": "object",
+                    "properties": {
+                      "domain": {
+                        "type": "string"
+                      },
+                      "goal": {
+                        "type": "string"
+                      },
+                      "events": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "action": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["action"]
+                        },
+                        "minItems": 1,
+                        "maxItems": 200
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Compile a verified run into a reusable skill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "instruction": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          },
+                          "approvalRequired": {
+                            "type": "boolean"
+                          },
+                          "onError": {
+                            "type": "string",
+                            "enum": ["stop", "retry", "skip", "notify_user", "custom_prompt"]
+                          },
+                          "maxAttempts": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10
+                          },
+                          "customPrompt": {
+                            "type": "string",
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": ["instruction"]
+                      }
+                    },
+                    "version": {
+                      "type": "number"
+                    },
+                    "ownerBotId": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["id", "name", "description", "steps", "version", "ownerBotId"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/skills/draft": {
       "post": {
         "operationId": "postV1SkillsDraft",
@@ -3654,6 +3842,11 @@
                       }
                     ]
                   },
+                  "schedulePhrase": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -3662,7 +3855,7 @@
                     "enum": ["notify_user", "retry", "pause"]
                   }
                 },
-                "required": ["botId", "skillId", "name", "trigger"]
+                "required": ["botId", "skillId", "name"]
               }
             }
           }
@@ -3869,6 +4062,121 @@
         }
       }
     },
+    "/v1/routines/parse-schedule": {
+      "post": {
+        "operationId": "postV1RoutinesParseSchedule",
+        "summary": "Compile a plain-English schedule into cron or an interval",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "phrase": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["phrase"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compile a plain-English schedule into cron or an interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [true]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["cron", "interval"]
+                    },
+                    "phrase": {
+                      "type": "string"
+                    },
+                    "cron": {
+                      "type": "string"
+                    },
+                    "intervalMs": {
+                      "type": "number"
+                    },
+                    "nextRunAt": {
+                      "type": ["string", "null"]
+                    },
+                    "summary": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok", "kind", "phrase", "nextRunAt", "summary"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/routines/{routineId}": {
       "patch": {
         "operationId": "patchV1RoutinesByRoutineId",
@@ -3984,6 +4292,11 @@
                         "required": ["type", "service"]
                       }
                     ]
+                  },
+                  "schedulePhrase": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
                   },
                   "enabled": {
                     "type": "boolean"

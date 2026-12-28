@@ -35,7 +35,7 @@ import {
   subagents,
   turns,
 } from "@agentos/shared";
-import { callMcpTool, discoverMcpTools } from "@agentos/tools";
+import { callMcpTool, discoverMcpTools, redactSecrets } from "@agentos/tools";
 import { NoopVMManager, type VMManager } from "@agentos/vm-manager";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { AccountFrameTransport } from "./account-frames.ts";
@@ -1560,7 +1560,7 @@ export async function drainAgent(
                 botId: scope === "agent" ? botRow.id : null,
                 projectId: scope === "project" ? String(params.projectId) : null,
                 scope: scope as "agent" | "user" | "project",
-                content: String(params.content).slice(0, 2000),
+                content: redactSecrets(String(params.content)).slice(0, 2000),
                 source: "agent_tool",
                 sourceTurnId: item.payload.turnId,
                 isUserAuthored: false,

@@ -264,6 +264,34 @@ export {
   pickBestOfN,
 } from "./teach-repeat.ts";
 export {
+  SkillCompileError,
+  compileRunToSkill,
+  compileTeachSessionToSkill,
+  normalizeSkillCompileTrace,
+  skillStepsForGateway,
+  skillTraceFromTeach,
+  substituteSkillParams,
+} from "./skill-compiler.ts";
+export type {
+  CompileRunToSkillOptions,
+  CompiledSkill,
+  CompiledSkillStep,
+  SkillCompileStepInput,
+  SkillCompileTrace,
+  SkillParameter,
+  SkillSelector,
+  SkillSensitivePolicy,
+} from "./skill-compiler.ts";
+export { SqliteSkillStore, defaultSkillsDir, skillStorePath } from "./skill-store.ts";
+export type { SkillStoreRecord } from "./skill-store.ts";
+export { replayCompiledSkill, runSkill } from "./skill-replay.ts";
+export type {
+  SkillObservation,
+  SkillReplayHost,
+  SkillReplayResult,
+  SkillStepResult,
+} from "./skill-replay.ts";
+export {
   petMoodFor,
   waitlistCopy,
   LocalScheduler,

@@ -13,7 +13,12 @@ import {
  * Auth on Upgrade; frames from packages/shared protocol.ts.
  */
 import { type ProviderFactory, createRoleFallbackSession } from "@agentos/inference";
-import { isValidCron, matchesCron, nextCronOccurrence } from "@agentos/routines";
+import {
+  isValidCron,
+  matchesCron,
+  nextCronOccurrence,
+  parsePlainEnglishSchedule,
+} from "@agentos/routines";
 import {
   BUCKETS,
   type BlobStore,
@@ -48,7 +53,15 @@ import {
   webhookDeliveries,
   webhookSubscriptions,
 } from "@agentos/shared";
-import { discoverMcpTools, validateMcpEndpoint } from "@agentos/tools";
+import {
+  TeachRecorder,
+  compileRunToSkill,
+  compileTeachSessionToSkill,
+  discoverMcpTools,
+  redactSecrets,
+  skillStepsForGateway,
+  validateMcpEndpoint,
+} from "@agentos/tools";
 import type { BrowserSession } from "@agentos/tools/browser";
 import { hostControlRedisValue, nextMasterFlags } from "@agentos/tools/host";
 import type { VMManager } from "@agentos/vm-manager";
@@ -1098,6 +1111,79 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
     return c.json(await deps.db.select().from(skills).where(eq(skills.accountId, auth.accountId)));
   });
+  app.post("/v1/skills/from-run", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const body = await c.req.json<{
+      name?: string;
+      description?: string;
+      ownerBotId?: string;
+      sensitivePolicy?: "refuse" | "strip";
+      parameters?: Record<string, string>;
+      run?: unknown;
+      teach?: {
+        domain?: string;
+        goal?: string;
+        events?: Array<{ action?: string; label?: string; value?: string; url?: string }>;
+      };
+    }>();
+    if (!body.run && !body.teach?.events?.length)
+      return c.json({ error: "run or teach.events is required" }, 400);
+    let compiled: ReturnType<typeof compileRunToSkill>;
+    try {
+      const options = {
+        name: body.name,
+        description: body.description,
+        sensitivePolicy: body.sensitivePolicy,
+        parameters: body.parameters,
+      };
+      if (body.teach?.events?.length) {
+        const recorder = new TeachRecorder();
+        recorder.start(body.teach.domain ?? "local", body.teach.goal ?? body.name ?? "Saved skill");
+        for (const event of body.teach.events) {
+          if (!event.action?.trim()) continue;
+          recorder.record({
+            action: event.action,
+            ...(event.label ? { label: event.label } : {}),
+            ...(event.value ? { value: event.value } : {}),
+            ...(event.url ? { url: event.url } : {}),
+          });
+        }
+        compiled = compileTeachSessionToSkill(recorder, options);
+      } else {
+        compiled = compileRunToSkill(body.run, options);
+      }
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+    const steps = skillStepsForGateway(compiled);
+    if (body.ownerBotId) {
+      const [owner] = await deps.db
+        .select()
+        .from(bots)
+        .where(and(eq(bots.id, body.ownerBotId), eq(bots.accountId, auth.accountId)))
+        .limit(1);
+      if (!owner) return c.json({ error: "owner bot not found" }, 404);
+    }
+    const [skill] = await deps.db
+      .insert(skills)
+      .values({
+        accountId: auth.accountId,
+        ownerBotId: body.ownerBotId ?? null,
+        name: compiled.name,
+        description: compiled.description,
+        steps,
+      })
+      .returning();
+    if (!skill) return c.json({ error: "skill could not be created" }, 500);
+    await deps.db.insert(skillVersions).values({
+      skillId: skill.id,
+      version: skill.version,
+      name: skill.name,
+      description: skill.description,
+      steps: skill.steps,
+    });
+    return c.json({ ...skill, compiled }, 201);
+  });
   app.post("/v1/skills", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
     const body = await c.req.json<{
@@ -1571,12 +1657,20 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       })),
     );
   });
+  app.post("/v1/routines/parse-schedule", async (c) => {
+    await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const body = await c.req.json<{ phrase?: string }>();
+    const parsed = parsePlainEnglishSchedule(body.phrase ?? "");
+    if (!parsed.ok) return c.json({ error: parsed.error, phrase: parsed.phrase }, 400);
+    return c.json(parsed);
+  });
   app.post("/v1/routines", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
     const body = await c.req.json<{
       botId?: string;
       skillId?: string;
       name?: string;
+      schedulePhrase?: string;
       trigger?:
         | { type: "cron"; schedule?: string }
         | { type: "webhook" }
@@ -1593,6 +1687,19 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       enabled?: boolean;
       onError?: "notify_user" | "retry" | "pause";
     }>();
+    if (body.schedulePhrase && !body.trigger) {
+      const parsed = parsePlainEnglishSchedule(body.schedulePhrase);
+      if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+      if (parsed.kind === "interval") {
+        const minutes = Math.max(1, Math.round((parsed.intervalMs ?? 60_000) / 60_000));
+        body.trigger = {
+          type: "cron",
+          schedule: minutes < 60 ? `*/${minutes} * * * *` : "0 * * * *",
+        };
+      } else {
+        body.trigger = { type: "cron", schedule: parsed.cron };
+      }
+    }
     if (
       !body.botId ||
       !body.skillId ||

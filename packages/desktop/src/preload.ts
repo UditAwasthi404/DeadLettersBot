@@ -147,6 +147,38 @@ contextBridge.exposeInMainWorld("agentOS", {
   perf: {
     appendRun: (record: unknown) => ipcRenderer.invoke("perf:append", record) as Promise<void>,
   },
+  skills: {
+    list: () => ipcRenderer.invoke("skills:list"),
+    search: (query: string) => ipcRenderer.invoke("skills:search", query),
+    get: (id: string) => ipcRenderer.invoke("skills:get", id),
+    save: (payload: unknown) => ipcRenderer.invoke("skills:save", payload),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke("skills:update", id, patch),
+    delete: (id: string) => ipcRenderer.invoke("skills:delete", id),
+    compile: (payload: unknown) => ipcRenderer.invoke("skills:compile", payload),
+    run: (id: string, params?: Record<string, string>) =>
+      ipcRenderer.invoke("skills:run", id, params),
+  },
+  routines: {
+    list: () => ipcRenderer.invoke("routines:list"),
+    get: (id: string) => ipcRenderer.invoke("routines:get", id),
+    save: (payload: unknown) => ipcRenderer.invoke("routines:save", payload),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke("routines:update", id, patch),
+    delete: (id: string) => ipcRenderer.invoke("routines:delete", id),
+    parseSchedule: (phrase: string) => ipcRenderer.invoke("routines:parseSchedule", phrase),
+    history: (id: string) => ipcRenderer.invoke("routines:history", id),
+    run: (id: string) => ipcRenderer.invoke("routines:run", id),
+  },
+  memory: {
+    list: (layer?: "working" | "semantic" | "procedural") =>
+      ipcRenderer.invoke("memory:list", layer),
+    search: (query: string, layer?: "working" | "semantic" | "procedural") =>
+      ipcRenderer.invoke("memory:search", query, layer),
+    save: (payload: unknown) => ipcRenderer.invoke("memory:save", payload),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke("memory:update", id, patch),
+    pin: (id: string, pinned?: boolean) => ipcRenderer.invoke("memory:pin", id, pinned),
+    delete: (id: string) => ipcRenderer.invoke("memory:delete", id),
+    clearWorking: (sessionId?: string) => ipcRenderer.invoke("memory:clearWorking", sessionId),
+  },
   notify: (title: string, body: string) =>
     ipcRenderer.invoke("app:notify", title, body) as Promise<void>,
   crash: {

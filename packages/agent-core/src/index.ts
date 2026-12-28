@@ -8,6 +8,12 @@ export { PermissionDeniedError, checkPermission } from "./permissions.ts";
 export type { PermissionContext } from "./permissions.ts";
 export { decideToolPolicy, classifyToolTier } from "@agentos/tools";
 export {
+  compileRunToSkill,
+  compileTeachSessionToSkill,
+  replayCompiledSkill,
+  runSkill,
+} from "@agentos/tools";
+export {
   type AssembledContext,
   type PromptSections,
   assembleTurnAction,
