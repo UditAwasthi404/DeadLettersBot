@@ -429,6 +429,26 @@ describe("computer-use guards", () => {
     expect(messages[1]?.content).toContain("e3");
   });
 
+  test("keeps the last host marks when a later host result has none", () => {
+    const host = (body: object) => ({
+      role: "tool",
+      name: "HostComputer",
+      content: JSON.stringify(body),
+    });
+    const messages = [
+      host({ marks: [{ id: 1, name: "Old" }] }),
+      host({ marks: [{ id: 2, name: "Search" }] }),
+      host({ ok: false, error: "refused" }),
+      host({ ok: false, error: "refused again" }),
+    ];
+    compactOlderComputerResults(messages);
+    expect(messages[0]?.content).toContain("marksOmitted");
+    expect(messages[1]?.content).toContain('"Search"');
+    messages.push(host({ marks: [{ id: 3, name: "Next" }] }));
+    compactOlderComputerResults(messages);
+    expect(messages[1]?.content).toContain("marksOmitted");
+  });
+
   test("strips screenshot bytes before a result is shown", () => {
     const shown = presentToolResult({
       ok: true,

@@ -110,7 +110,7 @@ describe("provider configuration", () => {
     const nvidia = resolveProviderSpec("nvidia", { NVIDIA_API_KEY: "nvapi-test" });
     expect(nvidia).toMatchObject({
       id: "nvidia",
-      model: "moonshotai/kimi-k3.1-pro",
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       baseURL: "https://integrate.api.nvidia.com/v1",
       wire: "chat",
       maxTokens: 16384,
@@ -125,7 +125,7 @@ describe("provider configuration", () => {
       { NVIDIA_API_KEY: "nvapi-test" },
       { purpose: "executor" },
     );
-    expect(nvidiaExec.model).toBe("z-ai/glm-5.3-flash");
+    expect(nvidiaExec.model).toBe("nvidia/nemotron-3.5-super-vl-120b-a12b");
 
     const groq = resolveProviderSpec("groq", { GROQ_API_KEY: "gsk" });
     expect(groq).toMatchObject({

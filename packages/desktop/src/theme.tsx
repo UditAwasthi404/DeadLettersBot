@@ -307,7 +307,8 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
   }, []);
 
   const specialEditionActive = brandTheme === "ultron" || isUltronSpecialEdition(palette);
-  const accentColor = brandThemeById(brandTheme).radixAccent;
+  const monochrome = palette === "monochrome";
+  const accentColor = monochrome ? "gray" : brandThemeById(brandTheme).radixAccent;
 
   const value = React.useMemo<ThemeContextValue>(
     () => ({
@@ -353,7 +354,7 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeModeContext.Provider value={value}>
-      <Theme appearance={mode} accentColor={accentColor} grayColor="slate" radius="large" hasBackground={false}>
+      <Theme appearance={mode} accentColor={accentColor} grayColor={monochrome ? "gray" : "slate"} radius="large" hasBackground={false}>
         <LiquidLensDefs />
         {children}
         {playSpecialTransition ? <div className="ultron-scan-wipe" aria-hidden="true" /> : null}

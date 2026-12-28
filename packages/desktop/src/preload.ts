@@ -7,6 +7,46 @@ import type {
 } from "./pet/types";
 import type { GlassChrome, WindowMaterial } from "./window-material";
 
+type CompanionAppearance = { keys: string[]; values: Record<string, string> };
+type StorageChange = { key: string; oldValue: string | null; newValue: string | null };
+
+const page = globalThis as unknown as {
+  localStorage: {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+    removeItem(key: string): void;
+  };
+  dispatchEvent(event: unknown): boolean;
+  StorageEvent: new (type: string, init: StorageChange) => unknown;
+};
+
+function applyCompanionAppearance(appearance: CompanionAppearance | null, notify: boolean): void {
+  if (!appearance) return;
+  try {
+    for (const key of appearance.keys) {
+      const next = appearance.values[key] ?? null;
+      const previous = page.localStorage.getItem(key);
+      if (previous === next) continue;
+      if (next === null) page.localStorage.removeItem(key);
+      else page.localStorage.setItem(key, next);
+      if (notify) {
+        page.dispatchEvent(
+          new page.StorageEvent("storage", { key, oldValue: previous, newValue: next }),
+        );
+      }
+    }
+  } catch {
+    // Storage can be unavailable during teardown.
+  }
+}
+
+if (process.argv.includes("--agentos-companion")) {
+  applyCompanionAppearance(ipcRenderer.sendSync("companion:read-appearance"), false);
+  ipcRenderer.on("companion:appearance", (_event, appearance: CompanionAppearance) =>
+    applyCompanionAppearance(appearance, true),
+  );
+}
+
 contextBridge.exposeInMainWorld("agentOS", {
   platform: process.platform,
   windowControl: (action: "minimize" | "maximize" | "close") =>
@@ -16,6 +56,9 @@ contextBridge.exposeInMainWorld("agentOS", {
     getChrome: () => ipcRenderer.invoke("window:get-chrome") as Promise<GlassChrome>,
     setMaterial: (material: WindowMaterial) =>
       ipcRenderer.invoke("window:set-material", material) as Promise<GlassChrome>,
+    setZoom: (factor: number) => ipcRenderer.invoke("window:set-zoom", factor) as Promise<void>,
+    mirrorAppearance: (values: Record<string, string>) =>
+      ipcRenderer.send("companion:write-appearance", values),
   },
   apiRequest: (request: {
     baseUrl: string;

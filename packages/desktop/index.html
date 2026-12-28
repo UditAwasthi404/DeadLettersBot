@@ -48,6 +48,9 @@
                 : "deadletter";
           }
           document.documentElement.dataset.brandTheme = brand;
+          var palette = localStorage.getItem("agentos:palette");
+          document.documentElement.dataset.palette =
+            palette && localStorage.getItem("agentos:palette-monochrome-migrated") ? palette : "monochrome";
         } catch (e) {
           document.documentElement.dataset.theme = "dark";
           document.documentElement.dataset.glass = "on";

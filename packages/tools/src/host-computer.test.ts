@@ -27,12 +27,14 @@ import {
   hostControlRedisValue,
   hostControlRefusal,
   hostPauseFollowup,
+  hostRunOpensWindow,
   initialKillSwitch,
   isToggleControlLabel,
   isVmDesktopSubstitute,
   modelPointToPointer,
   mouseTrail,
   nextMasterFlags,
+  normalizeHostRunCommand,
   parseHostControlReport,
   parseHostRequest,
   reduceKillSwitch,
@@ -741,6 +743,50 @@ describe("host execution with a fake actuator", () => {
     expect(moves).toEqual([{ x: 960, y: 540 }]);
   });
 
+  test("accepts an OCR mark whose leading glyph was misread", async () => {
+    const marks = {
+      list: [{ id: 48, name: "Q Search Wikipedia", source: "ocr", x: 600, y: 200 }],
+    };
+    const result = await executeHostRequest(
+      { action: "type", mark: 48, element: "Search Wikipedia", text: "Alan Turing" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        marks,
+      }),
+      fakeActuator(),
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  test("a run that opens a browser fixes the app name and returns fresh marks", async () => {
+    const ran: string[] = [];
+    const result = await executeHostRequest(
+      { action: "run", command: 'Start-Process microsoft-edge "https://example.com"' },
+      readyState({ confirmCategories: [], marks: { list: [] } }),
+      fakeActuator({
+        runCommand: async (command) => {
+          ran.push(command);
+          return { exitCode: 0, output: "", timedOut: false };
+        },
+        capture: async (display) => ({
+          ...shot(display),
+          marks: [{ id: 1, name: "Search", source: "uia", role: "Edit", x: 10, y: 10 }],
+        }),
+      }),
+    );
+    expect(ran).toEqual(['Start-Process msedge "https://example.com"']);
+    expect(result.ok).toBe(true);
+    expect(result.marks).toEqual([{ id: 1, name: "Search", role: "Edit" }]);
+    expect(normalizeHostRunCommand('Start-Process "Google Chrome" x')).toBe(
+      'Start-Process "chrome" x',
+    );
+    expect(normalizeHostRunCommand("Start-Process brave x")).toBe("Start-Process brave x");
+    expect(hostRunOpensWindow("Get-ChildItem")).toBe(false);
+    expect(hostRunOpensWindow("Start-Process foo -Wait")).toBe(false);
+  });
+
   test("launch reports a tray-hidden app that was brought back", async () => {
     const result = await executeHostRequest(
       { action: "launch", target: "OBS Studio" },
@@ -927,6 +973,7 @@ describe("routing and mouse speed", () => {
   test("local tasks go to the host and web-only tasks stay on the VM", () => {
     expect(routeComputerSurface("open Notepad on my computer")).toBe("host");
     expect(routeComputerSurface("open https://example.com and read the page")).toBe("vm");
+    expect(routeComputerSurface("On this PC, open https://example.com in Chrome")).toBe("host");
     expect(
       routeComputerSurface("download the report in the browser and save it to my computer"),
     ).toBe("split");

@@ -160,7 +160,7 @@ button.primary:active:not(:disabled),
   margin: 0 !important;
   max-width: min(520px, 70vw) !important;
   color: var(--text-tertiary);
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   font-weight: 700;
   letter-spacing: 0.01em;
   text-align: left !important;
@@ -221,12 +221,12 @@ button.primary:active:not(:disabled),
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .message-content,
 .message.user .message-content {
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   line-height: 1.5;
   font-weight: 700;
   color: var(--text-primary);
@@ -275,14 +275,14 @@ button.primary:active:not(:disabled),
 
 .composer textarea {
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale, 1));
   font-weight: 700;
   color: var(--text-primary);
   min-height: 40px !important;
   max-height: 160px !important;
   padding-top: 10px !important;
   padding-bottom: 10px !important;
-  line-height: 20px !important;
+  line-height: calc(20px * var(--font-scale, 1)) !important;
   resize: none;
 }
 
@@ -369,7 +369,7 @@ button.primary:active:not(:disabled),
   border-radius: 999px;
   background: var(--duo-sea, rgb(215, 255, 184));
   color: var(--accent-lip);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -385,7 +385,7 @@ button.primary:active:not(:disabled),
 
 .welcome h1 {
   color: var(--text-primary);
-  font-size: clamp(28px, 4vw, 40px);
+  font-size: clamp(calc(28px * var(--font-scale, 1)), 4vw, calc(40px * var(--font-scale, 1)));
   line-height: 1.15;
   font-weight: 800;
 }
@@ -393,7 +393,7 @@ button.primary:active:not(:disabled),
 .welcome p {
   max-width: 34rem;
   color: var(--text-secondary);
-  font-size: 17px;
+  font-size: calc(17px * var(--font-scale, 1));
   font-weight: 700;
   line-height: 1.45;
 }
@@ -506,7 +506,7 @@ button.primary:active:not(:disabled),
   background: var(--bg-surface) !important;
   color: var(--text-secondary) !important;
   box-shadow: none !important;
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   font-weight: 800 !important;
   text-transform: none !important;
   letter-spacing: 0 !important;

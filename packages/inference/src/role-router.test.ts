@@ -25,17 +25,17 @@ describe("per-role provider routing", () => {
     };
     const intent = resolveRoleRoute("intent", env);
     expect(intent.providerIds[0]).toBe("nvidia");
-    expect(intent.models.nvidia).toBe("z-ai/glm-5.3-flash");
+    expect(intent.models.nvidia).toBe("nvidia/nemotron-3.5-super-vl-120b-a12b");
     expect(intent.models.google).toBe("gemini-3.5-flash-lite");
     expect(intent.models.groq).toBe("openai/gpt-oss-20b");
 
     const executor = resolveRoleRoute("executor", env);
     expect(executor.providerIds.slice(0, 3)).toEqual(["nvidia", "groq", "google"]);
-    expect(executor.models.nvidia).toBe("z-ai/glm-5.3-flash");
+    expect(executor.models.nvidia).toBe("nvidia/nemotron-3.5-super-vl-120b-a12b");
 
     const planner = resolveRoleRoute("main", env);
     expect(planner.providerIds[0]).toBe("nvidia");
-    expect(planner.models.nvidia).toBe("moonshotai/kimi-k3.1-pro");
+    expect(planner.models.nvidia).toBe("nvidia/nemotron-3.5-super-vl-120b-a12b");
     expect(planner.models.xai).toBe("grok-4.3");
     expect(planner.models.google).toBe("gemini-3.8-flash");
   });

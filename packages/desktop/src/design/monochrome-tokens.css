@@ -1,0 +1,335 @@
+/* Monochrome palette — neutral grays only. Loaded last so it wins over brand and component styles. */
+
+:root[data-palette="monochrome"] {
+  --bg-base: #0a0a0a;
+  --bg-panel: #111111;
+  --bg-card: #171717;
+  --bg-card-hover: #262626;
+  --bg-row-hover: #1f1f1f;
+  --bg-elevated: #1c1c1c;
+  --bg-highlight: #2a2a2a;
+  --bg-press: #050505;
+  --surface-tonal: #222222;
+  --surface-scrim: rgba(0, 0, 0, 0.62);
+  --surface-glass: rgba(17, 17, 17, 0.88);
+  --surface-glass-strong: rgba(23, 23, 23, 0.94);
+
+  --text-base: #f5f5f5;
+  --text-subdued: #c4c4c4;
+  --text-muted: #9a9a9a;
+  --text-inverse: #0a0a0a;
+
+  --mono-accent: #f2f2f2;
+  --mono-accent-hover: #ffffff;
+  --mono-contrast: #0a0a0a;
+  --accent: var(--mono-accent);
+  --accent-hover: var(--mono-accent-hover);
+  --accent-press: #d4d4d4;
+  --accent-contrast: var(--mono-contrast);
+  --accent-ink: var(--mono-contrast);
+  --accent-iris: #d9d9d9;
+  --accent-cyan: #bfbfbf;
+  --accent-subtle: rgba(255, 255, 255, 0.08);
+  --accent-soft: rgba(255, 255, 255, 0.12);
+  --accent-line: rgba(255, 255, 255, 0.32);
+  --persona-swatch-accent: #f2f2f2;
+
+  --success: #d4d4d4;
+  --success-soft: rgba(255, 255, 255, 0.08);
+  --warning: #e5e5e5;
+  --warning-soft: rgba(255, 255, 255, 0.1);
+  --danger: #fafafa;
+  --danger-soft: rgba(255, 255, 255, 0.1);
+  --danger-line: rgba(255, 255, 255, 0.4);
+  --danger-ink: #fafafa;
+  --info: #d4d4d4;
+
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --focus-ring-color: #f2f2f2;
+
+  --user-bubble-bg: #262626;
+  --user-bubble-border: rgba(255, 255, 255, 0.1);
+  --progress-track: #2e2e2e;
+  --composer-bg: #1a1a1a;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.22);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
+  --selection: rgba(255, 255, 255, 0.24);
+  --screen-letterbox: #050505;
+  --backdrop: rgba(0, 0, 0, 0.56);
+
+  --pet-surface: rgba(17, 17, 17, 0.92);
+  --pet-input-bg: rgba(8, 8, 8, 0.62);
+  --pet-border: rgba(255, 255, 255, 0.22);
+  --pet-ink-eyebrow: #d4d4d4;
+  --pet-shadow: rgba(0, 0, 0, 0.48);
+
+  --duo-sea: #2a2a2a;
+  --duo-bee: #e5e5e5;
+  --duo-mask: #bfbfbf;
+  --duo-iguana: #2a2a2a;
+
+  --avatar-tone-0: #e5e5e5;
+  --avatar-tone-1: #cfcfcf;
+  --avatar-tone-2: #b8b8b8;
+  --avatar-tone-3: #a3a3a3;
+  --mono-kitty-face: #fafafa;
+  --mono-kitty-ink: #262626;
+  --mono-kitty-blush: rgba(0, 0, 0, 0.14);
+
+  --legacy-color-13: rgba(255, 255, 255, 0.04);
+  --legacy-color-17: rgba(0, 0, 0, 0.03);
+  --legacy-color-117: rgba(255, 255, 255, 0.06);
+  --legacy-color-129: #050505;
+  --legacy-color-130: #080808;
+  --legacy-color-131: #fafafa;
+  --legacy-color-133: rgba(255, 255, 255, 0.3);
+  --legacy-color-134: #e5e5e5;
+  --legacy-color-136: #101010;
+  --legacy-color-139: #101010;
+  --legacy-color-140: rgba(245, 245, 245, 0.88);
+  --legacy-color-142: rgba(255, 255, 255, 0.1);
+  --legacy-color-143: rgba(255, 255, 255, 0.22);
+  --legacy-color-144: #d4d4d4;
+  --legacy-color-145: rgba(255, 255, 255, 0.14);
+  --legacy-color-146: #f5f5f5;
+  --legacy-color-147: #d4d4d4;
+  --legacy-color-148: #8a8a8a;
+  --legacy-color-149: #333333;
+  --legacy-color-150: #1a1a1a;
+  --legacy-color-151: rgba(245, 245, 245, 0.62);
+  --legacy-color-154: #0a0a0a;
+}
+
+:root[data-palette="monochrome"][data-theme="light"] {
+  --bg-base: #f5f5f5;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #ebebeb;
+  --bg-row-hover: #f2f2f2;
+  --bg-elevated: #ffffff;
+  --bg-highlight: #e8e8e8;
+  --bg-press: #e0e0e0;
+  --surface-tonal: #ededed;
+  --surface-scrim: rgba(0, 0, 0, 0.4);
+  --surface-glass: rgba(255, 255, 255, 0.9);
+  --surface-glass-strong: rgba(255, 255, 255, 0.96);
+
+  --text-base: #111111;
+  --text-subdued: #404040;
+  --text-muted: #6b6b6b;
+  --text-inverse: #ffffff;
+
+  --mono-accent: #111111;
+  --mono-accent-hover: #000000;
+  --mono-contrast: #ffffff;
+  --accent-press: #333333;
+  --accent-iris: #2e2e2e;
+  --accent-cyan: #4a4a4a;
+  --accent-subtle: rgba(0, 0, 0, 0.06);
+  --accent-soft: rgba(0, 0, 0, 0.09);
+  --accent-line: rgba(0, 0, 0, 0.28);
+  --persona-swatch-accent: #111111;
+
+  --success: #333333;
+  --success-soft: rgba(0, 0, 0, 0.06);
+  --warning: #262626;
+  --warning-soft: rgba(0, 0, 0, 0.08);
+  --danger: #0a0a0a;
+  --danger-soft: rgba(0, 0, 0, 0.07);
+  --danger-line: rgba(0, 0, 0, 0.36);
+  --danger-ink: #0a0a0a;
+  --info: #333333;
+
+  --border-subtle: rgba(0, 0, 0, 0.1);
+  --border-strong: rgba(0, 0, 0, 0.2);
+  --focus-ring-color: #111111;
+
+  --user-bubble-bg: #eaeaea;
+  --user-bubble-border: rgba(0, 0, 0, 0.08);
+  --progress-track: #e0e0e0;
+  --composer-bg: #ffffff;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.22);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.36);
+  --scrollbar: rgba(0, 0, 0, 0.16);
+  --scrollbar-hover: rgba(0, 0, 0, 0.28);
+  --selection: rgba(0, 0, 0, 0.16);
+  --screen-letterbox: #e8e8e8;
+  --backdrop: rgba(0, 0, 0, 0.24);
+
+  --pet-surface: rgba(255, 255, 255, 0.94);
+  --pet-input-bg: rgba(242, 242, 242, 0.9);
+  --pet-border: rgba(0, 0, 0, 0.2);
+  --pet-ink-eyebrow: #404040;
+  --pet-shadow: rgba(0, 0, 0, 0.16);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.1), 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-3: 0 12px 28px rgba(0, 0, 0, 0.14), 0 20px 48px rgba(0, 0, 0, 0.1);
+
+  --duo-sea: #e8e8e8;
+  --duo-iguana: #e8e8e8;
+
+  --avatar-tone-0: #262626;
+  --avatar-tone-1: #3a3a3a;
+  --avatar-tone-2: #4d4d4d;
+  --avatar-tone-3: #5c5c5c;
+}
+
+:root[data-palette="monochrome"][data-brand-theme="glass"]:not([data-theme="light"]) {
+  --bg-panel: rgba(23, 23, 23, 0.55);
+  --bg-elevated: rgba(38, 38, 38, 0.62);
+}
+
+:root[data-palette="monochrome"][data-brand-theme="glass"][data-theme="light"] {
+  --bg-panel: rgba(255, 255, 255, 0.55);
+  --bg-elevated: rgba(255, 255, 255, 0.72);
+  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-palette="monochrome"][data-brand-theme="glass"][data-window-material="opaque"] .app-shell {
+  background:
+    radial-gradient(120% 80% at 12% -10%, var(--accent-subtle), transparent 55%),
+    radial-gradient(90% 70% at 88% 0%, var(--accent-subtle), transparent 50%),
+    var(--bg-base) !important;
+}
+
+/* Radix Themes redefines accent variables on its wrapper and on any component with a color prop. */
+:root[data-palette="monochrome"] [data-accent-color] {
+  --accent-1: var(--gray-1);
+  --accent-2: var(--gray-2);
+  --accent-3: var(--gray-3);
+  --accent-4: var(--gray-4);
+  --accent-5: var(--gray-5);
+  --accent-6: var(--gray-6);
+  --accent-7: var(--gray-7);
+  --accent-8: var(--gray-8);
+  --accent-9: var(--mono-accent);
+  --accent-10: var(--mono-accent-hover);
+  --accent-11: var(--gray-11);
+  --accent-12: var(--gray-12);
+  --accent-a1: var(--gray-a1);
+  --accent-a2: var(--gray-a2);
+  --accent-a3: var(--gray-a3);
+  --accent-a4: var(--gray-a4);
+  --accent-a5: var(--gray-a5);
+  --accent-a6: var(--gray-a6);
+  --accent-a7: var(--gray-a7);
+  --accent-a8: var(--gray-a8);
+  --accent-a9: var(--gray-a9);
+  --accent-a10: var(--gray-a10);
+  --accent-a11: var(--gray-a11);
+  --accent-a12: var(--gray-a12);
+  --accent-contrast: var(--mono-contrast);
+  --accent-surface: var(--gray-surface);
+  --accent-indicator: var(--mono-accent);
+  --accent-track: var(--mono-accent);
+}
+
+:root[data-palette="monochrome"] [style*="--agent-color"] {
+  --agent-color: var(--accent) !important;
+}
+
+/* Decorative artwork only; VM screens, attachments and artifacts keep their colors. */
+:root[data-palette="monochrome"] .chat-panel::before,
+:root[data-palette="monochrome"] .persona-tile-preview--wallpaper::after,
+:root[data-palette="monochrome"] .auth-gate::after,
+:root[data-palette="monochrome"] .welcome-hero img,
+:root[data-palette="monochrome"] .companion-mark--rendered,
+:root[data-palette="monochrome"] .companion-mark-ultron,
+:root[data-palette="monochrome"] .duo-sb-mark img,
+:root[data-palette="monochrome"] .duo-sb-mark svg,
+:root[data-palette="monochrome"] .auth-mark img,
+:root[data-palette="monochrome"] .auth-mark svg,
+:root[data-palette="monochrome"] .auth-wordmark,
+:root[data-palette="monochrome"] img.brand-mark,
+:root[data-palette="monochrome"] .brand-theme-card svg,
+:root[data-palette="monochrome"] .aos-avatar img,
+:root[data-palette="monochrome"] .persona-special-thumb,
+:root[data-palette="monochrome"] .pet-kitty-dock {
+  filter: grayscale(1);
+}
+
+:root[data-palette="monochrome"] .persona-tile-preview--wallpaper[data-preview="ultron-core"]::after {
+  filter: grayscale(1) brightness(0.55);
+}
+
+:root[data-palette="monochrome"] .agent-desktop-backdrop img {
+  filter: grayscale(1) contrast(1.05) brightness(0.88);
+}
+
+:root[data-palette="monochrome"] .sp-stage,
+:root[data-palette="monochrome"] .sp-agent-thumb .agent-screen--stage,
+:root[data-palette="monochrome"] .sp-agent-thumb .agent-screen--stage .agent-desktop-stage {
+  background-color: #2a2a2a;
+  background-blend-mode: luminosity;
+}
+
+:root[data-palette="monochrome"] .connector-brand-icon {
+  color: var(--text-base) !important;
+}
+
+:root[data-palette="monochrome"] .connector-brand-icon svg {
+  filter: grayscale(1);
+}
+
+:root[data-palette="monochrome"] .duo-sb-bot-delete:hover {
+  border-color: var(--border-strong);
+}
+
+:root[data-palette="monochrome"] .sp-agent-takeover {
+  color: var(--accent-contrast);
+}
+
+:root[data-palette="monochrome"] .kitty-win-btn.is-close:hover {
+  color: var(--accent-contrast) !important;
+}
+
+:root[data-palette="monochrome"][data-theme="light"] .duo-sb-filter.is-active {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent),
+    0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+:root[data-palette="monochrome"] .persona-tile.is-special .persona-se-badge {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+:root[data-palette="monochrome"] .persona-special-card {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+:root[data-palette="monochrome"] .persona-special-thumb {
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+:root[data-palette="monochrome"] .persona-special-copy strong {
+  color: var(--text-base);
+}
+
+:root[data-palette="monochrome"] .persona-special-copy span {
+  color: var(--text-muted);
+}
+
+:root[data-palette="monochrome"] .persona-special-card .persona-special-action {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+:root[data-palette="monochrome"] .persona-special-card .persona-special-action.is-exit {
+  background: transparent;
+  color: var(--accent);
+}
+
+:root[data-palette="monochrome"] .persona-special-card .persona-special-action:hover {
+  box-shadow: var(--shadow-1);
+}
+
+:root[data-palette="monochrome"] .duo-sb-special-badge {
+  border-color: var(--border-strong);
+  color: var(--text-base) !important;
+}

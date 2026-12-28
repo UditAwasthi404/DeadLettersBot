@@ -154,7 +154,7 @@
   border-radius: 4px;
   background: #ff1f3d;
   color: #fff;
-  font-size: 9px;
+  font-size: calc(9px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -184,14 +184,14 @@
 
 .persona-special-copy strong {
   display: block;
-  font-size: 18px;
+  font-size: calc(18px * var(--font-scale, 1));
   letter-spacing: 0.08em;
   color: #e6e8ec;
 }
 
 .persona-special-copy span {
   color: #8a8f98;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .persona-special-card .persona-special-action {
@@ -201,7 +201,7 @@
   border-radius: 999px;
   padding: 8px 14px;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -228,7 +228,7 @@
   border-radius: 4px;
   border: 1px solid rgba(255, 31, 61, 0.45);
   color: #ff1f3d !important;
-  font-size: 9px !important;
+  font-size: calc(9px * var(--font-scale, 1)) !important;
   font-weight: 700 !important;
   letter-spacing: 0.04em;
   text-transform: uppercase;

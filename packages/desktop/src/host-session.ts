@@ -17,7 +17,7 @@ import {
   screen,
   systemPreferences,
 } from "electron";
-import { tryHostBrowserCdp } from "./host-browser-cdp";
+import { hostBrowserCdpEnabled, tryHostBrowserCdp } from "./host-browser-cdp";
 import {
   CONFIRM_CATEGORIES,
   type ConfirmCategory,
@@ -43,13 +43,17 @@ import {
   reduceKillSwitch,
   shouldAutoResumeHostPause,
 } from "./host-computer";
-import { createHostDriver } from "./host-driver";
+import { HOST_FRAME, createHostDriver } from "./host-driver";
 import { createIconDetector } from "./host-icons";
 import {
   type HostMarkBox,
   type HostMark as PaintedHostMark,
+  type ScreenArea,
   mergeMarks,
   paintMarks,
+  readScreenText,
+  screenFingerprint,
+  withoutOverlayText,
 } from "./host-marks";
 
 export interface HostPublicState {
@@ -168,24 +172,42 @@ export function createHostSession(options: {
     list: [],
   };
   let captureGeneration = 0;
-  let cachedSources: {
+  let lastPerception: {
+    key: string;
     at: number;
-    sources: Awaited<ReturnType<typeof desktopCapturer.getSources>>;
+    value: Awaited<ReturnType<typeof labelScreen>>;
   } | null = null;
-  let lastPerceiveHash = "";
+  let grabFailures = 0;
+  let ghost: { x: number; y: number } | null = null;
   let cachedElements: {
     items: import("./host-computer").HostElement[];
     at: number;
+    front: string;
   } | null = null;
   const invalidateElementsCache = () => {
     cachedElements = null;
+    lastPerception = null;
   };
   const readElements = async () => {
-    if (cachedElements && Date.now() - cachedElements.at < 2_000) {
-      return cachedElements.items;
+    const cached = cachedElements;
+    if (cached) {
+      const age = Date.now() - cached.at;
+      if (age < 2_000) return cached.items;
+      // Nothing was touched since, so the same window still has the same controls.
+      if (
+        age < 15_000 &&
+        cached.front &&
+        (await driver.frontWindow().catch(() => "")) === cached.front
+      ) {
+        return cached.items;
+      }
     }
     const items = await driver.elements();
-    cachedElements = { items, at: Date.now() };
+    cachedElements = {
+      items,
+      at: Date.now(),
+      front: items.find((item) => item.scope === "window")?.windowTitle ?? "",
+    };
     return items;
   };
   let pendingUser: "mouse" | "key" | null = null;
@@ -212,6 +234,7 @@ export function createHostSession(options: {
 
   driver.onUser((kind) => {
     const now = Date.now();
+    if (now >= graceUntil) invalidateElementsCache();
     if (kind === "key") {
       if (!detectUserKey({ at: now, botTypedAt, graceUntil })) return;
       if (phase === "controlling") takeover("key");
@@ -459,6 +482,7 @@ export function createHostSession(options: {
   }
 
   function showGhost(dipX: number, dipY: number): void {
+    ghost = { x: dipX, y: dipY };
     for (const display of listDisplays()) {
       const win = overlays.get(display.id);
       if (!win || win.isDestroyed()) continue;
@@ -553,72 +577,135 @@ export function createHostSession(options: {
     }
   }
 
-  async function capture(display: HostDisplay) {
-    if (!settings.optedIn)
-      throw new Error("Host control is off, so this computer's screen was not captured.");
+  async function grabScreen(
+    display: HostDisplay,
+  ): Promise<{ image: Electron.NativeImage; rawPath?: string }> {
     const physicalW = Math.max(1, Math.round(display.dipWidth * (display.scaleFactor || 1)));
     const physicalH = Math.max(1, Math.round(display.dipHeight * (display.scaleFactor || 1)));
-    const now = Date.now();
-    const sources =
-      cachedSources && now - cachedSources.at < 250
-        ? cachedSources.sources
-        : await desktopCapturer.getSources({
-            types: ["screen"],
-            thumbnailSize: { width: physicalW, height: physicalH },
-            fetchWindowIcons: false,
-          });
-    cachedSources = { at: now, sources };
+    if (process.platform === "win32" && grabFailures < 3) {
+      const rawPath = join(markDir, `frame-${captureGeneration % 2}.bgra`);
+      try {
+        mkdirSync(markDir, { recursive: true });
+        await driver.grab(
+          { x: display.physicalX, y: display.physicalY, w: physicalW, h: physicalH },
+          rawPath,
+        );
+        const pixels = readFileSync(rawPath);
+        if (pixels.length !== physicalW * physicalH * 4) throw new Error("short frame");
+        const image = nativeImage.createFromBitmap(pixels, { width: physicalW, height: physicalH });
+        if (image.isEmpty()) throw new Error("empty frame");
+        grabFailures = 0;
+        return { image, rawPath };
+      } catch (error) {
+        grabFailures += 1;
+        console.warn("[host] fast capture failed", error instanceof Error ? error.message : error);
+      }
+    }
+    const sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: physicalW, height: physicalH },
+      fetchWindowIcons: false,
+    });
     const source =
       sources.find((item) => item.display_id === display.id) ??
       sources[display.index] ??
       sources[0];
     if (!source || source.thumbnail.isEmpty()) throw new Error("screen capture is unavailable");
-    const size = source.thumbnail.getSize();
+    return { image: source.thumbnail };
+  }
+
+  /** Our own chip and pointer ghost, in screenshot pixels. */
+  function overlayAreas(
+    display: HostDisplay,
+    width: number,
+    height: number,
+    withGhost = true,
+  ): ScreenArea[] {
+    const sx = width / Math.max(1, display.dipWidth);
+    const sy = height / Math.max(1, display.dipHeight);
+    const area = (x: number, y: number, w: number, h: number): ScreenArea => ({
+      left: (x - display.dipX) * sx,
+      top: (y - display.dipY) * sy,
+      w: w * sx,
+      h: h * sy,
+    });
+    const areas: ScreenArea[] = [];
+    if (chip && !chip.isDestroyed() && chip.isVisible()) {
+      const b = chip.getBounds();
+      areas.push(area(b.x, b.y, b.width, b.height));
+    }
+    const overlay = overlays.get(display.id);
+    if (withGhost && ghost && overlay && !overlay.isDestroyed() && overlay.isVisible()) {
+      areas.push(area(ghost.x - 24, ghost.y - 24, 48, 48));
+    }
+    return areas;
+  }
+
+  async function capture(display: HostDisplay) {
+    if (!settings.optedIn)
+      throw new Error("Host control is off, so this computer's screen was not captured.");
+    const { image: full, rawPath } = await grabScreen(display);
+    const size = full.getSize();
     const scaled = downscaleSize(size.width, size.height);
     const resized =
       scaled.width === size.width && scaled.height === size.height
-        ? source.thumbnail
-        : source.thumbnail.resize({ width: scaled.width, height: scaled.height, quality: "good" });
-    let quality = 60;
-    let jpeg = resized.toJPEG(quality);
-    while (jpeg.length > 140_000 && quality > 28) {
-      quality -= 8;
-      jpeg = resized.toJPEG(quality);
-    }
-    const thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
+        ? full
+        : full.resize({ width: scaled.width, height: scaled.height, quality: "good" });
     const bitmap = Buffer.from(resized.toBitmap());
-    const pixelHash = frameSample(bitmap, {
-      width: scaled.width,
-      height: scaled.height,
-      channels: 4,
-    });
+    const covered = overlayAreas(display, scaled.width, scaled.height);
+    const pixelHash = screenFingerprint(bitmap, scaled.width, scaled.height, covered);
     let perception: Awaited<ReturnType<typeof labelScreen>> = { marks: [] };
+    let thumb: Buffer = Buffer.alloc(0);
     try {
-      if (pixelHash && pixelHash === lastPerceiveHash && screenMarks.list.length) {
-        perception = { marks: screenMarks.list };
+      const front = process.platform === "win32" ? await driver.frontWindow().catch(() => "") : "";
+      const key = `${display.id}:${front}:${pixelHash}`;
+      if (
+        lastPerception &&
+        lastPerception.key === key &&
+        Date.now() - lastPerception.at < 10_000 &&
+        lastPerception.value.marks.length
+      ) {
+        perception = lastPerception.value;
+        thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
       } else {
-        perception = await labelScreen(
+        const pending = labelScreen(
           display,
-          source.thumbnail,
+          full,
           resized,
           scaled.width,
           scaled.height,
+          overlayAreas(display, scaled.width, scaled.height, false),
+          rawPath,
         );
-        lastPerceiveHash = pixelHash;
+        thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
+        perception = await pending;
+        lastPerception = { key, at: Date.now(), value: perception };
       }
     } catch {
       // A labeling failure must not undo a click that already happened.
       perception = { marks: [] };
+      lastPerception = null;
+    } finally {
+      if (rawPath) unlink(rawPath, () => undefined);
     }
+    if (!thumb.length) thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
     const marks = perception.marks;
-    let marked = jpeg;
+    let marked: Buffer;
     if (marks.length) {
       paintMarks(bitmap, scaled.width, scaled.height, marks);
       const painted = nativeImage.createFromBitmap(bitmap, {
         width: scaled.width,
         height: scaled.height,
       });
-      marked = painted.toJPEG(Math.max(quality, 55));
+      marked = painted.toJPEG(60);
+      if (marked.length > 200_000) marked = painted.toJPEG(45);
+    } else {
+      let quality = 60;
+      marked = resized.toJPEG(quality);
+      while (marked.length > 140_000 && quality > 28) {
+        quality -= 8;
+        marked = resized.toJPEG(quality);
+      }
     }
     captureGeneration += 1;
     return {
@@ -630,6 +717,7 @@ export function createHostSession(options: {
       hash: pixelHash,
       generation: captureGeneration,
       ...(perception.rawElements ? { rawElements: perception.rawElements } : {}),
+      ...(perception.screenText ? { screenText: perception.screenText } : {}),
       ...(perception.frontWindow ? { frontWindow: perception.frontWindow } : {}),
     };
   }
@@ -640,22 +728,29 @@ export function createHostSession(options: {
     shot: Electron.NativeImage,
     width: number,
     height: number,
+    chipArea: readonly ScreenArea[] = [],
+    rawPath?: string,
   ): Promise<{
     marks: ReturnType<typeof mergeMarks>;
     rawElements?: import("./host-computer").HostElement[];
+    screenText?: string;
     frontWindow?: string;
   }> {
     if (process.platform !== "win32") return { marks: [] };
     mkdirSync(markDir, { recursive: true });
     // Unique names: the previous OCR or detector may still hold the last file open.
-    const fullPath = join(markDir, `full-${display.id || display.index}.jpg`);
-    const shotPath = join(markDir, `shot-${display.id || display.index}.jpg`);
+    const fullPath = rawPath
+      ? HOST_FRAME
+      : join(markDir, `full-${display.id || display.index}.jpg`);
+    const shotPath = rawPath ?? join(markDir, `shot-${display.id || display.index}.jpg`);
     const fullSize = full.getSize();
-    try {
-      writeFileSync(fullPath, full.toJPEG(72));
-      writeFileSync(shotPath, shot.toJPEG(72));
-    } catch {
-      return { marks: [] };
+    if (!rawPath) {
+      try {
+        writeFileSync(fullPath, full.toJPEG(72));
+        writeFileSync(shotPath, shot.toJPEG(72));
+      } catch {
+        return { marks: [] };
+      }
     }
     const scaleX = fullSize.width > 0 ? width / fullSize.width : 1;
     const scaleY = fullSize.height > 0 ? height / fullSize.height : 1;
@@ -664,12 +759,12 @@ export function createHostSession(options: {
     let frontWindow: string | undefined;
     try {
       const [iconBoxes, perceived] = await Promise.all([
-        icons.detect(shotPath).catch(() => []),
+        (rawPath ? icons.detect(rawPath, fullSize) : icons.detect(shotPath)).catch(() => []),
         driver.perceive(fullPath).catch(() => null),
       ]);
       if (perceived) {
         rawElements = perceived.elements;
-        cachedElements = { items: perceived.elements, at: Date.now() };
+        cachedElements = { items: perceived.elements, at: Date.now(), front: perceived.front };
         if (perceived.front) frontWindow = perceived.front;
         for (const element of perceived.elements) {
           const left = (element.x - display.physicalX) * scaleX;
@@ -678,6 +773,7 @@ export function createHostSession(options: {
             name: element.name,
             source: "uia",
             role: element.role,
+            scope: element.scope,
             left,
             top,
             w: element.w * scaleX,
@@ -698,7 +794,7 @@ export function createHostSession(options: {
         try {
           const found = await driver.elements();
           rawElements = found;
-          cachedElements = { items: found, at: Date.now() };
+          cachedElements = { items: found, at: Date.now(), front: "" };
           for (const element of found) {
             const left = (element.x - display.physicalX) * scaleX;
             const top = (element.y - display.physicalY) * scaleY;
@@ -706,6 +802,7 @@ export function createHostSession(options: {
               name: element.name,
               source: "uia",
               role: element.role,
+              scope: element.scope,
               left,
               top,
               w: element.w * scaleX,
@@ -731,23 +828,30 @@ export function createHostSession(options: {
           // OCR is optional.
         }
       }
+      const iconX = rawPath ? scaleX : 1;
+      const iconY = rawPath ? scaleY : 1;
       for (const icon of iconBoxes) {
         boxes.push({
           name: "icon",
           source: "icon",
-          left: icon.left,
-          top: icon.top,
-          w: icon.w,
-          h: icon.h,
+          left: icon.left * iconX,
+          top: icon.top * iconY,
+          w: icon.w * iconX,
+          h: icon.h * iconY,
         });
       }
     } finally {
-      unlink(fullPath, () => undefined);
-      unlink(shotPath, () => undefined);
+      if (!rawPath) {
+        unlink(fullPath, () => undefined);
+        unlink(shotPath, () => undefined);
+      }
     }
+    const visible = withoutOverlayText(boxes, chipArea);
+    const screenText = readScreenText(visible);
     return {
-      marks: mergeMarks(boxes),
+      marks: mergeMarks(visible),
       ...(rawElements ? { rawElements } : {}),
+      ...(screenText ? { screenText } : {}),
       ...(frontWindow ? { frontWindow } : {}),
     };
   }
@@ -758,6 +862,7 @@ export function createHostSession(options: {
     if (request.agentId !== settings.masterBotId) return;
     const args = request.args ?? {};
     action = describeHostAction(String(args.action ?? "screenshot"), args);
+    if (runId !== request.runId) invalidateElementsCache();
     runId = request.runId;
     agentId = request.agentId;
     if (phase === "idle" || phase === "off") pauseHeld = false;
@@ -811,6 +916,7 @@ export function createHostSession(options: {
           marks: shot.marks,
           generation: shot.generation,
           ...(shot.rawElements ? { rawElements: shot.rawElements } : {}),
+          ...(shot.screenText ? { screenText: shot.screenText } : {}),
           ...(shot.frontWindow ? { frontWindow: shot.frontWindow } : {}),
         };
       },
@@ -837,6 +943,8 @@ export function createHostSession(options: {
         await driver.button(button, count);
       },
       uiaAct: async (input) => {
+        invalidateElementsCache();
+        if (!hostBrowserCdpEnabled()) return driver.uiaAct(input);
         const front = await driver.frontWindow().catch(() => "");
         if (input.pattern === "invoke") {
           const cdp = await tryHostBrowserCdp(front, { action: "click", element: input.name });
@@ -895,9 +1003,36 @@ export function createHostSession(options: {
         : {}),
       runCommand: async (command, timeoutMs) => {
         invalidateElementsCache();
+        const open = process.platform === "win32" ? simpleUrlOpen(command) : null;
+        if (open) {
+          try {
+            await driver.openUrl(open.url, open.browser);
+            return { exitCode: 0, output: "", timedOut: false };
+          } catch {
+            // Let PowerShell report the real failure.
+          }
+        }
         return await runHostCommand(command, timeoutMs);
       },
       wait: (ms) => sleep(ms),
+      ...(process.platform === "win32" && grabFailures < 3
+        ? {
+            settleScreen: async (displayIndex: number, _previous: string | null, maxMs: number) => {
+              const display = execState.displays.find((item) => item.index === displayIndex);
+              if (!display) return;
+              const scale = display.scaleFactor || 1;
+              await driver.settle(
+                {
+                  x: display.physicalX,
+                  y: display.physicalY,
+                  w: Math.round(display.dipWidth * scale),
+                  h: Math.round(display.dipHeight * scale),
+                },
+                maxMs,
+              );
+            },
+          }
+        : {}),
     });
     frame = result.frame;
     hash = result.hash;
@@ -953,7 +1088,9 @@ export function createHostSession(options: {
   function start(): void {
     try {
       for (const name of readdirSync(markDir)) {
-        if (name.endsWith(".jpg")) unlink(join(markDir, name), () => undefined);
+        if (name.endsWith(".jpg") || name.endsWith(".bgra")) {
+          unlink(join(markDir, name), () => undefined);
+        }
       }
     } catch {
       // markDir may not exist yet.
@@ -1157,6 +1294,17 @@ async function promptPermissions(): Promise<void> {
   } catch (error) {
     console.warn("[host] screen recording prompt failed", error);
   }
+}
+
+/** A command that only opens one web page, which the helper can run directly. */
+function simpleUrlOpen(command: string): { url: string; browser: string } | null {
+  const match = command
+    .trim()
+    .match(
+      /^Start-Process\s+(?:(chrome|msedge|brave|firefox)\s+)?(['"])(https?:\/\/[^'"\s`$;|<>]+)\2$/i,
+    );
+  if (!match?.[3]) return null;
+  return { url: match[3], browser: (match[1] ?? "").toLowerCase() };
 }
 
 function runHostCommand(

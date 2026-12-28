@@ -9,7 +9,7 @@
   background: var(--bg-elevated);
   color: var(--text-primary);
   box-shadow: var(--shadow-float);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.4;
 }
 

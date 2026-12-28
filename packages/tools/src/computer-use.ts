@@ -1117,10 +1117,33 @@ export function compactOlderComputerResults(
     }
     indexes.push(index);
   }
-  for (const index of indexes.slice(0, -1)) {
-    const message = messages[index];
+  // A refused or listing-free HostComputer result does not replace the marks on screen.
+  let keep = indexes.length - 1;
+  const latest = messages[indexes[keep] ?? -1];
+  if (latest?.name === "HostComputer" && !hasScreenListing(latest.content)) {
+    for (let i = keep - 1; i >= 0; i -= 1) {
+      const earlier = messages[indexes[i] ?? -1];
+      if (earlier?.name !== "HostComputer") break;
+      if (hasScreenListing(earlier.content)) {
+        keep = i;
+        break;
+      }
+    }
+  }
+  for (let i = 0; i < indexes.length - 1; i += 1) {
+    if (i === keep) continue;
+    const message = messages[indexes[i] ?? -1];
     if (!message) continue;
     message.content = shrinkComputerPayload(message.content);
+  }
+}
+
+function hasScreenListing(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown> | null;
+    return Array.isArray(parsed?.marks) || Array.isArray(parsed?.elements);
+  } catch {
+    return false;
   }
 }
 
@@ -1130,7 +1153,14 @@ function shrinkComputerPayload(content: string): string {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return content;
     const count = Array.isArray(parsed.elements) ? parsed.elements.length : undefined;
     const markCount = Array.isArray(parsed.marks) ? parsed.marks.length : undefined;
-    const { elements: _elements, marks: _marks, trace: _trace, image: _image, ...rest } = parsed;
+    const {
+      elements: _elements,
+      marks: _marks,
+      screenText: _screenText,
+      trace: _trace,
+      image: _image,
+      ...rest
+    } = parsed;
     const summary =
       typeof rest.summary === "string"
         ? rest.summary.replace(/\s*\bMarks:\s[\s\S]*$/, "").trim()

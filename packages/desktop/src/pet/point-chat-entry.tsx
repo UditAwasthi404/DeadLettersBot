@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { readStoredPalette } from "../design/personalization.ts";
 import type { PointChatInitPayload } from "./types";
+
+const monochrome = readStoredPalette() === "monochrome";
+const tint = (color: string, gray: string) => (monochrome ? gray : color);
 
 interface DragBox {
   startX: number;
@@ -139,7 +143,7 @@ function PointAndChatApp() {
         style={{
           position: "fixed",
           inset: 0,
-          background: selection ? "transparent" : "rgba(10, 12, 18, 0.36)",
+          background: selection ? "transparent" : tint("rgba(10, 12, 18, 0.36)", "rgba(10, 10, 10, 0.36)"),
           pointerEvents: "none",
         }}
       />
@@ -151,7 +155,7 @@ function PointAndChatApp() {
           transform: "translateX(-50%)",
           padding: "7px 14px",
           borderRadius: 999,
-          background: "rgba(16, 18, 26, 0.86)",
+          background: tint("rgba(16, 18, 26, 0.86)", "rgba(17, 17, 17, 0.86)"),
           border: "1px solid rgba(255, 255, 255, 0.2)",
           color: "#f4f4f5",
           fontSize: 12,
@@ -174,9 +178,12 @@ function PointAndChatApp() {
             top: selection.y,
             width: selection.width,
             height: selection.height,
-            border: "2px solid #f28b82",
+            border: tint("2px solid #f28b82", "2px solid #f5f5f5"),
             borderRadius: 6,
-            boxShadow: "0 0 0 9999px rgba(10, 12, 18, 0.45), 0 8px 28px rgba(0, 0, 0, 0.35)",
+            boxShadow: tint(
+              "0 0 0 9999px rgba(10, 12, 18, 0.45), 0 8px 28px rgba(0, 0, 0, 0.35)",
+              "0 0 0 9999px rgba(10, 10, 10, 0.45), 0 8px 28px rgba(0, 0, 0, 0.35)",
+            ),
             pointerEvents: "none",
           }}
         />
@@ -195,7 +202,7 @@ function PointAndChatApp() {
             gap: 6,
             padding: 8,
             borderRadius: 12,
-            background: "rgba(18, 20, 28, 0.94)",
+            background: tint("rgba(18, 20, 28, 0.94)", "rgba(17, 17, 17, 0.94)"),
             border: "1px solid rgba(255, 255, 255, 0.22)",
             boxShadow: "0 14px 36px rgba(0, 0, 0, 0.48)",
             backdropFilter: "blur(16px)",
@@ -238,8 +245,8 @@ function PointAndChatApp() {
                 padding: "0 14px",
                 borderRadius: 8,
                 border: 0,
-                background: "#f28b82",
-                color: "#22100e",
+                background: tint("#f28b82", "#f2f2f2"),
+                color: tint("#22100e", "#0a0a0a"),
                 fontWeight: 650,
                 fontSize: 13,
                 cursor: submitting ? "wait" : "pointer",
@@ -248,7 +255,7 @@ function PointAndChatApp() {
               {submitting ? "Sending…" : "Send"}
             </button>
           </div>
-          {error && <div style={{ color: "#fca5a5", fontSize: 12, padding: "0 4px" }}>{error}</div>}
+          {error && <div style={{ color: tint("#fca5a5", "#f5f5f5"), fontSize: 12, padding: "0 4px" }}>{error}</div>}
         </div>
       )}
     </div>

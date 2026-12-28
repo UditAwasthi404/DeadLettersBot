@@ -68,7 +68,7 @@ describe("brand theme look", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Kitty Special Edition" }));
     expect(document.documentElement.dataset.brandTheme).toBe("kitty");
-    expect(document.documentElement.dataset.palette).toBe("ink-blue");
+    expect(document.documentElement.dataset.palette).toBe("monochrome");
     expect(document.documentElement.dataset.chatBg).toBe("none");
     expect(document.documentElement.dataset.mark).toBe("kitty-classic");
     expect(document.documentElement.dataset.theme).toBe("light");
@@ -97,9 +97,28 @@ describe("brand theme look", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "DeadLetterBot Default" }));
     expect(document.documentElement.dataset.brandTheme).toBe("deadletter");
-    expect(document.documentElement.dataset.palette).toBe("ink-blue");
+    expect(document.documentElement.dataset.palette).toBe("monochrome");
     expect(document.documentElement.dataset.chatBg).toBe("paper-lines");
     expect(document.documentElement.dataset.mark).toBe("letter-classic");
     expect(petUpdates.at(-1)?.brandTheme).toBe("deadletter");
+  });
+
+  it("moves an older saved palette to monochrome once and then respects later picks", () => {
+    localStorage.setItem("agentos:palette", "ink-blue");
+    const first = render(
+      <ThemeController>
+        <PersonalizationPickers />
+      </ThemeController>,
+    );
+    expect(document.documentElement.dataset.palette).toBe("monochrome");
+    fireEvent.click(screen.getByRole("option", { name: "Ocean" }));
+    first.unmount();
+
+    render(
+      <ThemeController>
+        <PersonalizationPickers />
+      </ThemeController>,
+    );
+    expect(document.documentElement.dataset.palette).toBe("ocean");
   });
 });

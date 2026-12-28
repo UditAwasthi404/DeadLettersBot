@@ -1,6 +1,7 @@
 /** Kitty personalization catalogs — themes, chat wallpapers, companion marks. */
 
 export type PaletteId =
+  | "monochrome"
   | "ink-blue"
   | "graphite"
   | "ocean"
@@ -81,6 +82,7 @@ export type CompanionMarkOption = {
 };
 
 export const PALETTES: readonly PaletteOption[] = [
+  { id: "monochrome", label: "Monochrome", swatches: ["#f2f2f2", "#111111", "#f5f5f5"] },
   { id: "ink-blue", label: "Ink Blue", swatches: ["#a8c7fa", "#181c24", "#e8eaed"] },
   { id: "graphite", label: "Graphite", swatches: ["#c4c7c5", "#1a1c1e", "#e3e3e3"] },
   { id: "ocean", label: "Ocean", swatches: ["#5eb1ef", "#0f1c28", "#d7ecff"] },
@@ -149,11 +151,13 @@ export const COMPANION_MARKS: readonly CompanionMarkOption[] = [
   { id: "sentinel-cat", label: "Sentinel cat" },
 ] as const;
 
-export const DEFAULT_PALETTE: PaletteId = "ink-blue";
+export const DEFAULT_PALETTE: PaletteId = "monochrome";
 export const DEFAULT_CHAT_BACKGROUND: ChatBackgroundId = "none";
 export const DEFAULT_COMPANION_MARK: CompanionMarkId = "kitty-classic";
 
 export const STORAGE_PALETTE = "agentos:palette";
+/** Marks that the one-time switch to the monochrome default has run. */
+export const STORAGE_MONOCHROME_MIGRATED = "agentos:palette-monochrome-migrated";
 export const STORAGE_CHAT_BG = "agentos:chat-bg";
 export const STORAGE_MARK = "agentos:companion-mark";
 export const STORAGE_THEME = "agentos:theme";
@@ -257,6 +261,16 @@ export function isCompanionMarkId(value: string): value is CompanionMarkId {
 
 export function readStoredPalette(): PaletteId {
   try {
+    if (!localStorage.getItem(STORAGE_MONOCHROME_MIGRATED)) {
+      localStorage.setItem(STORAGE_MONOCHROME_MIGRATED, "1");
+      const previous = localStorage.getItem(STORAGE_PALETTE);
+      if (previous === "ultron" && !localStorage.getItem("agentos:brand-theme")) {
+        localStorage.setItem("agentos:brand-theme", "ultron");
+      }
+      if (previous) localStorage.setItem(STORAGE_PALETTE, DEFAULT_PALETTE);
+      const snapshot = readSpecialEditionSnapshot();
+      if (snapshot) writeSpecialEditionSnapshot({ ...snapshot, palette: DEFAULT_PALETTE });
+    }
     const raw = localStorage.getItem(STORAGE_PALETTE);
     if (raw && isPaletteId(raw)) return raw;
   } catch {

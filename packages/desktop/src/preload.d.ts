@@ -16,6 +16,8 @@ declare global {
       window?: {
         getChrome(): Promise<GlassChrome>;
         setMaterial(material: WindowMaterial): Promise<GlassChrome>;
+        setZoom?(factor: number): Promise<void>;
+        mirrorAppearance?(values: Record<string, string>): void;
       };
       apiRequest(request: {
         baseUrl: string;

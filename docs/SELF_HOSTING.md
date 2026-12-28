@@ -63,7 +63,7 @@ The host validates required store credentials, endpoint formats, secret formats,
 | `XAI_API_KEY` | xAI key used for Grok answers (`https://api.x.ai/v1`). `XAI_MODEL` overrides the model when `INFERENCE_MODEL` is unset |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Provider credentials. Optional `OPENAI_BASE_URL`, `OPENAI_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
 | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Gemini. Default main model `gemini-3.8-flash`; cheap roles use `gemini-3.5-flash-lite`. Optional `GEMINI_MODEL`, `GEMINI_EXECUTOR_MODEL`, `GOOGLE_BASE_URL` |
-| `NVIDIA_API_KEY` or `NGC_API_KEY` | NVIDIA NIM. Default main model `moonshotai/kimi-k3.1-pro`; cheap/executor roles use `z-ai/glm-5.3-flash` |
+| `NVIDIA_API_KEY` or `NGC_API_KEY` | NVIDIA NIM. Default model `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `GROQ_API_KEY` | Groq. Default `openai/gpt-oss-120b`; cheap roles `openai/gpt-oss-20b`. Also used for Whisper STT when OpenAI is unset |
 | `DEEPSEEK_API_KEY` | DeepSeek. Default `deepseek-v4-pro`; cheap roles `deepseek-flash` |
 | `CEREBRAS_API_KEY` | Cerebras. Default `gpt-oss-120b` |

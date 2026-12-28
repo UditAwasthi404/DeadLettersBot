@@ -1,0 +1,267 @@
+/* Size & scaling settings. Effects stay off until a value leaves its default. */
+
+html[data-icon-scale="on"] svg[data-ui-icon] {
+  zoom: var(--icon-scale, 1);
+}
+
+html[data-icon-scale="on"] .agent-avatar svg[data-ui-icon],
+html[data-icon-scale="on"] .duo-sb-account-avatar svg[data-ui-icon] {
+  zoom: 1;
+}
+
+html[data-icon-scale="on"] .composer-send-glyph {
+  width: calc(16px * var(--icon-scale, 1));
+  height: calc(16px * var(--icon-scale, 1));
+}
+
+html[data-icon-scale="on"] .duo-sb-nav-icon {
+  width: calc(24px * var(--icon-scale, 1));
+  height: calc(24px * var(--icon-scale, 1));
+}
+
+html[data-avatar-scale="on"] .agent-avatar,
+html[data-avatar-scale="on"] .duo-sb-account-avatar,
+html[data-avatar-scale="on"] .aos-avatar {
+  zoom: var(--avatar-scale, 1);
+}
+
+/* Radix Themes redeclares its own spacing and corner tokens. */
+html[data-space-scale="on"] .radix-themes {
+  --space-1: calc(4px * var(--scaling) * var(--space-scale, 1));
+  --space-2: calc(8px * var(--scaling) * var(--space-scale, 1));
+  --space-3: calc(12px * var(--scaling) * var(--space-scale, 1));
+  --space-4: calc(16px * var(--scaling) * var(--space-scale, 1));
+  --space-5: calc(24px * var(--scaling) * var(--space-scale, 1));
+  --space-6: calc(32px * var(--scaling) * var(--space-scale, 1));
+  --space-7: calc(40px * var(--scaling) * var(--space-scale, 1));
+  --space-8: calc(48px * var(--scaling) * var(--space-scale, 1));
+  --space-9: calc(64px * var(--scaling) * var(--space-scale, 1));
+}
+
+html[data-radius-scale="on"] .radix-themes[data-radius="large"] {
+  --radius-factor: calc(1.5 * var(--radius-scale, 1));
+}
+
+/* Native caption buttons keep their physical size while the page zooms. */
+html[data-ui-scale="on"][data-titlebar="overlay"] {
+  --size-titlebar: calc(40px / var(--ui-scale, 1));
+}
+
+html[data-ui-scale="on"][data-titlebar="overlay"] .window-titlebar {
+  padding-right: calc(138px / var(--ui-scale, 1));
+}
+
+.size-settings {
+  container: size-settings / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 14px;
+}
+
+.size-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.size-group-label {
+  margin: 0 0 4px;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-subdued);
+}
+
+.size-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-highlight);
+}
+
+.size-segment {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-subdued);
+  font: inherit;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--d-fast) var(--ease-standard),
+    color var(--d-fast) var(--ease-standard);
+}
+
+.size-segment:hover:not(:disabled) {
+  color: var(--text-base);
+  background: var(--bg-card-hover);
+}
+
+.size-segment.is-active {
+  background: var(--bg-panel);
+  color: var(--text-base);
+  box-shadow: var(--shadow-1);
+}
+
+.size-segment:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+.size-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 300px);
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.size-group-label + .size-row {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.size-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.size-row-label {
+  color: var(--text-base);
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+}
+
+.size-row-hint {
+  color: var(--text-subdued);
+  font-size: calc(11px * var(--font-scale, 1));
+  line-height: 1.4;
+}
+
+.size-row-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.size-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.size-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--size-fill, 0%),
+    var(--border-strong) var(--size-fill, 0%) 100%
+  );
+}
+
+.size-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--bg-base);
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.size-value {
+  flex: none;
+  min-width: 4.2em;
+  text-align: right;
+  color: var(--text-base);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.size-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-highlight);
+}
+
+.size-stepper .size-value {
+  min-width: 4em;
+  text-align: center;
+}
+
+.size-step {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-base);
+}
+
+.size-step:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+}
+
+.size-step:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+.size-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.size-reset {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-highlight);
+  color: var(--text-base);
+  font: inherit;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+}
+
+.size-reset:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-card-hover);
+}
+
+.size-reset:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+@container size-settings (max-width: 520px) {
+  .size-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

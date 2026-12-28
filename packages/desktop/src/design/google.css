@@ -287,7 +287,7 @@ body,
 }
 
 .duo-sb-brand-copy strong {
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-strong) !important;
   color: var(--text-base);
   letter-spacing: -0.015em;
@@ -339,7 +339,7 @@ body,
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-subdued);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   transition:
     background-color var(--d-fast) var(--ease-standard),
@@ -391,7 +391,7 @@ body,
   border-radius: 9px;
   background: transparent;
   color: var(--text-muted, var(--text-subdued));
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -427,7 +427,7 @@ body,
   border-radius: 999px;
   background: color-mix(in srgb, var(--text-base) 10%, transparent);
   color: var(--text-muted, var(--text-subdued));
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
@@ -462,7 +462,7 @@ body,
   padding: 0 14px !important;
   border: 0 !important;
   border-radius: var(--r-pill) !important;
-  font-size: 14px !important;
+  font-size: calc(14px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-medium) !important;
   color: var(--text-subdued) !important;
   transition:
@@ -537,7 +537,7 @@ body,
 }
 
 .duo-sb-search input {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-normal);
   color: var(--text-base);
 }
@@ -650,7 +650,7 @@ body,
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
-  font-size: 14px !important;
+  font-size: calc(14px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-medium) !important;
   line-height: 1.25 !important;
   color: var(--text-base) !important;
@@ -658,7 +658,7 @@ body,
 
 .duo-sb-bot-time {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   line-height: 1.25;
   color: var(--text-muted);
@@ -669,7 +669,7 @@ body,
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
-  font-size: 12px !important;
+  font-size: calc(12px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-normal) !important;
   color: var(--text-muted) !important;
 }
@@ -719,7 +719,7 @@ body,
 .duo-sb-chat-group-label {
   padding: 6px 12px 4px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -751,7 +751,7 @@ body,
   background: transparent;
   color: var(--text-base);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   padding: 8px 10px;
   cursor: pointer;
   text-align: left;
@@ -796,7 +796,7 @@ body,
 }
 
 .duo-sb-account-copy strong {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   color: var(--text-base);
 }
@@ -871,7 +871,7 @@ body,
 }
 
 .chat-pill strong {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   color: var(--text-base);
 }
@@ -1004,7 +1004,7 @@ body,
 .welcome p {
   max-width: 34rem;
   color: var(--text-subdued) !important;
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-normal) !important;
   line-height: 1.55 !important;
   animation: g-fade-rise var(--d-medium) 160ms var(--ease-decel) both;
@@ -1024,7 +1024,7 @@ body,
   border-radius: var(--r-lg) !important;
   background: var(--bg-card) !important;
   color: var(--text-base) !important;
-  font-size: 14px !important;
+  font-size: calc(14px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-medium) !important;
   box-shadow: var(--shadow-inset) !important;
   justify-content: flex-start !important;
@@ -1096,14 +1096,14 @@ body,
 
 .message.user .message-content {
   color: var(--text-base) !important;
-  font-size: 14.5px !important;
+  font-size: calc(14.5px * var(--font-scale, 1)) !important;
   line-height: 1.55 !important;
   font-weight: var(--weight-normal) !important;
 }
 
 .message.assistant .message-content {
   color: var(--text-base);
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   line-height: 1.65;
   font-weight: var(--weight-normal);
 }
@@ -1371,7 +1371,7 @@ body,
 
 .sp-agent-title {
   color: var(--text-base);
-  font-size: 20px;
+  font-size: calc(20px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   letter-spacing: -0.02em;
 }
@@ -1390,7 +1390,7 @@ body,
   padding: 6px 16px;
   border-radius: var(--r-pill);
   color: var(--text-muted);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   transition:
     background-color var(--d-fast) var(--ease-standard),
@@ -1414,7 +1414,7 @@ body,
 }
 
 .sp-agent-label {
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1449,13 +1449,13 @@ body,
 
 .sp-agent-row-title {
   color: var(--text-base);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
 .sp-agent-row-sub {
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale, 1));
 }
 
 .sp-agent-status.is-done {
@@ -1518,7 +1518,7 @@ body,
   background: var(--bg-elevated);
   border: var(--hairline-width) solid var(--border-subtle);
   color: var(--text-base);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   padding: 5px 12px;
   transition:
@@ -1542,7 +1542,7 @@ body,
   border: var(--hairline-width) solid var(--border-subtle);
   background: transparent;
   color: var(--text-subdued);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   transition:
     background-color var(--d-fast) var(--ease-standard),
@@ -1889,7 +1889,7 @@ button.primary:active:not(:disabled),
 }
 
 .panel-heading h2 {
-  font-size: 24px !important;
+  font-size: calc(24px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-strong) !important;
   letter-spacing: -0.02em !important;
   color: var(--text-base);
@@ -2122,7 +2122,7 @@ button.primary:active:not(:disabled),
 .settings-copy {
   margin: 0 0 12px;
   color: var(--text-subdued);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.45;
 }
 
@@ -2137,7 +2137,7 @@ button.primary:active:not(:disabled),
 }
 
 .theme-toggle-label {
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;

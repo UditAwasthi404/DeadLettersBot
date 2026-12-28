@@ -175,7 +175,7 @@ body,
 
 /* —— Typography —— */
 .sp-overline {
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -184,7 +184,7 @@ body,
 
 .sp-section-title {
   margin: 0;
-  font-size: 24px;
+  font-size: calc(24px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-base);
@@ -214,7 +214,7 @@ button.primary,
   border-radius: var(--r-pill) !important;
   background: var(--accent) !important;
   color: var(--on-accent) !important;
-  font-size: 14px !important;
+  font-size: calc(14px * var(--font-scale, 1)) !important;
   font-weight: 700 !important;
   box-shadow: none !important;
   transition:
@@ -333,7 +333,7 @@ button.primary:active:not(:disabled),
 }
 
 .duo-sb-brand-copy strong {
-  font-size: 16px !important;
+  font-size: calc(16px * var(--font-scale, 1)) !important;
   font-weight: 700 !important;
 }
 
@@ -376,7 +376,7 @@ button.primary:active:not(:disabled),
   border-radius: var(--r-pill);
   background: var(--bg-highlight);
   color: #fff;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 500;
   cursor: pointer;
   transition: background var(--d-fast) var(--ease-out), color var(--d-fast) var(--ease-out), transform var(--d-fast) var(--ease-out);
@@ -471,7 +471,7 @@ button.primary:active:not(:disabled),
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 500;
   line-height: 1.25 !important;
   color: var(--text-base, #fff);
@@ -479,7 +479,7 @@ button.primary:active:not(:disabled),
 
 .duo-sb-bot-time {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
   line-height: 1.25;
   color: var(--text-muted);
@@ -490,7 +490,7 @@ button.primary:active:not(:disabled),
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-subdued);
 }
 
@@ -645,7 +645,7 @@ button.primary:active:not(:disabled),
   background: var(--bg-elevated);
   color: var(--text-primary);
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   cursor: pointer;
 }
@@ -654,7 +654,7 @@ button.primary:active:not(:disabled),
   display: none;
   margin-top: 4px;
   color: var(--text-muted, #888);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .message:hover .message-time {
@@ -786,7 +786,7 @@ button.primary:active:not(:disabled),
   box-shadow: none !important;
   border: 0 !important;
   padding: 8px 4px !important;
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   line-height: 1.4 !important;
   min-height: 24px !important;
   max-height: 184px !important;
@@ -905,7 +905,7 @@ button.primary:active:not(:disabled),
   margin: 16px 0 0;
   text-align: center;
   color: #fff;
-  font-size: 22px;
+  font-size: calc(22px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.02em;
@@ -928,7 +928,7 @@ button.primary:active:not(:disabled),
   border-radius: 999px;
   background: transparent;
   color: #9a9a9a;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   font-weight: 400;
   line-height: 1.35;
   cursor: pointer;
@@ -990,7 +990,7 @@ button.primary:active:not(:disabled),
   gap: 8px;
   margin: 0 0 12px;
   color: #9a9a9a;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   font-weight: 400;
   line-height: 1.45;
 }
@@ -1074,7 +1074,7 @@ button.primary:active:not(:disabled),
 .sp-agent-row-title {
   margin: 0;
   color: #fff;
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale, 1));
   font-weight: 400;
   line-height: 1.35;
   overflow: hidden;
@@ -1085,7 +1085,7 @@ button.primary:active:not(:disabled),
 .sp-agent-row-sub {
   margin: 0;
   color: #9a9a9a;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 400;
   line-height: 1.45;
 }
@@ -1153,7 +1153,7 @@ button.primary:active:not(:disabled),
   display: grid;
   place-items: center;
   background: transparent;
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 
 .sp-agent-takeover {
@@ -1167,7 +1167,7 @@ button.primary:active:not(:disabled),
   border: 0;
   cursor: pointer;
   color: #14111f;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -1195,7 +1195,7 @@ button.primary:active:not(:disabled),
   border-radius: 999px;
   background: #232323;
   color: #e5e5e5;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   line-height: 1.35;
   cursor: pointer;
   overflow: hidden;
@@ -1236,7 +1236,7 @@ button.primary:active:not(:disabled),
   border-radius: 999px;
   background: #242424;
   color: #e5e5e5;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   line-height: 1;
   cursor: pointer;
 }
@@ -1255,7 +1255,7 @@ button.primary:active:not(:disabled),
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   background: transparent;
   color: #9a9a9a;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale, 1));
   cursor: pointer;
 }
 
@@ -1302,7 +1302,7 @@ button.primary:active:not(:disabled),
 
 .panel-heading h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: calc(24px * var(--font-scale, 1));
   font-weight: 700;
   letter-spacing: -0.03em;
 }
@@ -1372,7 +1372,7 @@ button.primary:active:not(:disabled),
 }
 
 .sp-player-title {
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -1380,7 +1380,7 @@ button.primary:active:not(:disabled),
 }
 
 .sp-player-sub {
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-subdued);
 }
 

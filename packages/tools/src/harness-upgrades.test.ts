@@ -194,6 +194,27 @@ describe("oscillation detection", () => {
     expect(verdict.noProgress).toBe(true);
     expect(verdict.force).toBe("replan");
   });
+
+  test("staying on the screen just reached is not a return", () => {
+    let state = emptyOscillation();
+    state = noteOscillation(state, { fingerprint: "home", action: "run" }).state;
+    state = noteOscillation(state, { fingerprint: "wiki", action: "screenshot" }).state;
+    const verdict = noteOscillation(state, { fingerprint: "wiki", action: "click" });
+    expect(verdict.noProgress).toBe(false);
+    expect(verdict.force).toBe("none");
+  });
+
+  test("fingerprints of different kinds are not compared", () => {
+    let state = emptyOscillation();
+    state = noteOscillation(state, { fingerprint: "Edge", action: "run", kind: "frontWindow" }).state;
+    state = noteOscillation(state, { fingerprint: "ab12", action: "screenshot", kind: "hash" }).state;
+    const verdict = noteOscillation(state, {
+      fingerprint: "Edge",
+      action: "click",
+      kind: "frontWindow",
+    });
+    expect(verdict.force).toBe("none");
+  });
 });
 
 describe("ActionCache WorkflowMemory RecipeBook persistence", () => {

@@ -8,6 +8,7 @@ import { applyAnthropicCacheBreakpoints, toCoreMessages, toToolSet } from "../co
 import { type ProviderSpec, prepareProviderMessages } from "../provider-spec.ts";
 import type { InferenceSessionOptions, InferenceStreamEvent, InferenceTool } from "../session.ts";
 import { mapFullStream } from "../stream.ts";
+import { createGeminiSignatureFetch } from "./gemini-signatures.ts";
 
 export async function* streamProvider(
   spec: ProviderSpec,
@@ -37,6 +38,9 @@ export async function* streamProvider(
     ...(spec.baseURL ? { baseURL: spec.baseURL } : {}),
     ...(spec.headers ? { headers: spec.headers } : {}),
     name: spec.id,
+    ...(spec.id === "google" && (!spec.baseURL || spec.baseURL.includes("googleapis.com"))
+      ? { fetch: createGeminiSignatureFetch(spec.model) }
+      : {}),
   });
   // xAI, Gemini, OpenRouter, Ollama, and other compatible servers speak Chat Completions.
   // OpenAI's own default in this SDK is the Responses API.

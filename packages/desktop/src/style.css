@@ -207,7 +207,7 @@ small {
 }
 
 kbd {
-  font: var(--legacy-size-8) / 1 var(--mono);
+  font: calc(var(--legacy-size-8) * var(--font-scale, 1)) / 1 var(--mono);
   padding: var(--legacy-size-6) var(--legacy-size-9);
   border-radius: var(--legacy-size-9);
   border: var(--legacy-size-10) solid var(--hairline-strong);
@@ -344,7 +344,7 @@ html[data-platform="mac"] .brand {
   display: block;
   margin-top: var(--legacy-size-10);
   font-family: var(--font);
-  font-size: var(--legacy-size-8);
+  font-size: calc(var(--legacy-size-8) * var(--font-scale, 1));
   font-weight: 500;
   letter-spacing: var(--legacy-size-28);
   color: var(--text-3);
@@ -353,7 +353,7 @@ html[data-platform="mac"] .brand {
 .sidebar-label {
   padding: var(--legacy-size-18) var(--legacy-size-1) var(--legacy-size-9);
   color: var(--text-3);
-  font-size: var(--legacy-size-8);
+  font-size: calc(var(--legacy-size-8) * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: var(--legacy-size-29);
   text-transform: uppercase;
@@ -454,7 +454,7 @@ html[data-platform="mac"] .brand {
   justify-content: space-between;
   padding: var(--legacy-size-22) var(--legacy-size-22) var(--legacy-size-2) var(--legacy-size-1);
   color: var(--text-3);
-  font-size: var(--legacy-size-8);
+  font-size: calc(var(--legacy-size-8) * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: var(--legacy-size-29);
   text-transform: uppercase;
@@ -474,7 +474,7 @@ html[data-platform="mac"] .brand {
   border-radius: var(--r-xs);
   display: grid;
   place-items: center;
-  font-size: var(--legacy-size-12);
+  font-size: calc(var(--legacy-size-12) * var(--font-scale, 1));
   line-height: 1;
   color: var(--text-3);
   transition: background var(--dur-1) var(--ease-soft), color var(--dur-1) var(--ease-soft),
@@ -561,7 +561,7 @@ html[data-platform="mac"] .brand {
   margin-top: 0;
   line-height: 1.25;
   color: var(--text-3);
-  font-size: var(--legacy-size-20);
+  font-size: calc(var(--legacy-size-20) * var(--font-scale, 1));
   font-weight: 450;
   text-transform: capitalize;
   overflow: hidden;
@@ -644,39 +644,39 @@ html[data-platform="mac"] .brand {
 }
 
 .agent-avatar.tone-0 {
-  color: #7dd3c0;
-  background: color-mix(in srgb, #7dd3c0 18%, transparent);
-  border-color: color-mix(in srgb, #7dd3c0 30%, transparent);
-  --kitty-face: #f3fffb;
-  --kitty-ink: #1f4f46;
-  --kitty-blush: rgba(45, 212, 191, 0.35);
+  color: var(--avatar-tone-0, #7dd3c0);
+  background: color-mix(in srgb, var(--avatar-tone-0, #7dd3c0) 18%, transparent);
+  border-color: color-mix(in srgb, var(--avatar-tone-0, #7dd3c0) 30%, transparent);
+  --kitty-face: var(--mono-kitty-face, #f3fffb);
+  --kitty-ink: var(--mono-kitty-ink, #1f4f46);
+  --kitty-blush: var(--mono-kitty-blush, rgba(45, 212, 191, 0.35));
 }
 
 .agent-avatar.tone-1 {
-  color: #b4a7f5;
-  background: color-mix(in srgb, #b4a7f5 20%, transparent);
-  border-color: color-mix(in srgb, #b4a7f5 32%, transparent);
-  --kitty-face: #f8f4ff;
-  --kitty-ink: #352e58;
-  --kitty-blush: rgba(196, 181, 253, 0.55);
+  color: var(--avatar-tone-1, #b4a7f5);
+  background: color-mix(in srgb, var(--avatar-tone-1, #b4a7f5) 20%, transparent);
+  border-color: color-mix(in srgb, var(--avatar-tone-1, #b4a7f5) 32%, transparent);
+  --kitty-face: var(--mono-kitty-face, #f8f4ff);
+  --kitty-ink: var(--mono-kitty-ink, #352e58);
+  --kitty-blush: var(--mono-kitty-blush, rgba(196, 181, 253, 0.55));
 }
 
 .agent-avatar.tone-2 {
-  color: #8ab4f8;
-  background: color-mix(in srgb, #8ab4f8 18%, transparent);
-  border-color: color-mix(in srgb, #8ab4f8 30%, transparent);
-  --kitty-face: #f3f8ff;
-  --kitty-ink: #1e3a5f;
-  --kitty-blush: rgba(125, 211, 252, 0.45);
+  color: var(--avatar-tone-2, #8ab4f8);
+  background: color-mix(in srgb, var(--avatar-tone-2, #8ab4f8) 18%, transparent);
+  border-color: color-mix(in srgb, var(--avatar-tone-2, #8ab4f8) 30%, transparent);
+  --kitty-face: var(--mono-kitty-face, #f3f8ff);
+  --kitty-ink: var(--mono-kitty-ink, #1e3a5f);
+  --kitty-blush: var(--mono-kitty-blush, rgba(125, 211, 252, 0.45));
 }
 
 .agent-avatar.tone-3 {
-  color: #f0a0b0;
-  background: color-mix(in srgb, #f0a0b0 18%, transparent);
-  border-color: color-mix(in srgb, #f0a0b0 30%, transparent);
-  --kitty-face: #fff5f7;
-  --kitty-ink: #5c2430;
-  --kitty-blush: rgba(251, 113, 133, 0.42);
+  color: var(--avatar-tone-3, #f0a0b0);
+  background: color-mix(in srgb, var(--avatar-tone-3, #f0a0b0) 18%, transparent);
+  border-color: color-mix(in srgb, var(--avatar-tone-3, #f0a0b0) 30%, transparent);
+  --kitty-face: var(--mono-kitty-face, #fff5f7);
+  --kitty-ink: var(--mono-kitty-ink, #5c2430);
+  --kitty-blush: var(--mono-kitty-blush, rgba(251, 113, 133, 0.42));
 }
 
 .agent-avatar--agent {
@@ -724,7 +724,7 @@ html[data-platform="mac"] .brand {
 .theme-toggle-label {
   padding-left: var(--legacy-size-22);
   color: var(--text-3);
-  font-size: var(--legacy-size-1);
+  font-size: calc(var(--legacy-size-1) * var(--font-scale, 1));
   font-weight: 600;
   letter-spacing: var(--legacy-size-29);
   text-transform: uppercase;
@@ -752,7 +752,7 @@ html[data-platform="mac"] .brand {
   background: transparent;
   color: var(--text-3);
   font-family: var(--font);
-  font-size: var(--legacy-size-41);
+  font-size: calc(var(--legacy-size-41) * var(--font-scale, 1));
   font-weight: 520;
   letter-spacing: var(--legacy-size-42);
   transition: background var(--dur-1) var(--ease-soft), color var(--dur-1) var(--ease-soft),
@@ -831,7 +831,7 @@ html[data-platform="mac"] .brand {
 
 .account-row small {
   color: var(--text-3);
-  font-size: var(--legacy-size-20);
+  font-size: calc(var(--legacy-size-20) * var(--font-scale, 1));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1115,7 +1115,7 @@ html[data-platform="win"] .chat-header {
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 650;
   letter-spacing: 0.01em;
   backdrop-filter: blur(12px);
@@ -1129,7 +1129,7 @@ html[data-platform="win"] .chat-header {
 
 .host-subhead {
   margin: 18px 0 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
 }
 
 .host-live-line {
@@ -1158,7 +1158,7 @@ html[data-platform="win"] .chat-header {
 
 .host-setup-banner p {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .host-resume,
@@ -1170,7 +1170,7 @@ html[data-platform="win"] .chat-header {
   background: var(--accent);
   color: var(--accent-contrast);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 650;
   cursor: pointer;
 }
@@ -1217,7 +1217,7 @@ html[data-platform="win"] .chat-header {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -1238,12 +1238,12 @@ html[data-platform="win"] .chat-header {
 .welcome-hint {
   margin: 0 0 4px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .welcome-hint kbd {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   padding: 1px 5px;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
@@ -1421,7 +1421,7 @@ html[data-platform="win"] .chat-header {
 }
 
 .message.user .message-content {
-  font-size: var(--legacy-size-59);
+  font-size: calc(var(--legacy-size-59) * var(--font-scale, 1));
   font-weight: 500;
   letter-spacing: var(--legacy-size-42);
   color: var(--on-accent);
@@ -1527,7 +1527,7 @@ html[data-platform="win"] .chat-header {
 }
 
 .markdown-content pre code {
-  font: var(--legacy-size-74) / 1.6 var(--mono);
+  font: calc(var(--legacy-size-74) * var(--font-scale, 1)) / 1.6 var(--mono);
   white-space: pre;
 }
 
@@ -1649,7 +1649,7 @@ html[data-platform="win"] .chat-header {
 .message.tool pre,
 .local-exec-dialog pre {
   margin: var(--legacy-size-1) 0 0;
-  font: var(--legacy-size-18) / 1.6 var(--mono);
+  font: calc(var(--legacy-size-18) * var(--font-scale, 1)) / 1.6 var(--mono);
   color: var(--text-2);
   white-space: pre-wrap;
   word-break: break-word;
@@ -1825,7 +1825,7 @@ html[data-platform="win"] .chat-header {
 .welcome h1 {
   margin: 0 0 var(--legacy-size-18);
   font-family: var(--font-display);
-  font-size: clamp(var(--legacy-size-26), 3.4vw, var(--fs-40));
+  font-size: clamp(calc(var(--legacy-size-26) * var(--font-scale, 1)), 3.4vw, var(--fs-40));
   font-weight: 620;
   letter-spacing: var(--legacy-size-84);
   line-height: 1.08;
@@ -1967,7 +1967,7 @@ html[data-platform="win"] .chat-header {
   justify-content: space-between;
   gap: var(--legacy-size-18);
   color: var(--text-3);
-  font-size: var(--legacy-size-20);
+  font-size: calc(var(--legacy-size-20) * var(--font-scale, 1));
   padding-left: var(--legacy-size-6);
 }
 
@@ -2101,7 +2101,7 @@ html[data-platform="win"] .chat-header {
 }
 
 .file-card-name {
-  font-size: var(--fs-14, 14px);
+  font-size: calc(var(--fs-14, 14px) * var(--font-scale, 1));
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2249,7 +2249,7 @@ html[data-platform="win"] .chat-header {
   border: var(--legacy-size-10) solid var(--hairline-strong);
   color: var(--text);
   border-radius: var(--legacy-size-27);
-  font-size: var(--legacy-size-41);
+  font-size: calc(var(--legacy-size-41) * var(--font-scale, 1));
   padding: var(--legacy-size-22) var(--legacy-size-23);
   box-shadow: var(--shadow-soft);
 }
@@ -2273,7 +2273,7 @@ html[data-platform="win"] .chat-header {
 }
 
 .rt-Badge {
-  font-size: var(--legacy-size-8);
+  font-size: calc(var(--legacy-size-8) * var(--font-scale, 1));
   border-radius: var(--legacy-size-9);
 }
 
@@ -2429,7 +2429,7 @@ html[data-platform="win"] .chat-header {
   padding: var(--legacy-size-6) var(--legacy-size-44);
   background: var(--fill-2);
   border: var(--legacy-size-10) solid var(--hairline);
-  font-size: var(--legacy-size-8);
+  font-size: calc(var(--legacy-size-8) * var(--font-scale, 1));
   font-weight: 550;
   text-transform: capitalize;
   color: var(--text-2);
@@ -2460,7 +2460,7 @@ html[data-platform="win"] .chat-header {
   border: var(--legacy-size-10) solid var(--hairline);
   border-radius: var(--r-full);
   color: var(--text-2);
-  font-size: var(--legacy-size-8);
+  font-size: calc(var(--legacy-size-8) * var(--font-scale, 1));
   font-weight: 550;
   text-transform: capitalize;
   background: var(--fill-1);
@@ -3091,7 +3091,7 @@ fieldset input[type="checkbox"] {
 .auth-hero h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(var(--legacy-size-30), 4vw, var(--legacy-size-21));
+  font-size: clamp(calc(var(--legacy-size-30) * var(--font-scale, 1)), 4vw, calc(var(--legacy-size-21) * var(--font-scale, 1)));
   font-weight: 620;
   letter-spacing: var(--legacy-size-124);
   line-height: 1.05;
@@ -3789,7 +3789,7 @@ fieldset input[type="checkbox"] {
   gap: var(--legacy-size-23);
   padding: 0 var(--legacy-size-1) 0 var(--legacy-size-22);
   color: var(--text);
-  font-size: var(--legacy-size-18);
+  font-size: calc(var(--legacy-size-18) * var(--font-scale, 1));
   font-weight: 560;
   white-space: nowrap;
 }
@@ -3797,7 +3797,7 @@ fieldset input[type="checkbox"] {
 .agent-control-hint {
   margin-right: auto;
   color: var(--text-3);
-  font-size: var(--legacy-size-18);
+  font-size: calc(var(--legacy-size-18) * var(--font-scale, 1));
   white-space: nowrap;
 }
 
@@ -3916,7 +3916,7 @@ fieldset input[type="checkbox"] {
   background: transparent;
   color: var(--legacy-color-140);
   font: inherit;
-  font-size: var(--legacy-size-18);
+  font-size: calc(var(--legacy-size-18) * var(--font-scale, 1));
   font-weight: 560;
   cursor: pointer;
   transition:
@@ -3973,7 +3973,7 @@ fieldset input[type="checkbox"] {
   align-items: center;
   gap: var(--legacy-size-1);
   color: var(--legacy-color-151);
-  font-size: var(--legacy-size-18);
+  font-size: calc(var(--legacy-size-18) * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 

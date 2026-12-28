@@ -16,7 +16,7 @@
 .inspector-run-title {
   margin: 0;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 600;
   line-height: 1.4;
   display: -webkit-box;
@@ -28,7 +28,7 @@
 .inspector-run-meta {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 400;
   line-height: 1.4;
 }
@@ -55,7 +55,7 @@
   border-radius: 999px;
   background: var(--bg-elevated);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
   cursor: pointer;
 }

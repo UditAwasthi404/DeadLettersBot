@@ -5,7 +5,12 @@ import {
   resetDecisionState,
   setInferenceDecisionClock,
 } from "./decision-router.ts";
-import { FallbackSession, isRetryableInferenceError, resetBenchedProviders } from "./fallback.ts";
+import {
+  FallbackSession,
+  defaultFirstEventTimeoutMs,
+  isRetryableInferenceError,
+  resetBenchedProviders,
+} from "./fallback.ts";
 import type { InferenceSession, InferenceStreamEvent } from "./session.ts";
 
 const GROQ_413 =
@@ -60,6 +65,32 @@ describe("isRetryableInferenceError", () => {
 
   test("falls through on Groq 413 TPM request-too-large errors", () => {
     expect(isRetryableInferenceError({ status: 413, message: GROQ_413 })).toBe(true);
+  });
+
+  test("falls through when one provider rejects the request shape", () => {
+    expect(
+      isRetryableInferenceError({
+        statusCode: 400,
+        message: "Bad Request",
+        responseBody: "Function call is missing a thought_signature in functionCall parts.",
+      }),
+    ).toBe(true);
+  });
+
+  test("does not fall through on abort", () => {
+    expect(isRetryableInferenceError(Object.assign(new Error("x"), { name: "AbortError" }))).toBe(
+      false,
+    );
+  });
+});
+
+describe("defaultFirstEventTimeoutMs", () => {
+  test("waits less for the executor unless configured", () => {
+    expect(defaultFirstEventTimeoutMs({}, "executor")).toBe(12_000);
+    expect(defaultFirstEventTimeoutMs({}, "main")).toBe(60_000);
+    expect(
+      defaultFirstEventTimeoutMs({ INFERENCE_FIRST_EVENT_TIMEOUT_MS: "5000" }, "executor"),
+    ).toBe(5_000);
   });
 });
 
@@ -149,6 +180,29 @@ describe("FallbackSession", () => {
     expect(await ask()).toEqual(["ok"]);
     expect(silentCalls).toBe(1);
     expect(Date.now() - started).toBeLessThan(40);
+  });
+
+  test("moves past a silent provider and a rejecting one, then benches both", async () => {
+    const calls: string[] = [];
+    const nvidia = session("nvidia", async function* () {
+      calls.push("nvidia");
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      yield { type: "token", delta: "late" };
+    });
+    const google = session("google", () => {
+      calls.push("google");
+      throw Object.assign(new Error("Bad Request"), { statusCode: 400 });
+    });
+    const xai = session("xai", async function* () {
+      calls.push("xai");
+      yield { type: "token", delta: "ok" };
+    });
+    const fb = new FallbackSession("executor", [nvidia, google, xai], 30);
+    for (let k = 0; k < 2; k++) {
+      for await (const _ of fb.streamComplete([{ role: "user", content: "hi" }])) {
+      }
+    }
+    expect(calls).toEqual(["nvidia", "google", "xai", "xai"]);
   });
 
   test("keeps a slow provider first when the one behind it fails too", async () => {

@@ -1,6 +1,7 @@
 @import "../design/tokens.css";
 @import "../design/ultron.css";
 
+:root { --font-scale: 1; }
 * { box-sizing: border-box; }
 
 .nimbus-ultron-avatar {

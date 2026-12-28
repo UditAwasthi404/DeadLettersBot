@@ -13,6 +13,7 @@ import {
   ipcMain,
   screen,
 } from "electron";
+import { COMPANION_ARG, COMPANION_PARTITION } from "../companion-session";
 import { type ForegroundWindowMetadata, PointAndChatOverlay } from "./PointAndChatOverlay";
 import { dragOffset, nextDragBounds } from "./drag-math";
 import { createTrayIcon } from "./icon";
@@ -554,6 +555,8 @@ export class PetWindow {
       show: false,
       webPreferences: {
         preload: join(__dirname, "../preload.js"),
+        partition: COMPANION_PARTITION,
+        additionalArguments: [COMPANION_ARG],
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,

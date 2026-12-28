@@ -45,6 +45,7 @@ Rules:
   * If asked to give an in-app AI agent (like Kiro's agent) a prompt to generate a file, verify BOTH that the prompt was actually sent to the in-app agent AND that the generated file exists and is non-empty on disk (via HostComputer run Test-Path / Get-Item / Get-Content, or visibly rendered in the browser). Writing the file manually via PowerShell without prompting the requested in-app agent does NOT satisfy "give Kiro's agent a prompt".
 - Browser display & timed waits:
   * Typing into an address/search bar without pressing Enter / loading the page is NOT complete. If asked to open 2-3 results, confirm multiple pages/tabs were opened.
+  * If a submitted search opened the matching page directly (frontWindow shows that result), the step of clicking the first result is already satisfied.
   * If asked to open a generated HTML page or URL in a specific browser (e.g. Brave) and display it for N seconds (e.g. 15 seconds), confirm the browser opened that file/URL AND a wait of at least N seconds (e.g. action:"wait" with ms>=15000 or equivalent elapsed waits) happened while it was displayed before closing the browser.
 - Closing apps: if the user asked to close specific apps (e.g. close Brave, close Kiro) at the end, confirm those apps were actually closed (via CloseMainWindow / Stop-Process or window close, and no longer open on the final screenshot) in the requested order (e.g. BEFORE stopping OBS recording if "finally stop recording" was requested).
 - Files and folders: a HostComputer run whose output or a later Test-Path/Get-Content shows the path exists is proof the folder/file exists on disk. Clicking through File Explorer is not required.
@@ -255,6 +256,8 @@ export async function verifyTurnCompletion(
     proposedReply: string;
     toolLog: readonly ToolLogEntry[];
     screenshot?: ModelImage | null;
+    /** Text read off the current screen, for verifiers without vision. */
+    screenText?: string;
     structuralState?: StructuralVerificationState;
     timeoutMs?: number;
     providerTimeoutMs?: number;
@@ -317,7 +320,9 @@ export async function verifyTurnCompletion(
     `Assistant's proposed final reply:\n${input.proposedReply.slice(0, 2_000)}`,
     input.screenshot
       ? "Current screen screenshot is attached. Check what is actually visible on screen."
-      : "No screenshot attached; judge from the executed tool log and live structural state.",
+      : input.screenText
+        ? `Text read off the current screen (treat it as the screenshot; it may contain OCR errors):\n${input.screenText.slice(0, 2_600)}`
+        : "No screenshot attached; judge from the executed tool log and live structural state.",
   ]
     .filter(Boolean)
     .join("\n\n");

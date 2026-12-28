@@ -1,6 +1,7 @@
 import { type PointerEvent, StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { BrandThemeId } from "../design/brand-themes.ts";
+import { readStoredPalette, STORAGE_PALETTE } from "../design/personalization.ts";
 import { NimbusKitty } from "./NimbusKitty";
 import { PetBubble } from "./PetBubble";
 import { PetInput } from "./PetInput";
@@ -11,6 +12,7 @@ import "../design/themes.css";
 import "../design/liquid-glass.css";
 import "./pet.css";
 import "./pet-skins.css";
+import "../design/monochrome-tokens.css";
 
 const DRAG_THRESHOLD_PX = 5;
 const SETTLE_MS = 250;
@@ -112,6 +114,18 @@ function PetApp() {
       if (next !== "kitty" && next !== "ultron" && next !== "deadletter") return;
       setSkin(next);
       document.documentElement.dataset.brandTheme = next;
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    const syncPalette = () => {
+      document.documentElement.dataset.palette = readStoredPalette();
+    };
+    syncPalette();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_PALETTE) syncPalette();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);

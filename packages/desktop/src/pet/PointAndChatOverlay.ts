@@ -8,6 +8,7 @@ import {
   ipcMain,
   screen,
 } from "electron";
+import { COMPANION_ARG, COMPANION_PARTITION } from "../companion-session";
 import { formatPointAndChatPrompt, logicalSelectionToPhysicalCrop } from "./point-chat-math";
 import type { PointChatInitPayload, PointChatSubmitPayload } from "./types";
 
@@ -172,6 +173,8 @@ export class PointAndChatOverlay {
       show: false,
       webPreferences: {
         preload: join(__dirname, "../preload.js"),
+        partition: COMPANION_PARTITION,
+        additionalArguments: [COMPANION_ARG],
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,

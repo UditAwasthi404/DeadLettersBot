@@ -37,14 +37,18 @@ export { classifyInferenceError, isRetryableInferenceError } from "./decision-ro
 export type { ClassifiedInferenceError, InferenceErrorKind } from "./decision-router.ts";
 
 /** How long a provider may stay silent before the next one in the chain is tried. */
-export function defaultFirstEventTimeoutMs(env: Record<string, string | undefined> = process.env) {
+export function defaultFirstEventTimeoutMs(
+  env: Record<string, string | undefined> = process.env,
+  purpose: InferencePurpose = "main",
+) {
   const configured = Number(env.INFERENCE_FIRST_EVENT_TIMEOUT_MS);
-  return Number.isFinite(configured) && configured > 0 ? configured : 60_000;
+  if (Number.isFinite(configured) && configured > 0) return configured;
+  return purpose === "executor" ? 12_000 : 60_000;
 }
 
 function defaultBenchMs(env: Record<string, string | undefined> = process.env) {
   const configured = Number(env.INFERENCE_SILENT_BENCH_MS);
-  return Number.isFinite(configured) && configured >= 0 ? configured : 5 * 60_000;
+  return Number.isFinite(configured) && configured >= 0 ? configured : 30 * 60_000;
 }
 
 class SilentProviderError extends Error {}
@@ -64,13 +68,36 @@ export class FallbackSession implements InferenceSession {
   constructor(
     purpose: InferencePurpose,
     sessions: InferenceSession[],
-    firstEventTimeoutMs = defaultFirstEventTimeoutMs(),
+    firstEventTimeoutMs = defaultFirstEventTimeoutMs(process.env, purpose),
   ) {
     if (sessions.length === 0) throw new Error("FallbackSession requires at least one provider");
     this.purpose = purpose;
     this.chain = sessions;
     this.providerId = sessions.map((s) => s.providerId).join(">");
     this.firstEventTimeoutMs = firstEventTimeoutMs;
+  }
+
+  /** This chain's first provider, then the backup chain, with slow providers last. */
+  withBackup(backup: FallbackSession | null, slow: readonly string[], ms: number): FallbackSession {
+    const [head, ...rest] = this.chain;
+    if (!head) return this;
+    const seen = new Set([head.providerId]);
+    const tail: InferenceSession[] = [];
+    for (const session of [...(backup?.chain ?? []), ...rest]) {
+      if (seen.has(session.providerId)) continue;
+      seen.add(session.providerId);
+      tail.push(session);
+    }
+    const late = new Set(slow);
+    return new FallbackSession(
+      this.purpose,
+      [
+        head,
+        ...tail.filter((session) => !late.has(session.providerId)),
+        ...tail.filter((session) => late.has(session.providerId)),
+      ],
+      ms,
+    );
   }
 
   /** Same chain with a different patience for a silent provider. */

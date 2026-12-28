@@ -10,7 +10,9 @@ import {
   type MessageSource,
   type Reaction,
 } from "../message-actions.ts";
+import { messageLinks, openInBrowser, webUrl } from "../links.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { LinkActions, LinkedText } from "./ExternalLink.tsx";
 
 export type ChatFileData = {
   name: string;
@@ -115,6 +117,11 @@ function ChatMessageView({
     setReaction(value);
     writeReaction(item.id, value);
   }
+  const links = React.useMemo(() => {
+    if (item.role === "tool") return [];
+    const sourced = new Set((sources ?? []).map((source) => webUrl(source.url)));
+    return messageLinks(item.content ?? "").filter((url) => !sourced.has(url));
+  }, [item.content, item.role, sources]);
   const contentRef = React.useRef<HTMLDivElement | null>(null);
   const [clamped, setClamped] = React.useState(false);
 
@@ -151,7 +158,9 @@ function ChatMessageView({
               This agent is paused until you allow or deny the action.
             </p>
           )}
-          <pre className="tool-payload">{item.content}</pre>
+          <pre className="tool-payload">
+            <LinkedText text={item.content} onError={onError} />
+          </pre>
           {item.approval && (
             <div className="approval-actions">
               <Button
@@ -202,7 +211,7 @@ function ChatMessageView({
                   onMouseLeave={() => setActiveSource(null)}
                   onFocus={() => setActiveSource(sourceIndex + 1)}
                   onBlur={() => setActiveSource(null)}
-                  onClick={() => openSource(source.url)}
+                  onClick={() => openSource(source.url, onError)}
                 >
                 <span>{sourceIndex + 1}</span>
                 {source.host}
@@ -224,11 +233,11 @@ function ChatMessageView({
               onSourceHover={setActiveSource}
               onOpenSource={(index) => {
                 const source = sources?.[index - 1];
-                if (source) openSource(source.url);
+                if (source) openSource(source.url, onError);
               }}
             />
           ) : (
-            item.content
+            <LinkedText text={item.content} onError={onError} />
           )}
         </div>
         {!assistant && clamped && !expanded ? (
@@ -251,6 +260,7 @@ function ChatMessageView({
             Show less
           </button>
         ) : null}
+        {streaming ? null : <LinkActions links={links} onError={onError} />}
         <div className="message-actions">
             <button
               type="button"
@@ -331,15 +341,9 @@ function ChatMessageView({
 
 export const ChatMessage = React.memo(ChatMessageView);
 
-function openSource(url: string) {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
-  void window.agentOS?.openExternal(parsed.toString());
+function openSource(url: string, onError: (error: unknown) => void) {
+  if (!webUrl(url)) return;
+  openInBrowser(url).catch(onError);
 }
 
 function openNearbySteps(anchor: HTMLElement) {

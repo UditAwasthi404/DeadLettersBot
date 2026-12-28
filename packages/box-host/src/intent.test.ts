@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { InferenceSession, InferenceStreamEvent } from "@agentos/inference";
 import {
   interpretRequest,
+  isToolOnlyRequest,
   parseTaskBrief,
   renderBrief,
   shouldInterpret,
+  toolOnlyBrief,
   verifierModels,
 } from "./intent.ts";
 
@@ -105,6 +107,56 @@ describe("renderBrief", () => {
     const text = renderBrief(brief, { hostReady: false });
     expect(text).toContain("Their PC is not available this turn");
     expect(text).toContain("Ask for exactly these");
+  });
+});
+
+describe("tool-only requests", () => {
+  const prompt =
+    "Search the web for the latest stable Node.js release and its release date. Then save a short summary with your sources to node-release.md in the workspace.";
+
+  test("recognizes plain web searches and workspace files", () => {
+    expect(isToolOnlyRequest(prompt)).toBe(true);
+    expect(isToolOnlyRequest("search the web for cheap flights to Goa")).toBe(true);
+    expect(isToolOnlyRequest("Create a file in the workspace with my grocery list")).toBe(true);
+    expect(isToolOnlyRequest("Write a haiku to haiku.md")).toBe(true);
+  });
+
+  test("leaves PC and browser tasks alone", () => {
+    for (const other of [
+      `On this PC, ${prompt}`,
+      "open edge and search the web for phones",
+      "search the web in the browser for phones",
+      "save this to notes.md on my desktop",
+      "write hello to C:\\temp\\notes.txt",
+      "book a flight to goa",
+      "make my workspace cleaner",
+    ]) {
+      expect(isToolOnlyRequest(other)).toBe(false);
+    }
+  });
+
+  test("rewrites a host brief into tool steps", () => {
+    const brief = parseTaskBrief(
+      JSON.stringify({
+        kind: "create",
+        goal: "Find the latest Node.js release",
+        surface: "host",
+        onScreen: true,
+        app: "Edge",
+        steps: ["Open Microsoft Edge."],
+        sources: 2,
+      }),
+    );
+    if (!brief) throw new Error("brief should parse");
+    const fixed = toolOnlyBrief(brief, prompt);
+    expect(fixed).toMatchObject({ surface: "none", onScreen: false });
+    expect(fixed.app).toBeUndefined();
+    expect(fixed.steps).toContain("Write node-release.md in the workspace with WriteFile");
+    const text = renderBrief(fixed, { hostReady: true, toolOnly: true });
+    expect(text).toContain("SearchWeb");
+    expect(text).not.toContain("Edge");
+    expect(text).not.toContain("terminal command");
+    expect(text).toContain("at least 2 separate sources");
   });
 });
 

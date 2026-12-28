@@ -1,7 +1,7 @@
 /**
  * OS input for the master bot. Runs in the Electron main process, never the renderer.
  *
- * Screenshots stay in host-session.ts (Electron desktopCapturer). This helper is a
+ * On Windows the helper also grabs the screen with GDI. This helper is a
  * long-running process so each click does not pay a process start. It is not started
  * until a host action is actually allowed.
  *
@@ -46,6 +46,9 @@ export function hostHelperLaunch(
   return { command: "python3", args: ["-u", scriptPath] };
 }
 
+/** Stands for the frame last taken by `grab`. */
+export const HOST_FRAME = "@frame";
+
 export interface HostDriver {
   readonly pointerSpace: PointerSpace;
   move(x: number, y: number): Promise<void>;
@@ -75,6 +78,15 @@ export interface HostDriver {
     lines: Array<{ text: string; x: number; y: number; w: number; h: number }>;
     front: string;
   }>;
+  /**
+   * Write raw BGRA pixels of a physical screen rectangle to `path` (Windows).
+   * Pass HOST_FRAME to perceive or ocr to read that same frame.
+   */
+  grab(rect: { x: number; y: number; w: number; h: number }, path: string): Promise<void>;
+  /** Wait until the screen has reacted since the last grab and holds still (Windows). */
+  settle(rect: { x: number; y: number; w: number; h: number }, maxMs: number): Promise<string>;
+  /** Open a URL, optionally in a named browser, without starting another shell (Windows). */
+  openUrl(url: string, browser: string): Promise<void>;
   /** Native UIA pattern action. `used` is fallback when the control lacks the pattern. */
   uiaAct(input: {
     name: string;
@@ -395,6 +407,33 @@ export function createHostDriver(helperDir: string, ignorePid: number = process.
         front: typeof message.title === "string" ? message.title : "",
       };
     },
+    grab: async (rect, path) => {
+      if (process.platform !== "win32") throw new Error("screen grab needs Windows");
+      await request({
+        op: "grab",
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        w: Math.round(rect.w),
+        h: Math.round(rect.h),
+        path: path.replaceAll("/", "\\"),
+      });
+    },
+    settle: async (rect, maxMs) => {
+      if (process.platform !== "win32") return "skipped";
+      const message = await request({
+        op: "settle",
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        w: Math.round(rect.w),
+        h: Math.round(rect.h),
+        ms: Math.round(maxMs),
+      });
+      return typeof message.detail === "string" ? message.detail : "";
+    },
+    openUrl: async (url, browser) => {
+      if (process.platform !== "win32") throw new Error("opening URLs needs Windows");
+      await request({ op: "openurl", url, browser });
+    },
     uiaAct: async (input) => {
       if (process.platform !== "win32") return { ok: false, used: "fallback" };
       try {
@@ -407,7 +446,7 @@ export function createHostDriver(helperDir: string, ignorePid: number = process.
           ...(input.y !== undefined ? { y: Math.round(input.y) } : {}),
         });
         const used = typeof message.detail === "string" ? message.detail : "fallback";
-        return { ok: message.ok !== false && used !== "fallback", used };
+        return { ok: message.ok !== false && used !== "fallback" && used !== "none", used };
       } catch {
         return { ok: false, used: "fallback" };
       }
@@ -773,6 +812,140 @@ public static class HostInput {
     FocusHandle(best);
     return bestTitle;
   }
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+  [DllImport("gdi32.dll")] static extern bool GdiFlush();
+  [StructLayout(LayoutKind.Sequential)] struct BITMAPINFOHEADER {
+    public int size; public int width; public int height; public short planes; public short bitCount;
+    public int compression; public int sizeImage; public int xPels; public int yPels; public int clrUsed; public int clrImportant;
+  }
+  static byte[] frameBytes;
+  public static int FrameWidth;
+  public static int FrameHeight;
+  public static byte[] Frame { get { return frameBytes; } }
+  /** Save top-down BGRA pixels of the given physical rectangle. */
+  public static void Grab(int x, int y, int w, int h, string path) {
+    FrameWidth = 0;
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384) throw new Exception("bad capture size");
+    IntPtr screen = GetDC(IntPtr.Zero);
+    if (screen == IntPtr.Zero) throw new Exception("screen is unavailable");
+    IntPtr mem = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
+    try {
+      mem = CreateCompatibleDC(screen);
+      var info = new BITMAPINFOHEADER();
+      info.size = 40; info.width = w; info.height = -h; info.planes = 1; info.bitCount = 32;
+      IntPtr bits;
+      dib = CreateDIBSection(screen, ref info, 0, out bits, IntPtr.Zero, 0);
+      if (dib == IntPtr.Zero) throw new Exception("could not allocate capture");
+      old = SelectObject(mem, dib);
+      if (!BitBlt(mem, 0, 0, w, h, screen, x, y, 0x00CC0020)) throw new Exception("screen capture failed");
+      GdiFlush();
+      int length = w * h * 4;
+      if (frameBytes == null || frameBytes.Length != length) frameBytes = new byte[length];
+      Marshal.Copy(bits, frameBytes, 0, length);
+      bool blank = true;
+      for (int i = 0; i < length; i += 4) {
+        frameBytes[i + 3] = 255;
+        if (blank && (frameBytes[i] | frameBytes[i + 1] | frameBytes[i + 2]) != 0) blank = false;
+      }
+      if (blank) throw new Exception("screen capture was blank");
+      System.IO.File.WriteAllBytes(path, frameBytes);
+      FrameWidth = w;
+      FrameHeight = h;
+      beforeTiles = TilesOf(frameBytes, w, h);
+    } finally {
+      if (old != IntPtr.Zero) SelectObject(mem, old);
+      if (dib != IntPtr.Zero) DeleteObject(dib);
+      if (mem != IntPtr.Zero) DeleteDC(mem);
+      ReleaseDC(IntPtr.Zero, screen);
+    }
+  }
+  static int[] TilesOf(byte[] px, int w, int h) {
+    var tiles = new int[32 * 18];
+    for (int r = 0; r < 18; r++) {
+      for (int c = 0; c < 32; c++) {
+        int sum = 0;
+        for (int j = 0; j < 4; j++) {
+          int py = (r * h / 18) + (j * h / 72);
+          for (int i = 0; i < 4; i++) {
+            int at = (py * w + (c * w / 32) + (i * w / 128)) * 4;
+            sum += px[at + 2] * 3 + px[at + 1] * 6 + px[at];
+          }
+        }
+        tiles[r * 32 + c] = sum / 160;
+      }
+    }
+    return tiles;
+  }
+  static int[] Tiles(int x, int y, int w, int h) {
+    IntPtr screen = GetDC(IntPtr.Zero);
+    if (screen == IntPtr.Zero) throw new Exception("screen is unavailable");
+    IntPtr mem = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
+    try {
+      mem = CreateCompatibleDC(screen);
+      var info = new BITMAPINFOHEADER();
+      info.size = 40; info.width = w; info.height = -h; info.planes = 1; info.bitCount = 32;
+      IntPtr bits;
+      dib = CreateDIBSection(screen, ref info, 0, out bits, IntPtr.Zero, 0);
+      if (dib == IntPtr.Zero) throw new Exception("could not allocate capture");
+      old = SelectObject(mem, dib);
+      if (!BitBlt(mem, 0, 0, w, h, screen, x, y, 0x00CC0020)) throw new Exception("screen capture failed");
+      GdiFlush();
+      var tiles = new int[32 * 18];
+      for (int r = 0; r < 18; r++) {
+        for (int c = 0; c < 32; c++) {
+          int sum = 0;
+          for (int j = 0; j < 4; j++) {
+            int py = (r * h / 18) + (j * h / 72);
+            for (int i = 0; i < 4; i++) {
+              int px = (c * w / 32) + (i * w / 128);
+              int v = Marshal.ReadInt32(bits, (py * w + px) * 4);
+              sum += ((v >> 16) & 255) * 3 + ((v >> 8) & 255) * 6 + (v & 255);
+            }
+          }
+          tiles[r * 32 + c] = sum / 160;
+        }
+      }
+      return tiles;
+    } finally {
+      if (old != IntPtr.Zero) SelectObject(mem, old);
+      if (dib != IntPtr.Zero) DeleteObject(dib);
+      if (mem != IntPtr.Zero) DeleteDC(mem);
+      ReleaseDC(IntPtr.Zero, screen);
+    }
+  }
+  static int Moved(int[] a, int[] b) {
+    int n = 0;
+    for (int i = 0; i < a.Length; i++) if (Math.Abs(a[i] - b[i]) > 3) n++;
+    return n;
+  }
+  static int[] beforeTiles;
+  /** Wait for the screen to react and then hold still. */
+  public static string Settle(int x, int y, int w, int h, int maxMs) {
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    int[] start = beforeTiles != null && FrameWidth == w && FrameHeight == h ? beforeTiles : null;
+    beforeTiles = null;
+    int[] last = Tiles(x, y, w, h);
+    bool changed = start == null || Moved(start, last) > 3;
+    long still = clock.ElapsedMilliseconds;
+    while (clock.ElapsedMilliseconds < maxMs) {
+      Thread.Sleep(40);
+      int[] now = Tiles(x, y, w, h);
+      long t = clock.ElapsedMilliseconds;
+      if (start != null && !changed && Moved(start, now) > 3) { changed = true; still = t; }
+      if (Moved(last, now) > 2) still = t;
+      last = now;
+      if (changed && t - still >= 120) return "settled";
+      if (!changed && t >= Math.Min(maxMs, 260)) return "unchanged";
+    }
+    return changed ? "moving" : "unchanged";
+  }
   public static void Write(string line) { lock (typeof(HostInput)) { Console.Out.WriteLine(line); Console.Out.Flush(); } }
 }
 "@
@@ -791,6 +964,9 @@ try {
   $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
   $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
   $null = [Windows.Storage.StorageFile, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Foundation, ContentType = WindowsRuntime]
+  $null = [Windows.Graphics.Imaging.BitmapAlphaMode, Windows.Foundation, ContentType = WindowsRuntime]
   $script:ocrAsTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name.StartsWith("IAsyncOperation")
   })[0]
@@ -811,6 +987,13 @@ function Await-Ocr($task, [Type]$type) {
   }
 }
 function Read-OcrLines([string]$path) {
+  if ($path -eq "@frame") {
+    if ([HostInput]::FrameWidth -le 0) { throw "no captured frame" }
+    $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer([HostInput]::Frame)
+    $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer($buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, [HostInput]::FrameWidth, [HostInput]::FrameHeight, [Windows.Graphics.Imaging.BitmapAlphaMode]::Ignore)
+    $result = Await-Ocr ($ocrEngine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+    $bitmap.Dispose()
+  } else {
   $file = Await-Ocr ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
   $stream = Await-Ocr ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
   $decoder = Await-Ocr ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
@@ -818,7 +1001,8 @@ function Read-OcrLines([string]$path) {
   $result = Await-Ocr ($ocrEngine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
   $stream.Dispose()
   $bitmap.Dispose()
-  $lines = @()
+  }
+  $lines = New-Object System.Collections.ArrayList
   foreach ($line in $result.Lines) {
     $text = ([string]$line.Text).Trim()
     if (-not $text) { continue }
@@ -831,9 +1015,9 @@ function Read-OcrLines([string]$path) {
       if (($r.Y + $r.Height) -gt $maxY) { $maxY = $r.Y + $r.Height }
     }
     if ($maxX -le $minX -or $maxY -le $minY) { continue }
-    $lines += @{ text = $text.Substring(0, [Math]::Min(80, $text.Length)); x = [int]$minX; y = [int]$minY; w = [int]($maxX - $minX); h = [int]($maxY - $minY) }
+    [void]$lines.Add(@{ text = $text.Substring(0, [Math]::Min(240, $text.Length)); x = [int]$minX; y = [int]$minY; w = [int]($maxX - $minX); h = [int]($maxY - $minY) })
   }
-  return $lines
+  return $lines.ToArray()
 }
 # UI Automation is optional: if it does not compile, clicks by coordinate still work.
 $uiaError = ""
@@ -982,19 +1166,35 @@ public static class HostUia {
     return Task.Run(delegate () { return List(front, frontPid, winTitle); });
   }
   static AutomationElement FindNamed(string name, int x, int y) {
+    string wanted = Clean(name);
     AutomationElement hit = null;
     try {
       if (x != 0 || y != 0) hit = AutomationElement.FromPoint(new System.Windows.Point(x, y));
     } catch { }
-    if (hit != null) {
-      string n = Clean(hit.Current.Name);
-      if (n.Length > 0 && (string.IsNullOrEmpty(name) || Clean(name) == n || n.IndexOf(Clean(name), StringComparison.OrdinalIgnoreCase) >= 0)) return hit;
-    }
-    if (string.IsNullOrEmpty(name)) return hit;
+    if (wanted.Length == 0) return hit;
+    // The point usually lands on a child of the named control.
     try {
-      var cond = new PropertyCondition(AutomationElement.NameProperty, name);
-      var found = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, cond);
-      if (found != null) return found;
+      var e = hit;
+      for (int i = 0; e != null && i < 4; i++) {
+        var kind = e.Current.ControlType;
+        if (i > 0 && (kind == ControlType.Document || kind == ControlType.Window)) break;
+        string n = Clean(e.Current.Name);
+        if (n.Length > 0 && (n == wanted || n.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0)) return e;
+        e = TreeWalker.ControlViewWalker.GetParent(e);
+      }
+    } catch { }
+    try {
+      IntPtr front = GetForegroundWindow();
+      if (front != IntPtr.Zero) {
+        var cond = new AndCondition(
+          new PropertyCondition(AutomationElement.NameProperty, name),
+          new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+        var found = AutomationElement.FromHandle(front).FindFirst(TreeScope.Descendants, cond);
+        if (found != null) {
+          var r = found.Current.BoundingRectangle;
+          if ((x == 0 && y == 0) || r.Contains(new System.Windows.Point(x, y))) return found;
+        }
+      }
     } catch { }
     return hit;
   }
@@ -1028,6 +1228,12 @@ public static class HostUia {
         ((TogglePattern)tog).Toggle();
         return "invoke";
       }
+      object sel;
+      if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sel)) {
+        ((SelectionItemPattern)sel).Select();
+        return "select";
+      }
+      return "none";
     } catch { }
     return "fallback";
   }
@@ -1181,6 +1387,34 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
         if (-not $fTitle) { $fTitle = [HostInput]::FrontTitle($ignorePid) }
         Emit @{ ok = $true; elements = $els; lines = $ocrLines; title = $fTitle }
+      }
+      "grab" {
+        [HostInput]::Grab([int]$msg.x, [int]$msg.y, [int]$msg.w, [int]$msg.h, [string]$msg.path)
+        Emit @{ ok = $true }
+      }
+      "settle" {
+        $how = [HostInput]::Settle([int]$msg.x, [int]$msg.y, [int]$msg.w, [int]$msg.h, [int]$msg.ms)
+        Emit @{ ok = $true; detail = $how }
+      }
+      "openurl" {
+        $info = New-Object System.Diagnostics.ProcessStartInfo
+        $info.UseShellExecute = $true
+        if ($msg.browser) {
+          $info.FileName = [string]$msg.browser
+          $info.Arguments = '"' + [string]$msg.url + '"'
+        } else {
+          $info.FileName = [string]$msg.url
+        }
+        $proc = [System.Diagnostics.Process]::Start($info)
+        if ($proc) { $proc.Dispose() }
+        if ($msg.browser) {
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 50
+            $win = Get-Process -Name ([string]$msg.browser) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1
+            if ($win) { [void][HostInput]::FocusHandle($win.MainWindowHandle); break }
+          }
+        }
+        Emit @{ ok = $true }
       }
       "release" { [HostInput]::Release(); Emit @{ ok = $true } }
       default { Emit @{ ok = $false; error = "unknown op" } }

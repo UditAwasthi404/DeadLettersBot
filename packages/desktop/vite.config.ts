@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { sizeScalingCss } from "./scripts/size-scaling-css.mjs";
 
 export default defineConfig({
   root: ".",
@@ -7,6 +8,7 @@ export default defineConfig({
   envDir: "../..",
   envPrefix: ["VITE_", "CLERK_PUBLISHABLE_KEY", "CLERK_MOCK"],
   base: "./",
+  css: { postcss: { plugins: [sizeScalingCss()] } },
   build: {
     outDir: "dist",
     emptyOutDir: true,

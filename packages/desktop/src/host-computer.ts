@@ -61,10 +61,10 @@ Routing: if the task names this PC, a local app (Notepad, OBS Studio, Kiro, VS C
 Use run (PowerShell on Windows) for deterministic OS operations instead of brittle GUI dialogs:
 - Create folders, create files, write contents, rename, and check that a file exists (New-Item, Set-Content, Get-Content, Get-ChildItem, Test-Path). Never click through File Explorer or Folder Picker dialogs to create or open folders.
 - Open a project folder directly in an IDE via run when available (e.g. New-Item -ItemType Directory -Force "$HOME\\Desktop\\demo"; kiro "$HOME\\Desktop\\demo" or code "$HOME\\Desktop\\demo") instead of clicking File -> Open Folder.
-- Open a local HTML file or URL directly in the requested browser via run (e.g. Start-Process brave "$HOME\\Desktop\\demo\\index.html"), then verify on the screenshot that the page rendered.
+- Open a local HTML file or URL directly in the requested browser via run (e.g. Start-Process brave "$HOME\\Desktop\\demo\\index.html"), then verify on the screenshot that the page rendered. Browser executables are msedge, chrome, brave and firefox; Start-Process "https://..." uses the default browser. A run that opens an app waits for its window and returns a fresh screenshot with marks, so do not relaunch it or add a wait.
 - Close a specific app cleanly via run (e.g. Get-Process brave -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }) instead of clicking generic "Close" or "Stop" window buttons that could hit the wrong window. Never click any control named "Stop" unless it is specifically "Stop Recording" inside OBS Studio.
 When the user asks you to prompt an in-app AI agent (for example giving Kiro's agent a prompt to build a page): do NOT write that file yourself behind the scenes unless the app itself is missing. Open the workspace folder in that app, click any Workspace Trust / Allow / permission button ("Trust", "Yes, I trust the authors", "Allow", "Accept"), click the agent chat input box, type the prompt with submit:true, and then poll with wait (e.g. ms:8000) + screenshot/elements (approving any file/command permission prompt the in-app agent shows) and run (Get-ChildItem / Test-Path) until the generated file actually exists and is non-empty on disk before opening it in a browser.
-Click a named button by its exact name: {action:"click", element:"Start Recording"}, or pair its latest screenshot mark with its name: {action:"click", mark:45, element:"Start Recording"} (unnamed icon marks use {action:"click", mark:12} alone). Mark numbers change after every screenshot — always read the latest Marks list. Do not estimate x,y from the picture.
+Click a named button by its exact name: {action:"click", element:"Start Recording"}, or pair its latest screenshot mark with its name: {action:"click", mark:45, element:"Start Recording"} (unnamed icon marks use {action:"click", mark:12} alone). Mark numbers change after every screenshot — always read the latest Marks list. A named mark is refused without its element; if refused, retry with the exact element name shown in the error. Do not estimate x,y from the picture.
 Before clicking inside an app, check frontWindow and elements: if a modal dialog (such as "OBS Studio Crash Detected", "Safe Mode", or "Workspace Trust") is open, handle or dismiss that dialog first so your clicks are not blocked.
 Apps have no hotkeys unless the user set them up; never press a guessed shortcut (OBS has no default record hotkey). Click the visible button instead.
 Many buttons are toggles: "Start Recording" becomes "Stop Recording", Play becomes Pause, Mute becomes Unmute. Click a toggle ONCE, then verify the opposite label appears: after clicking "Start Recording" in OBS, a control named "Stop Recording" MUST exist before you move on (if OBS still shows "Start Recording", recording has NOT started — focus OBS, dismiss any modal dialog, and click "Start Recording" again). At the end of a recording task, bring OBS to the front, click "Stop Recording", and verify it changed back to "Start Recording".
@@ -149,6 +149,31 @@ export async function waitForHostSettle(
   }
   return lastSeen;
 }
+
+const BROWSER_WINDOW = /(chrome|edge|firefox|brave|opera|vivaldi)\s*$/i;
+
+/** Wait until a newly opened window's title stops changing. */
+async function waitForPageTitle(
+  actuator: HostActuator,
+  title: string,
+  maxMs: number,
+  stableMs = 300,
+): Promise<string> {
+  if (!actuator.wait) return title;
+  const step = Math.min(100, stableMs / 3);
+  let last = title;
+  let stable = 0;
+  for (let elapsed = 0; elapsed < maxMs; elapsed += step) {
+    await actuator.wait(step);
+    const now = (await actuator.frontWindow().catch(() => last)).trim() || last;
+    stable = now === last ? stable + step : 0;
+    last = now;
+    const loading = /^(new tab|untitled|loading|about:blank)/i.test(last);
+    if (stable >= stableMs && !loading) break;
+  }
+  return last;
+}
+
 export const HOST_REPEAT_CLICK_PX = 24;
 
 /** One UI Automation control. Bounds are physical pixels on the virtual desktop. */
@@ -181,6 +206,7 @@ export interface HostMark {
   id: number;
   name: string;
   source: string;
+  role?: string;
   x: number;
   y: number;
 }
@@ -238,6 +264,7 @@ export interface HostActuator {
     hash: string;
     marks?: HostMark[];
     rawElements?: HostElement[];
+    screenText?: string;
     frontWindow?: string;
     generation?: number;
   }>;
@@ -278,6 +305,8 @@ export interface HostActuator {
     timeoutMs: number,
   ): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>;
   wait?(ms: number): Promise<void>;
+  /** Wait until the screen has reacted to an action and stopped changing. */
+  settleScreen?(displayIndex: number, previousHash: string | null, maxMs: number): Promise<void>;
 }
 
 export interface HostExecState {
@@ -321,7 +350,9 @@ export interface HostExecResult {
   hash: string | null;
   windows?: HostWindowInfo[];
   elements?: HostElementView[];
-  marks?: Array<{ id: number; name: string }>;
+  marks?: Array<{ id: number; name: string; role?: string }>;
+  /** Text read off the latest screenshot. */
+  screenText?: string;
   output?: string;
   frontWindow?: string;
   screenSize?: string;
@@ -413,7 +444,14 @@ const HOST_CUES =
 const WEB_CUES =
   /\b(https?:\/\/|website|web ?page|browser tab|google\.com|youtube|in the browser|on the web)\b/i;
 
+/** "On this PC, open https://..." asks for that page in the user's own browser. */
+const HOST_PAGE =
+  /^\s*(?:on|in)\s+(?:this|my)\s+(?:pc|computer|machine|desktop)\s*[,:]?\s*(?:please\s+)?(?:open|go to|visit|navigate to|load)\s+(?:up\s+)?https?:\/\//i;
+
 export function routeComputerSurface(prompt: string): "host" | "vm" | "split" {
+  if (HOST_PAGE.test(prompt) && !/\b(?:vm|virtual machine|cloud browser)\b/i.test(prompt)) {
+    return "host";
+  }
   const host = HOST_CUES.test(prompt);
   const web = WEB_CUES.test(prompt);
   if (host && web) return "split";
@@ -785,6 +823,38 @@ export function capturePlan(action: HostActionName): "none" | "compare" {
   return "none";
 }
 
+const WINDOWS_APP_ALIASES: Record<string, string> = {
+  "microsoft-edge": "msedge",
+  microsoftedge: "msedge",
+  "microsoft edge": "msedge",
+  edge: "msedge",
+  "google-chrome": "chrome",
+  googlechrome: "chrome",
+  "google chrome": "chrome",
+  "mozilla-firefox": "firefox",
+  "mozilla firefox": "firefox",
+};
+
+/** Map app names models invent onto the executables Windows actually registers. */
+export function normalizeHostRunCommand(command: string): string {
+  return command.replace(
+    /(^\s*(?:Start-Process|start)\s+(?:-FilePath\s+)?)(["']?)([A-Za-z][A-Za-z -]*?)\2(?=\s|$)/i,
+    (whole, head: string, quote: string, name: string) => {
+      const alias = WINDOWS_APP_ALIASES[name.toLowerCase()];
+      return alias ? `${head}${quote}${alias}${quote}` : whole;
+    },
+  );
+}
+
+/** True when a run command launches a visible app or page. */
+export function hostRunOpensWindow(command: string): boolean {
+  const text = command.trim();
+  if (/-WindowStyle\s+Hidden|-NoNewWindow|-Wait\b/i.test(text)) return false;
+  return /(?:^|[;\n]\s*)(?:Start-Process|start|explorer(?:\.exe)?|xdg-open|open|code|kiro|cursor)\s+\S/i.test(
+    text,
+  );
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -887,6 +957,12 @@ function normalizeName(value: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+/** OCR reads a leading search or radio glyph as a stray letter: "Q Search Wikipedia". */
+function ocrNoiseStripped(normalized: string): string {
+  const stripped = normalized.replace(/^(?:q|o|0|c) (?=\S{2})/, "");
+  return stripped === normalized ? "" : stripped;
 }
 
 const TOGGLE_WORD_PAIRS: ReadonlyArray<readonly [string, string]> = [
@@ -1575,6 +1651,16 @@ async function pointerPath(
   return { path, delayMs: pointer.delayMs };
 }
 
+function markView(mark: HostMark): { id: number; name: string; role?: string } {
+  return {
+    id: mark.id,
+    name: mark.name,
+    ...(mark.role === "Edit" || mark.role === "ComboBox" || mark.role === "Document"
+      ? { role: mark.role }
+      : {}),
+  };
+}
+
 function stoppedResult(
   summary: string,
   frame: HostFrame | null,
@@ -1625,6 +1711,9 @@ export async function executeHostRequest(
   let output: string | undefined;
   let explicitVerified: boolean | undefined;
   let launchPending = false;
+  let openedWindow = false;
+  let capturedRun = false;
+  let screenText = "";
   let beforeElementsSig: string | null = null;
   let afterElementsSig: string | null = null;
   let beforeElements: HostElement[] | null = null;
@@ -1753,7 +1842,14 @@ export async function executeHostRequest(
             Boolean(hitNorm) &&
             Boolean(wantedNorm) &&
             (wantedNorm.startsWith(hitNorm) || hitNorm.startsWith(wantedNorm));
-          if (hitNorm !== wantedNorm && !truncatedMatch) {
+          const ocrNoiseMatch =
+            hit.source === "ocr" &&
+            hitNorm !== wantedNorm &&
+            ocrNoiseStripped(hitNorm) === wantedNorm &&
+            !(state.marks?.list ?? []).some(
+              (item) => item.id !== hit.id && normalizeName(item.name) === wantedNorm,
+            );
+          if (hitNorm !== wantedNorm && !truncatedMatch && !ocrNoiseMatch) {
             const shifted = (state.marks?.list ?? []).filter(
               (item) => item.id !== hit.id && normalizeName(item.name) === wantedNorm,
             );
@@ -1769,6 +1865,42 @@ export async function executeHostRequest(
         clickedName = hitLabel;
         if (elementsSnapshot && hitLabel !== "icon") {
           targetElement = matchHostElement(elementsSnapshot, hitLabel);
+          if (hit.source === "uia" && frame && elementsSnapshot.length) {
+            const view = frame;
+            const label = normalizeName(hitLabel);
+            const same = elementsSnapshot.filter((item) => {
+              const name = normalizeName(item.name);
+              return name === label || (hitLabel.length >= 75 && name.startsWith(label));
+            });
+            const distance = (item: HostElement) => {
+              const c = elementCenter(item);
+              const p = physicalToModelPoint(c.x, c.y, view, state.pointerSpace);
+              return p ? Math.hypot(p.x - hit.x, p.y - hit.y) : Number.POSITIVE_INFINITY;
+            };
+            const nearest = same.sort((a, b) => distance(a) - distance(b))[0];
+            if (nearest) {
+              targetElement = nearest;
+              const moved = distance(nearest);
+              const c = elementCenter(nearest);
+              const p = physicalToModelPoint(c.x, c.y, view, state.pointerSpace);
+              if (p && moved > 24 && same.length === 1) step = { ...step, x: p.x, y: p.y };
+            } else if (!targetElement) {
+              const fresh = await takeScreenshot(state, actuator, view.displayIndex, hash);
+              const error = `"${hitLabel}" is no longer on screen, so nothing was clicked. Use a mark from the refreshed screenshot.`;
+              if (fresh.ok) {
+                return stoppedResult(error, fresh.frame, fresh.hash, completed, {
+                  error,
+                  verified: false,
+                  ...(fresh.image ? { image: fresh.image } : {}),
+                  marks: (state.marks?.list ?? []).map(markView),
+                  ...(fresh.screenText ? { screenText: fresh.screenText } : {}),
+                  ...(fresh.frontWindow ? { frontWindow: fresh.frontWindow } : {}),
+                  screenSize: `${fresh.frame.imageWidth}x${fresh.frame.imageHeight}`,
+                  captureGeneration: fresh.generation,
+                });
+              }
+            }
+          }
         }
       } else if (step.element && ELEMENT_ACTIONS.has(step.action)) {
         if (!actuator.elements) {
@@ -1845,6 +1977,7 @@ export async function executeHostRequest(
         hash = shot.hash;
         unchanged = shot.unchanged;
         if (shot.image) image = shot.image;
+        screenText = shot.screenText ?? "";
         if (shot.frontWindow) {
           currentFront = shot.frontWindow;
           capturedFrontWindow = shot.frontWindow;
@@ -1891,7 +2024,8 @@ export async function executeHostRequest(
         await actuator.wait?.(waitMs);
         completed.push({ action: step.action, summary: `Waited ${waitMs}ms.` });
       } else if (step.action === "run") {
-        const ran = await actuator.runCommand((step.command ?? "").trim(), HOST_RUN_TIMEOUT_MS);
+        const command = normalizeHostRunCommand((step.command ?? "").trim());
+        const ran = await actuator.runCommand(command, HOST_RUN_TIMEOUT_MS);
         const text = ran.output.trim();
         output =
           text.length > HOST_RUN_OUTPUT_LIMIT
@@ -1907,6 +2041,24 @@ export async function executeHostRequest(
             verified: false,
             ...(output ? { output } : {}),
           });
+        }
+        if (hostRunOpensWindow(command)) {
+          openedWindow = true;
+          currentFront = await waitForHostSettle(actuator, currentFront, 1_200, {
+            expectWindowChange: true,
+          });
+          // Browsers show the window before the page title and content arrive.
+          if (BROWSER_WINDOW.test(currentFront) || /https?:\/\//i.test(command)) {
+            const display = displayFor(state.displays, frame?.displayIndex);
+            if (actuator.settleScreen && display) {
+              currentFront = await waitForPageTitle(actuator, currentFront, 700, 150);
+              await actuator.settleScreen(display.index, hash, 900).catch(() => undefined);
+              currentFront =
+                (await actuator.frontWindow().catch(() => currentFront)).trim() || currentFront;
+            } else {
+              currentFront = await waitForPageTitle(actuator, currentFront, 900);
+            }
+          }
         }
       } else if (step.action === "type") {
         if (clickedName && frame && step.x !== undefined && step.y !== undefined) {
@@ -1940,8 +2092,17 @@ export async function executeHostRequest(
         }
         let typedByPattern = false;
         if (clickedName && actuator.uiaAct && step.text) {
+          const at =
+            frame && step.x !== undefined && step.y !== undefined
+              ? modelPointToPointer(step.x, step.y, frame, state.pointerSpace)
+              : null;
           const pattern = await actuator
-            .uiaAct({ name: clickedName, pattern: "setvalue", value: step.text })
+            .uiaAct({
+              name: clickedName,
+              pattern: "setvalue",
+              value: step.text,
+              ...(at ? { x: at.x, y: at.y } : {}),
+            })
             .catch(() => ({ ok: false, used: "fallback" }));
           typedByPattern = pattern.ok && pattern.used !== "fallback";
         }
@@ -1949,7 +2110,26 @@ export async function executeHostRequest(
         const followKey = keyTokens(step.key) ?? (step.submit ? ["enter"] : null);
         if (followKey) {
           await actuator.key(followKey);
-          currentFront = await waitForHostSettle(actuator, currentFront, 220);
+          if (actuator.settleScreen && BROWSER_WINDOW.test(currentFront) && frame) {
+            currentFront = await waitForHostSettle(actuator, currentFront, 350, {
+              expectWindowChange: true,
+            });
+            await actuator.settleScreen(frame.displayIndex, hash, 800).catch(() => undefined);
+            currentFront =
+              (await actuator.frontWindow().catch(() => currentFront)).trim() || currentFront;
+            if (currentFront !== frontBefore) {
+              currentFront = await waitForPageTitle(actuator, currentFront, 400, 150);
+            }
+          } else {
+            currentFront = BROWSER_WINDOW.test(currentFront)
+              ? await waitForHostSettle(actuator, currentFront, 1_000, {
+                  expectWindowChange: true,
+                })
+              : await waitForHostSettle(actuator, currentFront, 220);
+            if (BROWSER_WINDOW.test(currentFront) && currentFront !== frontBefore) {
+              currentFront = await waitForPageTitle(actuator, currentFront, 600);
+            }
+          }
           completed.push({
             action: step.action,
             summary: `Typed text and pressed ${followKey.join("+")}.`,
@@ -2048,7 +2228,7 @@ export async function executeHostRequest(
                 })
                 .catch(() => ({ ok: false, used: "fallback" }));
               patterned = pattern.ok && pattern.used !== "fallback";
-              if (!patterned) {
+              if (!patterned && pattern.used !== "none") {
                 const selected = await actuator
                   .uiaAct({
                     name: clickedName,
@@ -2066,7 +2246,23 @@ export async function executeHostRequest(
               const count = step.action === "double_click" ? 2 : 1;
               await actuator.button(button, count);
             }
-            currentFront = await waitForHostSettle(actuator, currentFront, 180);
+            if (actuator.settleScreen && BROWSER_WINDOW.test(currentFront)) {
+              await actuator.settleScreen(frame.displayIndex, hash, 800).catch(() => undefined);
+              currentFront =
+                (await actuator.frontWindow().catch(() => currentFront)).trim() || currentFront;
+              if (frontBefore && currentFront !== frontBefore) {
+                currentFront = await waitForPageTitle(actuator, currentFront, 400, 150);
+              }
+            } else {
+              currentFront = await waitForHostSettle(actuator, currentFront, 180);
+              if (
+                BROWSER_WINDOW.test(currentFront) &&
+                frontBefore &&
+                currentFront !== frontBefore
+              ) {
+                currentFront = await waitForPageTitle(actuator, currentFront, 600);
+              }
+            }
           }
           const verb =
             step.action === "move"
@@ -2163,12 +2359,33 @@ export async function executeHostRequest(
       const isLastStep = stepIndex === steps.length - 1;
       const nextStepNeedsMarks = steps[stepIndex + 1]?.mark !== undefined;
       if (
-        capturePlan(step.action) === "compare" &&
+        (capturePlan(step.action) === "compare" ||
+          (step.action === "run" && openedWindow && hostRunOpensWindow(step.command ?? ""))) &&
         step.action !== "screenshot" &&
         (isLastStep || nextStepNeedsMarks || steps.length > 1)
       ) {
-        const shot = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
+        let shot = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
+        // The title can change before the new page is painted.
+        for (let retry = 0; retry < 2 && shot.ok && shot.unchanged && actuator.wait; retry += 1) {
+          const seen = shot.frontWindow || currentFront;
+          if (!frontBefore || !seen || seen === frontBefore) break;
+          await actuator.wait(350);
+          const again = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
+          if (!again.ok) break;
+          shot = again;
+        }
+        if (
+          shot.ok &&
+          shot.unchanged &&
+          shot.rawElements &&
+          beforeElementsSig !== null &&
+          elementsSignature(shot.rawElements) !== beforeElementsSig
+        ) {
+          shot = { ...shot, unchanged: false, ...(shot.spare ? { image: shot.spare } : {}) };
+        }
         if (shot.ok) {
+          if (step.action === "run") capturedRun = true;
+          screenText = shot.screenText ?? "";
           frame = shot.frame;
           hash = shot.hash;
           unchanged = shot.unchanged;
@@ -2248,7 +2465,8 @@ export async function executeHostRequest(
     }
   }
 
-  const capturedThisCall = steps.some((step) => capturePlan(step.action) === "compare");
+  const capturedThisCall =
+    capturedRun || steps.some((step) => capturePlan(step.action) === "compare");
   const frontWindow = frame
     ? capturedFrontWindow || (await actuator.frontWindow().catch(() => "")).trim()
     : "";
@@ -2312,13 +2530,9 @@ export async function executeHostRequest(
     ...(windows ? { windows } : {}),
     ...(elementsOut ? { elements: elementsOut } : {}),
     ...(capturedThisCall && state.marks?.list.length
-      ? {
-          marks: state.marks.list.map((mark) => ({
-            id: mark.id,
-            name: mark.name,
-          })),
-        }
+      ? { marks: state.marks.list.map(markView) }
       : {}),
+    ...(capturedThisCall && screenText ? { screenText } : {}),
     ...(output !== undefined ? { output } : {}),
     ...(frontWindow ? { frontWindow } : {}),
     ...(screenSize ? { screenSize } : {}),
@@ -2410,8 +2624,10 @@ async function takeScreenshot(
       hash: string;
       unchanged: boolean;
       image?: HostExecResult["image"];
+      spare?: HostExecResult["image"];
       marks?: HostMark[];
       rawElements?: HostElement[];
+      screenText?: string;
       frontWindow?: string;
       generation?: number;
       summary: string;
@@ -2438,6 +2654,12 @@ async function takeScreenshot(
   const summary = decision.unchanged
     ? "Screen unchanged since the last screenshot."
     : `Screenshot of display ${display.index + 1} (${shot.width}×${shot.height}).${markNote}`;
+  const picture = {
+    mediaType: "image/jpeg" as const,
+    data: shot.jpegBase64,
+    width: shot.width,
+    height: shot.height,
+  };
   return {
     ok: true,
     frame,
@@ -2446,17 +2668,9 @@ async function takeScreenshot(
     summary,
     ...(shot.marks ? { marks: shot.marks } : {}),
     ...(shot.rawElements ? { rawElements: shot.rawElements } : {}),
+    ...(shot.screenText ? { screenText: shot.screenText } : {}),
     ...(shot.frontWindow ? { frontWindow: shot.frontWindow } : {}),
     generation,
-    ...(decision.attach
-      ? {
-          image: {
-            mediaType: "image/jpeg" as const,
-            data: shot.jpegBase64,
-            width: shot.width,
-            height: shot.height,
-          },
-        }
-      : {}),
+    ...(decision.attach ? { image: picture } : { spare: picture }),
   };
 }

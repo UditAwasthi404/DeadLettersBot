@@ -51,7 +51,7 @@
   border-radius: 999px;
   background: var(--bubble-user);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -180,7 +180,7 @@
   justify-content: center;
   background: var(--bubble-user);
   color: var(--text-primary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -229,7 +229,7 @@
 }
 
 .chat-pill strong {
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -237,7 +237,7 @@
   margin: 0;
   max-width: 420px;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -318,7 +318,7 @@
   background: var(--bubble-user);
   color: var(--text-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   cursor: pointer;
 }
 
@@ -373,7 +373,7 @@
 
 .message-content,
 .message.user .message-content {
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.5;
   font-weight: 400;
   color: var(--text-primary);
@@ -538,14 +538,14 @@
 }
 
 .agent-screen--docked .agent-screen-identity strong {
-  font-size: 18px;
+  font-size: calc(18px * var(--font-scale, 1));
   font-weight: 600;
 }
 
 .agent-screen--docked .agent-screen-identity span,
 .agent-screen--docked .agent-screen-activity {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .agent-screen--docked .agent-screen-activity {
@@ -627,7 +627,7 @@ button.primary.rt-Button,
   justify-content: space-between;
   margin: 0 0 8px;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -645,7 +645,7 @@ button.primary.rt-Button,
   background: transparent;
   color: var(--text-tertiary);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   padding: 4px 12px;
   cursor: pointer;
 }
@@ -670,12 +670,12 @@ button.primary.rt-Button,
 }
 .agent-screen--docked .computer-card-copy strong {
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 500;
 }
 .agent-screen--docked .computer-card-copy span {
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 .stage-wrap {
   display: flex;
@@ -704,14 +704,14 @@ button.primary.rt-Button,
 .agent-screen--docked .info-card strong,
 .agent-screen--docked .computer-card strong {
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 500;
 }
 
 .agent-screen--docked .info-card span,
 .agent-screen--docked .computer-card span {
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .agent-screen--docked .agent-desktop-stage {
@@ -780,7 +780,7 @@ button.primary,
 .agent-screen--docked .info-heading {
   margin: 0;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -798,7 +798,7 @@ button.primary,
   border-radius: 12px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .agent-screen--docked .info-row span:last-child {
@@ -1014,7 +1014,7 @@ button.primary,
   padding: var(--space-1) var(--space-1);
   border-radius: var(--r-md);
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: var(--line-body);
 }
 
@@ -1033,7 +1033,7 @@ button.primary,
   border: var(--hairline-width) solid var(--border-subtle);
   border-radius: var(--r-sm);
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   letter-spacing: 0.02em;
   text-transform: lowercase;
 }
@@ -1122,7 +1122,7 @@ button.primary,
 .agent-screen--docked .info-heading {
   margin: 0 0 var(--space-2);
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   line-height: var(--line-body);
 }
@@ -1137,7 +1137,7 @@ button.primary,
 
 .agent-screen--docked .info-tabs button {
   padding: var(--space-1) var(--space-3);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
@@ -1163,7 +1163,7 @@ button.primary,
 .agent-screen--docked .computer-card strong,
 .agent-screen--docked .computer-card-copy strong {
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   line-height: var(--line-body);
 }
@@ -1207,7 +1207,7 @@ button.primary,
   padding: var(--space-3) var(--space-4);
   border-radius: 0;
   background: transparent;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: var(--line-body);
 }
 
@@ -1259,7 +1259,7 @@ button.primary,
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
@@ -1385,16 +1385,16 @@ button.primary,
 .agent-screen--docked .info-profile strong {
   margin-top: 12px;
   color: var(--text-primary);
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale, 1));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--font-scale, 1));
 }
 
 .agent-screen--docked .info-profile span {
   margin-top: 4px;
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: calc(16px * var(--font-scale, 1));
 }
 
 .agent-screen--docked .info-tabs {
@@ -1471,9 +1471,9 @@ button.primary,
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--font-scale, 1));
 }
 
 .agent-screen--docked .info-card-meta,
@@ -1481,8 +1481,8 @@ button.primary,
   flex: none;
   margin: 0;
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: calc(16px * var(--font-scale, 1));
   white-space: nowrap;
 }
 

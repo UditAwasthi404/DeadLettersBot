@@ -139,7 +139,7 @@ button.primary:active:not(:disabled),
 .titlebar-search kbd {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -194,13 +194,13 @@ button.primary:active:not(:disabled),
 }
 
 .duo-sb-brand-copy strong {
-  font-size: 14px !important;
+  font-size: calc(14px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-strong) !important;
   color: var(--text-base);
 }
 
 .duo-sb-brand-copy span {
-  font-size: 12px !important;
+  font-size: calc(12px * var(--font-scale, 1)) !important;
   color: var(--text-muted) !important;
 }
 
@@ -216,7 +216,7 @@ button.primary:active:not(:disabled),
   border-radius: var(--r-pill);
   background: transparent;
   color: var(--text-subdued);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
@@ -237,7 +237,7 @@ button.primary:active:not(:disabled),
   border-radius: var(--r-pill);
   background: var(--success-soft);
   color: var(--success);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   line-height: 1;
 }
@@ -250,7 +250,7 @@ button.primary:active:not(:disabled),
 .duo-sb-nav-btn {
   min-height: 32px !important;
   border-radius: var(--r-md) !important;
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-medium) !important;
   color: var(--text-subdued) !important;
 }
@@ -274,7 +274,7 @@ button.primary:active:not(:disabled),
 }
 
 .duo-sb-search input {
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   color: var(--text-base) !important;
 }
 
@@ -284,7 +284,7 @@ button.primary:active:not(:disabled),
 
 .sp-overline,
 .duo-sb-chat-group-label {
-  font-size: 11px !important;
+  font-size: calc(11px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-strong) !important;
   letter-spacing: var(--tracking-label) !important;
   text-transform: uppercase;
@@ -315,13 +315,13 @@ button.primary:active:not(:disabled),
 
 .duo-sb-empty strong {
   color: var(--text-base);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
 .duo-sb-empty span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-normal);
   line-height: 1.4;
 }
@@ -340,13 +340,13 @@ button.primary:active:not(:disabled),
 .duo-sb-bot-copy strong,
 .duo-sb-bot-name {
   color: var(--text-base) !important;
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-medium) !important;
   -webkit-line-clamp: 1 !important;
 }
 
 .duo-sb-bot-meta {
-  font-size: 12px !important;
+  font-size: calc(12px * var(--font-scale, 1)) !important;
   color: var(--text-muted) !important;
 }
 
@@ -381,7 +381,7 @@ button.primary:active:not(:disabled),
 
 .chat-pill strong,
 .workspace-crumb strong {
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   color: var(--text-base);
 }
@@ -391,7 +391,7 @@ button.primary:active:not(:disabled),
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   color: var(--text-muted);
 }
 
@@ -425,7 +425,7 @@ button.primary:active:not(:disabled),
 .header-actions .stop-button {
   width: auto;
   padding: 0 10px !important;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-medium) !important;
 }
 
@@ -446,7 +446,7 @@ button.primary:active:not(:disabled),
 
 .message-content,
 .welcome p {
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   line-height: 1.6 !important;
 }
 
@@ -470,7 +470,7 @@ button.primary:active:not(:disabled),
   gap: 8px;
   margin-bottom: 4px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
@@ -503,7 +503,7 @@ button.primary:active:not(:disabled),
 .approval-keys {
   margin: 4px 12px 8px;
   color: var(--text-subdued);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.45;
 }
 
@@ -518,7 +518,7 @@ button.primary:active:not(:disabled),
 .approval-actions button {
   min-height: 32px;
   border-radius: var(--r-md) !important;
-  font-size: 13px !important;
+  font-size: calc(13px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-medium) !important;
 }
 
@@ -590,7 +590,7 @@ button.primary:active:not(:disabled),
 .composer .rt-TextAreaInput {
   color: var(--text-base) !important;
   background: transparent !important;
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   line-height: 1.45 !important;
 }
 
@@ -671,7 +671,7 @@ button.primary:active:not(:disabled),
   background: none !important;
   -webkit-text-fill-color: var(--text-base) !important;
   color: var(--text-base) !important;
-  font-size: clamp(28px, 3vw, 36px) !important;
+  font-size: clamp(calc(28px * var(--font-scale, 1)), 3vw, calc(36px * var(--font-scale, 1))) !important;
   font-weight: var(--weight-strong) !important;
   text-align: left;
 }
@@ -723,12 +723,12 @@ button.primary:active:not(:disabled),
 .welcome-hint {
   margin: 0 0 4px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .welcome-hint kbd {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   padding: 1px 5px;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
@@ -799,7 +799,7 @@ button.primary:active:not(:disabled),
   border-radius: var(--r-pill);
   background: var(--warning-soft);
   color: var(--text-base);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   letter-spacing: 0.02em;
 }
@@ -820,7 +820,7 @@ button.primary:active:not(:disabled),
   background: var(--bg-base);
   color: var(--text-base);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.5;
 }
 
@@ -841,7 +841,7 @@ button.primary:active:not(:disabled),
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .md-fence-copy {
@@ -856,7 +856,7 @@ button.primary:active:not(:disabled),
   color: var(--text-subdued);
   font: inherit;
   font-family: var(--font);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   cursor: pointer;
 }
 
@@ -876,7 +876,7 @@ button.primary:active:not(:disabled),
 
 .md-fence pre code {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale, 1));
   line-height: 1.55;
 }
 
@@ -943,7 +943,7 @@ button.primary:active:not(:disabled),
   gap: 6px;
   margin: 2px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .sp-agent-presence {
@@ -1018,7 +1018,7 @@ button.primary:active:not(:disabled),
   margin: 10px 4px 0 !important;
   text-align: left !important;
   color: var(--text-base) !important;
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-strong) !important;
 }
 
@@ -1039,7 +1039,7 @@ button.primary:active:not(:disabled),
   background: transparent !important;
   box-shadow: none !important;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   padding: 8px 12px !important;
   border-bottom: 2px solid transparent !important;
@@ -1059,7 +1059,7 @@ button.primary:active:not(:disabled),
 .sp-agent-label {
   margin-bottom: 8px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
@@ -1067,7 +1067,7 @@ button.primary:active:not(:disabled),
 
 .sp-agent-label button {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   letter-spacing: 0;
   text-transform: none;
   font-weight: var(--weight-medium);
@@ -1100,7 +1100,7 @@ button.primary:active:not(:disabled),
 
 .sp-agent-row-title {
   color: var(--text-base);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
 }
 
@@ -1108,7 +1108,7 @@ button.primary:active:not(:disabled),
 .sp-agent-chevron,
 .sp-agent-status {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .sp-agent-status.is-done {
@@ -1124,7 +1124,7 @@ button.primary:active:not(:disabled),
 .sp-agent-file-icon {
   background: var(--bg-highlight);
   color: var(--text-base);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .sp-agent-pill:hover,
@@ -1160,7 +1160,7 @@ button.primary:active:not(:disabled),
 }
 
 .panel-heading h2 {
-  font-size: 22px !important;
+  font-size: calc(22px * var(--font-scale, 1)) !important;
   font-weight: var(--weight-strong) !important;
   letter-spacing: -0.025em;
   color: var(--text-base);
@@ -1169,7 +1169,7 @@ button.primary:active:not(:disabled),
 .page-subtitle,
 .settings-copy {
   color: var(--text-subdued);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   line-height: 1.5;
 }
 
@@ -1188,7 +1188,7 @@ button.primary:active:not(:disabled),
   background: var(--bg-card);
   color: var(--text-subdued);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   cursor: pointer;
 }
@@ -1218,7 +1218,7 @@ button.primary:active:not(:disabled),
 
 .memory-view h3 {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   color: var(--text-base);
 }
@@ -1231,7 +1231,7 @@ button.primary:active:not(:disabled),
   margin: 0 -8px;
   padding: 0 8px;
   border-radius: var(--r-md);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   color: var(--text-base);
   cursor: pointer;
   transition: background var(--d-fast) var(--ease-standard);
@@ -1281,7 +1281,7 @@ button.primary:active:not(:disabled),
   background: var(--bg-card);
   color: var(--text-base);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   cursor: pointer;
   transition:
@@ -1319,7 +1319,7 @@ button.primary:active:not(:disabled),
   border-radius: var(--r-pill);
   background: var(--bg-highlight);
   color: var(--text-subdued);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1328,7 +1328,7 @@ button.primary:active:not(:disabled),
 .memory-entry small,
 .memory-view small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .app-field,
@@ -1373,7 +1373,7 @@ button.primary:active:not(:disabled),
   gap: 6px;
   margin-top: 8px;
   color: var(--text-subdued);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .rt-DialogOverlay {
@@ -1446,7 +1446,7 @@ button.primary:active:not(:disabled),
 
 .approval-rule-row code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-base);
 }
 
@@ -1482,7 +1482,7 @@ button.primary:active:not(:disabled),
 .empty-state-copy p,
 .empty-note {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.45;
   color: var(--text-muted);
 }
@@ -1523,7 +1523,7 @@ button.primary:active:not(:disabled),
   background: transparent !important;
   color: var(--text-base) !important;
   padding: 0 16px !important;
-  font-size: 15px !important;
+  font-size: calc(15px * var(--font-scale, 1)) !important;
   box-shadow: none !important;
 }
 
@@ -1539,7 +1539,7 @@ button.primary:active:not(:disabled),
 
 .command-section {
   padding: 8px 8px 4px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
@@ -1550,7 +1550,7 @@ button.primary:active:not(:disabled),
   min-height: 36px;
   border-radius: var(--r-md);
   padding: 0 10px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale, 1));
   color: var(--text-base);
 }
 
@@ -1563,7 +1563,7 @@ button.primary:active:not(:disabled),
 .command-option kbd,
 .command-hint kbd {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: var(--text-muted);
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
@@ -1579,7 +1579,7 @@ button.primary:active:not(:disabled),
   padding: 8px 14px 10px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .command-empty {
@@ -1625,7 +1625,7 @@ button.primary:active:not(:disabled),
   border: 1px solid var(--accent-line);
   background: var(--accent-subtle);
   color: var(--text-base);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .update-banner button {
@@ -1636,7 +1636,7 @@ button.primary:active:not(:disabled),
   background: var(--accent);
   color: var(--accent-contrast);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: var(--weight-medium);
   cursor: pointer;
 }
@@ -1664,7 +1664,7 @@ button.primary:active:not(:disabled),
 .error-boundary h1 {
   margin: 0;
   color: var(--text-base);
-  font-size: 18px;
+  font-size: calc(18px * var(--font-scale, 1));
 }
 
 .error-boundary-actions {

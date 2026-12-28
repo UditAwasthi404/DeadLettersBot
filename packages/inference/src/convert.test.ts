@@ -74,6 +74,42 @@ describe("toCoreMessages", () => {
     });
   });
 
+  test("moves a note placed between a tool call and its result after the results", async () => {
+    const messages: ModelMessage[] = [
+      { role: "user", content: "search wikipedia" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: "c1", name: "HostComputer", args: { action: "click" } },
+          { id: "c2", name: "HostComputer", args: { action: "type" } },
+        ],
+      },
+      { role: "user", content: "[AgentOS runtime] replan" },
+      { role: "tool", toolCallId: "c1", name: "HostComputer", content: "clicked" },
+      { role: "tool", toolCallId: "c2", name: "HostComputer", content: "typed" },
+      { role: "user", content: "next" },
+    ];
+    const core = toCoreMessages(messages, { wire: "chat" });
+    expect(core.map((m) => m.role)).toEqual(["user", "assistant", "tool", "tool", "user", "user"]);
+    expect(core[4]?.content).toBe("[AgentOS runtime] replan");
+    expect(core[5]?.content).toBe("next");
+
+    let sent = false;
+    const client = createOpenAI({
+      apiKey: "test",
+      baseURL: "https://example.test/v1",
+      fetch: async () => {
+        sent = true;
+        throw new Error("captured");
+      },
+    });
+    const stream = streamText({ model: client.chat("grok-4"), messages: core, maxRetries: 0 });
+    for await (const _ of stream.fullStream) {
+    }
+    expect(sent).toBe(true);
+  });
+
   test("prunes older tool screenshots beyond the most recent two", () => {
     const messages: ModelMessage[] = [1, 2, 3].flatMap((n): ModelMessage[] => [
       {

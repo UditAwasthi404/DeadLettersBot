@@ -126,8 +126,26 @@ import {
   lookupMissed,
   sameToolSignature,
 } from "./factual-fast-path.ts";
-import { type TaskBrief, interpretRequest, renderBrief, shouldInterpret } from "./intent.ts";
+import {
+  FastHostLane,
+  fastHostEligible,
+  focusScreenText,
+  laneContext,
+  openingHostAction,
+  scriptedBrief,
+  scriptedPlan,
+} from "./fast-host-lane.ts";
+import {
+  TOOL_ONLY_RULES,
+  type TaskBrief,
+  interpretRequest,
+  isToolOnlyRequest,
+  renderBrief,
+  shouldInterpret,
+  toolOnlyBrief,
+} from "./intent.ts";
 import { decodeTextAttachment, sanitizeForJsonb } from "./jsonb-safe.ts";
+import { LocalHostExecutor, localHostConfig } from "./local-host-executor.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
 import { RunTrace, appendRunLog } from "./run-trace.ts";
 import { withSpan, withTraceParent } from "./telemetry.ts";
@@ -1302,6 +1320,14 @@ ${server.cachedTools
   // masterBotId on the redis report used to hide HostComputer while Settings
   // still showed both checkboxes.
   const hostReady = hostBlocker === "ready";
+  const toolOnly =
+    !explicitSurface &&
+    ctx.bot.role !== "subagent" &&
+    !activeSkill &&
+    isToolOnlyRequest(hostPrompt) &&
+    !isComputerModeTask(hostPrompt) &&
+    resolveHostSurface(hostPrompt, explicitSurface) === "neither";
+  const hostAvailable = hostReady && !toolOnly;
   let brief: TaskBrief | null = null;
   if (
     process.env.AGENTOS_INTENT !== "0" &&
@@ -1321,17 +1347,26 @@ ${server.cachedTools
     });
     const intentTimeout = Number(process.env.AGENTOS_INTENT_TIMEOUT_MS ?? 25_000);
     const intentRoute = routeModel("validate");
-    brief = await interpretRequest(
-      intentRoute.tier === "cheap"
-        ? (ctx.intentSession ?? ctx.summarizationSession ?? ctx.session)
-        : (ctx.intentSession ?? ctx.session),
-      hostPrompt,
-      {
-        history: previousMessages,
-        hostReady,
-        timeoutMs: Number.isFinite(intentTimeout) ? Math.max(1_000, intentTimeout) : 12_000,
-      },
-    );
+    const scripted =
+      hostReady &&
+      process.env.AGENTOS_FAST_HOST !== "0" &&
+      resolveHostSurface(hostPrompt, explicitSurface) === "host"
+        ? scriptedBrief(hostPrompt)
+        : null;
+    brief =
+      scripted ??
+      (await interpretRequest(
+        intentRoute.tier === "cheap"
+          ? (ctx.intentSession ?? ctx.summarizationSession ?? ctx.session)
+          : (ctx.intentSession ?? ctx.session),
+        hostPrompt,
+        {
+          history: previousMessages,
+          hostReady,
+          timeoutMs: Number.isFinite(intentTimeout) ? Math.max(1_000, intentTimeout) : 12_000,
+        },
+      ));
+    if (brief && toolOnly) brief = toolOnlyBrief(brief, hostPrompt);
     logger.info(
       { runId: ctx.runId, kind: brief?.kind, surface: brief?.surface, onScreen: brief?.onScreen },
       brief ? "intent brief ready" : "intent brief skipped",
@@ -1353,7 +1388,7 @@ ${server.cachedTools
     : hostControlRefusal({ blocker: hostBlocker, helperError: hostControl?.helperError });
   if (hostTask && !hostReady) {
     sections.computer += `\n\n${hostRefusal}`;
-  } else if (hostReady && ctx.bot.role !== "subagent") {
+  } else if (hostAvailable && ctx.bot.role !== "subagent") {
     sections.computer += `\n\n${HOST_COMPUTER_RULES}`;
     if (hostTask) {
       sections.computer += `\n\n${hostRoutingParagraph(hostSurface === "split" ? "split" : "host")}`;
@@ -1385,8 +1420,8 @@ ${server.cachedTools
           );
   const toolCatalog = filterCatalogForHostMaster(
     filterCatalogForComputerMode(toolCatalogBase, computerMode),
-    hostReady,
-  );
+    hostAvailable,
+  ).filter((tool) => !toolOnly || tool.name !== "RequestLocalExec");
   const activeToolCatalog = activeSkill
     ? toolCatalog
     : toolCatalog.filter((tool) => tool.name !== "CompleteSkillStep");
@@ -1437,7 +1472,8 @@ ${server.cachedTools
   if (factualLookup) {
     systemPrompt = `${systemPrompt}\n\n[Factual lookup]\nCall SearchWeb or FetchURL and answer from that. Do not call Computer or other browser tools unless search returns an error or no results.`;
   }
-  if (brief) systemPrompt = `${systemPrompt}\n\n${renderBrief(brief, { hostReady })}`;
+  if (brief) systemPrompt = `${systemPrompt}\n\n${renderBrief(brief, { hostReady, toolOnly })}`;
+  if (toolOnly) systemPrompt = `${systemPrompt}\n\n${TOOL_ONLY_RULES}`;
   // Asking for a missing destination or date first is the right move, not a refusal to act.
   const briefWantsScreen = brief?.onScreen === true && brief.askFirst.length === 0;
   const toolLog: ToolLogEntry[] = [];
@@ -1459,6 +1495,45 @@ ${server.cachedTools
     liveChecklist = checklistFrames(managerState);
   }
   const dualModelState = createDualModelState();
+  const localHostSettings =
+    hostSurface === "host" &&
+    hostAvailable &&
+    !activeSkill &&
+    ctx.bot.role !== "subagent" &&
+    activeToolCatalog.some((tool) => tool.name === "HostComputer")
+      ? localHostConfig()
+      : null;
+  const localHost = localHostSettings
+    ? new LocalHostExecutor(localHostSettings, userPromptText)
+    : null;
+  localHost?.prewarm();
+  const fastHostBase = ctx.intentSession ?? ctx.summarizationSession;
+  const fastHostSession =
+    hostSurface === "host" &&
+    hostAvailable &&
+    !activeSkill &&
+    ctx.bot.role !== "subagent" &&
+    turnRow?.type === "user" &&
+    !turnRow.input.resumeCheckpointBlobId &&
+    !turnRow.input.attachments?.length &&
+    activeToolCatalog.some((tool) => tool.name === "HostComputer") &&
+    fastHostBase instanceof FallbackSession &&
+    !fastHostBase.providerId.startsWith("mock") &&
+    fastHostEligible(userPromptText, brief)
+      ? fastHostBase.withBackup(
+          ctx.executorSession instanceof FallbackSession ? ctx.executorSession : null,
+          ["nvidia", "ollama"],
+          6_000,
+        )
+      : null;
+  const hostPlan = (fastHostSession ? scriptedPlan(userPromptText) : null) ?? brief?.steps ?? [];
+  const fastHost = fastHostSession
+    ? new FastHostLane(
+        userPromptText,
+        hostPlan.map((step, index) => `${index + 1}. ${step}`).join("\n"),
+        laneContext(previousMessages, userPromptText),
+      )
+    : null;
   let verifierHeldLastStep = false;
   const validatorEnabled = process.env.AGENTOS_B2_VALIDATOR !== "0";
   let skillFailureNotice: string | null = null;
@@ -1738,6 +1813,7 @@ ${server.cachedTools
         brief?.goal ??
         livePlan.split("\n")[0] ??
         "default";
+      const recovering = dualModelState.needsRecovery;
       const dualDecision = selectDualModelTier(dualModelState, {
         stepIndex,
         hasExecutor: Boolean(ctx.executorSession),
@@ -1746,9 +1822,42 @@ ${server.cachedTools
         redirectedThisStep: redirects.length > 0,
         verifierHeldLastStep,
       });
+      const heldBeforeStep = verifierHeldLastStep;
       verifierHeldLastStep = false;
+      if (redirects.length) {
+        localHost?.stop();
+        fastHost?.stop();
+      }
+      localHost?.beginStep();
+      const direct = !fastHost?.active
+        ? null
+        : stepIndex === 0
+          ? openingHostAction(userPromptText, brief?.app)
+          : heldBeforeStep || recovering
+            ? null
+            : fastHost.shortcut();
+      const localStep = direct
+        ? { args: direct, reason: stepIndex === 0 ? "opening" : "shortcut", ms: 0 }
+        : localHost && stepIndex > 0 && !heldBeforeStep && !recovering
+          ? await localHost.next(
+              hostPlan.length ? hostPlan.join("\n") : livePlan,
+              executionAbortController.signal,
+            )
+          : null;
+      if (localStep) {
+        logger.info(
+          {
+            runId: ctx.runId,
+            model: localHostSettings?.model,
+            ms: localStep.ms,
+            action: localStep.args?.action ?? "handoff",
+            reason: localStep.reason,
+          },
+          "local host step",
+        );
+      }
       const stepRoute = routeModel(dualDecision.tier === "system1" ? "act" : "plan");
-      const activeStepSession =
+      let activeStepSession =
         (dualDecision.tier === "system1" || stepRoute.tier === "cheap") && ctx.executorSession
           ? ctx.executorSession
           : ctx.session;
@@ -1756,7 +1865,7 @@ ${server.cachedTools
       const tailHasImage = Boolean(
         baseRequestMessages[baseRequestMessages.length - 1]?.images?.length,
       );
-      const requestMessages = dualDecision.handoffNote
+      let requestMessages = dualDecision.handoffNote
         ? [
             ...baseRequestMessages,
             {
@@ -1768,15 +1877,78 @@ ${server.cachedTools
         : baseRequestMessages;
       let providerUsage: TokenUsage | null = null;
       let completionEstimate = 0;
+      if (localStep?.args) {
+        toolCalls.push({
+          id: `call_local${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`,
+          name: "HostComputer",
+          args: localStep.args,
+        });
+        providerUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+      }
+      let laneAnswered = false;
+      if (!localStep?.args && fastHost?.active && fastHostSession) {
+        let laneMessages = fastHost.messages();
+        try {
+          for (let attempt = 0; attempt < 2 && !laneAnswered; attempt += 1) {
+            let laneText = "";
+            let laneUsage: TokenUsage | null = null;
+            for await (const ev of untilAborted(
+              observeInferenceStream(fastHostSession, laneMessages),
+              executionAbortController.signal,
+            )) {
+              if (ev.type === "token") laneText += ev.delta;
+              else if (ev.type === "usage") laneUsage = ev.usage;
+              if (laneText.length > 6_000) break;
+            }
+            if (executionAbortController.signal.aborted) break;
+            const settled = fastHost.settle(laneText);
+            if (!settled && attempt === 0) {
+              laneMessages = fastHost.messages();
+              const last = laneMessages[laneMessages.length - 1];
+              if (last) {
+                laneMessages[laneMessages.length - 1] = {
+                  ...last,
+                  content: `${last.content}\n\nReply with exactly one JSON action object. Use only listed mark numbers.`,
+                };
+              }
+            }
+            if (settled) {
+              toolCalls.push(settled);
+              providerUsage = laneUsage;
+              activeStepSession = fastHostSession;
+              requestMessages = laneMessages;
+              laneAnswered = true;
+            }
+          }
+          if (!laneAnswered && !executionAbortController.signal.aborted) fastHost.stop();
+        } catch (err) {
+          fastHost.stop();
+          logger.warn(loggedError(err), "fast host lane failed");
+        }
+        logger.info(
+          {
+            runId: ctx.runId,
+            answered: laneAnswered,
+            ms: Math.round(performance.now() - inferenceStartedAt),
+            tool: toolCalls[0]?.name,
+            action: toolCalls[0]?.args.action,
+          },
+          "fast host step",
+        );
+      }
       try {
         const stepInferenceTools =
           factualLookup && !factualBrowserAllowed
             ? inferenceTools.filter((tool) => !BROWSER_TOOLS.has(tool.name))
             : inferenceTools;
-        for await (const ev of untilAborted(
-          observeInferenceStream(activeStepSession, requestMessages, stepInferenceTools),
-          executionAbortController.signal,
-        )) {
+        const stream =
+          localStep?.args || laneAnswered
+            ? []
+            : untilAborted(
+                observeInferenceStream(activeStepSession, requestMessages, stepInferenceTools),
+                executionAbortController.signal,
+              );
+        for await (const ev of stream) {
           if (ev.type === "token") {
             trace.noteToken();
             assistantContent += ev.delta;
@@ -1797,7 +1969,11 @@ ${server.cachedTools
           (performance.now() - inferenceStartedAt) / 1000,
           { provider: activeStepSession.providerId },
         );
-        if (activeStepSession instanceof FallbackSession && activeStepSession.lastDecision) {
+        if (
+          !localStep?.args &&
+          activeStepSession instanceof FallbackSession &&
+          activeStepSession.lastDecision
+        ) {
           const decision = activeStepSession.lastDecision;
           const skipped = decision.reasons
             .filter(
@@ -1827,6 +2003,13 @@ ${server.cachedTools
             },
             "inference decision",
           );
+        }
+      }
+      if (fastHost && !localStep?.args && !laneAnswered) {
+        for (const call of toolCalls) {
+          if (call.name !== "HostComputer") continue;
+          const label = fastHost.labelFor(call.args);
+          if (label) call.args = { ...call.args, element: label };
         }
       }
       if (executionAbortController.signal.aborted || (await isCancelled(ctx.redis, ctx.runId))) {
@@ -1862,7 +2045,7 @@ ${server.cachedTools
         // Models often answer like a chatbot (links, tutorials) with zero tools.
         const earlyNudge = desktopNudgeForTurn({
           desktopUsedThisTurn,
-          nudgeAlreadySent: computerUseNudgeSent,
+          nudgeAlreadySent: computerUseNudgeSent || toolOnly,
           userPrompt: userPromptText,
           sendToUserContents: assistantContent ? [assistantContent] : [],
           endTurn: true,
@@ -1898,6 +2081,8 @@ ${server.cachedTools
       const sendToUserContents: string[] = [];
       const stepCallRecords: System1CallRecord[] = [];
       let stepVerifierHeld = false;
+      // Runtime notes wait until every tool result of this step is in history.
+      const deferredNotes: ModelMessage[] = [];
       for (const tc of toolCalls) {
         if (await isCancelled(ctx.redis, ctx.runId)) {
           await finishCancelled();
@@ -2655,14 +2840,19 @@ ${server.cachedTools
             unwrappedPayload && typeof unwrappedPayload === "object"
               ? (unwrappedPayload as Record<string, unknown>)
               : {};
-          const fingerprint = String(
-            payload.hash ?? payload.url ?? payload.frontWindow ?? payload.outline ?? "",
-          ).slice(0, 200);
+          const fingerprintKind = (["hash", "url", "frontWindow", "outline"] as const).find(
+            (key) => typeof payload[key] === "string" && payload[key],
+          );
+          const fingerprint = fingerprintKind ? String(payload[fingerprintKind]).slice(0, 200) : "";
           const actionSig = `${tc.name}:${String(tc.args.action ?? "")}:${String(tc.args.element ?? tc.args.ref ?? tc.args.mark ?? "")}`;
-          const verdict = noteOscillation(oscillation, { fingerprint, action: actionSig });
+          const verdict = noteOscillation(oscillation, {
+            fingerprint,
+            action: actionSig,
+            ...(fingerprintKind ? { kind: fingerprintKind } : {}),
+          });
           oscillation = verdict.state;
           if (verdict.force === "replan" && verdict.reason) {
-            exchangeMessages.push({
+            deferredNotes.push({
               role: "user",
               content: `[AgentOS runtime]\n${verdict.reason} Take a fresh snapshot and choose a different next step.`,
             });
@@ -2710,6 +2900,13 @@ ${server.cachedTools
           askUser: askUserFlag,
           ...(tr.isError ? { error: toolErrorMessage(tr.result) || "tool error" } : {}),
         });
+        localHost?.observe(
+          tc.name,
+          tc.args,
+          unwrappedPayload,
+          tr.isError || approvalDenied || deferredNotes.length > 0,
+        );
+        fastHost?.observe(tc.name, tc.args, unwrappedPayload, tr.isError || approvalDenied);
         for (const line of detectFallbacks(toolLog.slice(-1))) {
           ctx.send({
             type: "activity",
@@ -2788,6 +2985,7 @@ ${server.cachedTools
             verifierSession &&
             process.env.AGENTOS_VERIFY !== "0" &&
             stepIndex + 1 < stepBudget &&
+            !(laneAnswered && completionHolds === 0 && fastHost?.groundedReply(rawContent)) &&
             shouldVerifyCompletion({
               endTurn,
               holds: completionHolds,
@@ -2801,7 +2999,9 @@ ${server.cachedTools
               .reverse()
               .find((entry) => entry.name === "HostComputer" || BROWSER_TOOLS.has(entry.name));
 
-            if (hostActionsCount > 0 && hostReady) {
+            const laneVerify = Boolean(fastHost?.active && fastHostSession);
+            if (hostActionsCount > 0 && hostReady && !(laneVerify && fastHost?.screenIsFresh)) {
+              localHost?.invalidate();
               const probe = await sendHostComputerRequest(
                 ctx,
                 { action: "screenshot" },
@@ -2812,6 +3012,7 @@ ${server.cachedTools
                 if (unwrapped && typeof unwrapped.blocker === "string" && unwrapped.blocker) {
                   structuralState.hostBlocker = unwrapped.blocker;
                 }
+                if (unwrapped) fastHost?.screen(unwrapped);
                 if ("image" in probe) {
                   const img = (probe as { image?: { mediaType?: string; data?: string } }).image;
                   if (img?.data && img.mediaType) {
@@ -2857,16 +3058,34 @@ ${server.cachedTools
               stepBudget,
               label: "Verifying task on screen",
             });
-            const outcome = await verifyTurnCompletion(verifierSession, {
+            const verifyInput = {
               userPrompt: userPromptText,
               brief,
               proposedReply: rawContent,
               toolLog,
-              screenshot: latestScreenImage,
               structuralState,
-              timeoutMs: Number(process.env.AGENTOS_VERIFY_TIMEOUT_MS ?? 45_000),
               signal: executionAbortController.signal,
-            });
+            };
+            let outcome =
+              laneVerify && fastHost && fastHostSession
+                ? await verifyTurnCompletion(fastHostSession, {
+                    ...verifyInput,
+                    toolLog: toolLog.slice(-12),
+                    screenText: focusScreenText(fastHost.text, `${userPromptText} ${rawContent}`),
+                    timeoutMs: 12_000,
+                    providerTimeoutMs: 6_000,
+                  })
+                : null;
+            if (
+              !outcome ||
+              (outcome.status === "unavailable" && !executionAbortController.signal.aborted)
+            ) {
+              outcome = await verifyTurnCompletion(verifierSession, {
+                ...verifyInput,
+                screenshot: latestScreenImage,
+                timeoutMs: Number(process.env.AGENTOS_VERIFY_TIMEOUT_MS ?? 45_000),
+              });
+            }
             const verdict = outcome.status === "ok" ? outcome.verdict : null;
             logger.info(
               {
@@ -2892,6 +3111,12 @@ ${server.cachedTools
               rawContent = appendUnverifiedNote(rawContent, verdict);
             } else if (verdict && !verdict.done) {
               completionHolds += 1;
+              if (fastHost) {
+                fastHost.note(
+                  `Your answer was not sent. Still missing: ${verdict.missing.join("; ")}. Next: ${verdict.nextStep}`,
+                );
+                if (completionHolds >= 2) fastHost.stop();
+              }
               stepVerifierHeld = true;
               endTurnFlag = false;
               const rejected = {
@@ -3004,7 +3229,7 @@ ${server.cachedTools
           if (holdTurn) {
             endTurnFlag = false;
             stepVerifierHeld = true;
-            exchangeMessages.push({
+            deferredNotes.push({
               role: "user",
               content: holdTruncated ? TRUNCATED_SNAPSHOT_NUDGE : UNVERIFIED_TURN_NUDGE,
             });
@@ -3028,6 +3253,8 @@ ${server.cachedTools
           result: presentToolResult(tr.result),
         });
       }
+      exchangeMessages.push(...deferredNotes);
+      for (const note of deferredNotes) fastHost?.note(note.content);
 
       const postStepItemKey =
         (managerState ? workerFocus(managerState) : null) ??
@@ -3123,7 +3350,7 @@ ${server.cachedTools
       if (activeSkill && skillProgressIndex >= activeSkill.steps.length) break;
       const turnNudge = desktopNudgeForTurn({
         desktopUsedThisTurn,
-        nudgeAlreadySent: computerUseNudgeSent,
+        nudgeAlreadySent: computerUseNudgeSent || toolOnly,
         userPrompt: userPromptText,
         sendToUserContents,
         endTurn: true,
@@ -3135,6 +3362,7 @@ ${server.cachedTools
         computerUseNudgeSent = true;
         endTurnFlag = false;
         exchangeMessages.push({ role: "user", content: turnNudge });
+        fastHost?.note(turnNudge);
         ctx.send({
           type: "activity",
           agentId: ctx.agentId,

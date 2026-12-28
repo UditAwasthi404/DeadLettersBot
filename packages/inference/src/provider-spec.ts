@@ -152,9 +152,9 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
     baseEnv: "GOOGLE_BASE_URL",
   },
   nvidia: {
-    main: "moonshotai/kimi-k3.1-pro",
-    executor: "z-ai/glm-5.3-flash",
-    summary: "z-ai/glm-5.3-flash",
+    main: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    executor: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    summary: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     baseURL: "https://integrate.api.nvidia.com/v1",
     wire: "chat",
     keyEnv: ["NVIDIA_API_KEY", "NGC_API_KEY", "INFERENCE_API_KEY"],

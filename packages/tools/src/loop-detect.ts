@@ -64,6 +64,8 @@ export function loopForceHint(force: LoopForce): string | null {
 export interface OscillationSample {
   fingerprint: string;
   action: string;
+  /** What the fingerprint measures. Samples of different kinds are never compared. */
+  kind?: string;
 }
 
 export interface OscillationState {
@@ -94,13 +96,16 @@ export function noteOscillation(
 ): OscillationVerdict {
   const fingerprint = sample.fingerprint.trim();
   const action = sample.action.trim();
-  const window = [...state.window, { fingerprint, action }].slice(-OSCILLATION_WINDOW);
+  const kind = sample.kind;
+  const current: OscillationSample = { fingerprint, action, ...(kind ? { kind } : {}) };
+  const window = [...state.window, current].slice(-OSCILLATION_WINDOW);
   const next = { window };
-  if (window.length >= 4) {
-    const a = window[window.length - 4];
-    const b = window[window.length - 3];
-    const c = window[window.length - 2];
-    const d = window[window.length - 1];
+  const comparable = kind ? window.filter((row) => row.kind === kind) : window;
+  if (comparable.length >= 4) {
+    const a = comparable[comparable.length - 4];
+    const b = comparable[comparable.length - 3];
+    const c = comparable[comparable.length - 2];
+    const d = comparable[comparable.length - 1];
     if (
       a &&
       b &&
@@ -123,11 +128,12 @@ export function noteOscillation(
       };
     }
   }
-  if (window.length >= 3 && fingerprint) {
-    const prior = window.slice(0, -1);
-    const seenBefore = prior.some((row) => row.fingerprint === fingerprint);
-    const changedMidway = prior.some((row) => row.fingerprint && row.fingerprint !== fingerprint);
-    if (seenBefore && changedMidway) {
+  if (comparable.length >= 3 && fingerprint) {
+    const prior = comparable.slice(0, -1).filter((row) => row.fingerprint);
+    const lastSeen = prior.findLastIndex((row) => row.fingerprint === fingerprint);
+    // Only a real return counts: the screen must have left this state and come back.
+    const returned = lastSeen >= 0 && lastSeen < prior.length - 1;
+    if (returned) {
       return {
         state: next,
         oscillating: false,

@@ -1,6 +1,10 @@
+import { ExternalLink, LinkedText } from "./components/ExternalLink.tsx";
 import { Check, Copy } from "./design/icons/index.ts";
+import { webUrl } from "./links.ts";
 import {
   Component,
+  createContext,
+  useContext,
   type ErrorInfo,
   type ReactElement,
   type ReactNode,
@@ -34,7 +38,9 @@ function CodeFence({ language, code }: { language: string; code: string }) {
         </button>
       </div>
       <pre>
-        <code>{code}</code>
+        <code>
+          <LinkedText text={code} />
+        </code>
       </pre>
     </div>
   );
@@ -58,6 +64,18 @@ function MarkdownPre({ children }: { children?: ReactNode }) {
   return <CodeFence language={fence.language} code={fence.code} />;
 }
 
+const InsideLink = createContext(false);
+
+function MarkdownCode({ className, children }: { className?: string; children?: ReactNode }) {
+  const insideLink = useContext(InsideLink);
+  if (insideLink || typeof children !== "string") return <code className={className}>{children}</code>;
+  return (
+    <code className={className}>
+      <LinkedText text={children} />
+    </code>
+  );
+}
+
 function MarkdownBody({
   content,
   onError,
@@ -78,6 +96,7 @@ function MarkdownBody({
       remarkPlugins={[remarkGfm]}
       components={{
         pre: MarkdownPre,
+        code: MarkdownCode,
         a: ({ href, children }) => {
           const citation = href?.match(/^#source-(\d+)$/);
           if (citation) {
@@ -97,18 +116,12 @@ function MarkdownBody({
               </button>
             );
           }
+          const url = webUrl(href);
+          if (!url) return <span>{children}</span>;
           return (
-            <a
-              href={href}
-              rel="noreferrer noopener"
-              onClick={(event) => {
-                event.preventDefault();
-                if (href && /^https?:\/\//i.test(href))
-                  void window.agentOS.openExternal(href).catch(onError);
-              }}
-            >
-              {children}
-            </a>
+            <ExternalLink url={url} onError={onError}>
+              <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
+            </ExternalLink>
           );
         },
       }}
@@ -138,7 +151,12 @@ class MarkdownErrorBoundary extends Component<
   }
 
   render() {
-    if (this.state.failed) return <pre className="markdown-fallback">{this.props.content}</pre>;
+    if (this.state.failed)
+      return (
+        <pre className="markdown-fallback">
+          <LinkedText text={this.props.content} />
+        </pre>
+      );
     return this.props.children;
   }
 }

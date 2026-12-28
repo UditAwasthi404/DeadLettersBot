@@ -38,8 +38,9 @@ import "./design/inspector-run.css";
 import "./design/sidebar-rows.css";
 import "./design/composer-send.css";
 import "./design/onboarding.css";
+import "./design/monochrome-tokens.css";
 
-const SCENES = ["empty", "streaming", "long", "tools", "error", "offline", "attachments", "inspector", "sidebar", "send", "onboard"] as const;
+const SCENES = ["empty", "streaming", "long", "tools", "links", "error", "offline", "attachments", "inspector", "sidebar", "send", "onboard"] as const;
 
 type Scene = (typeof SCENES)[number];
 
@@ -382,6 +383,39 @@ function SceneBody({ scene }: { scene: Scene }) {
       </div>
     );
   }
+  if (scene === "links") {
+    return (
+      <Thread>
+        <ChatMessage
+          item={{
+            id: "u-links",
+            role: "user",
+            content: "On this PC, open https://news.ycombinator.com in Chrome.",
+            createdAt: new Date().toISOString(),
+          }}
+          index={0}
+          botName="DeadLetterBot"
+          onDecide={noop}
+          onError={noop}
+        />
+        <ActivityGroup steps={TOOL_STEPS} status="done" durationMs={19_000} defaultOpen />
+        <ChatMessage
+          item={{
+            id: "a-links",
+            role: "assistant",
+            content:
+              "I read [Hacker News](https://news.ycombinator.com) and the [comments](https://news.ycombinator.com/item?id=1).\n\nThe reference is `https://en.wikipedia.org/wiki/Hacker_News`.",
+            createdAt: new Date().toISOString(),
+          }}
+          index={2}
+          botName="DeadLetterBot"
+          heading
+          onDecide={noop}
+          onError={noop}
+        />
+      </Thread>
+    );
+  }
   if (scene === "error") {
     return (
       <Thread>
@@ -497,11 +531,19 @@ const theme =
   new URLSearchParams(window.location.search).get("theme") === "light" ? "light" : "dark";
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
+const palette = new URLSearchParams(window.location.search).get("palette") ?? "monochrome";
+document.documentElement.dataset.palette = palette;
+const monochrome = palette === "monochrome";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("root mount node is missing");
 createRoot(root).render(
-  <Theme appearance={theme} accentColor="indigo" hasBackground={false}>
+  <Theme
+    appearance={theme}
+    accentColor={monochrome ? "gray" : "indigo"}
+    grayColor={monochrome ? "gray" : undefined}
+    hasBackground={false}
+  >
     <Fixtures />
   </Theme>,
 );

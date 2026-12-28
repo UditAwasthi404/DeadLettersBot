@@ -122,8 +122,14 @@ def nms(boxes, scores, iou_thresh=0.45, limit=80):
         order = rest[iou < iou_thresh]
     return kept
 
-def detect(path):
-    image = Image.open(path).convert("RGB")
+def detect(path, raw=None):
+    if raw:
+        width, height = int(raw[0]), int(raw[1])
+        with open(path, "rb") as handle:
+            pixels = np.frombuffer(handle.read(), dtype=np.uint8).reshape(height, width, 4)
+        image = Image.fromarray(np.ascontiguousarray(pixels[:, :, 2::-1]))
+    else:
+        image = Image.open(path).convert("RGB")
     width, height = image.size
     pad_h, pad_w = (480, 864) if width >= height else (864, 480)
     scale = min(pad_w / max(1, width), pad_h / max(1, height))
@@ -184,7 +190,7 @@ for line in sys.stdin:
     try:
         message = json.loads(line)
         req_id = message.get("id")
-        sys.stdout.write(json.dumps({"id": req_id, "boxes": detect(message["path"])}) + "\n")
+        sys.stdout.write(json.dumps({"id": req_id, "boxes": detect(message["path"], message.get("raw"))}) + "\n")
     except Exception as error:
         sys.stdout.write(json.dumps({"id": req_id, "boxes": [], "error": str(error)[:200]}) + "\n")
     sys.stdout.flush()
@@ -210,7 +216,8 @@ function findPython(): { command: string; args: string[] } | null {
 }
 
 export function createIconDetector(userData: string): {
-  detect(imagePath: string): Promise<IconBox[]>;
+  /** `raw` marks the file as headerless BGRA pixels of that size. */
+  detect(imagePath: string, raw?: { width: number; height: number }): Promise<IconBox[]>;
   warmup(): void;
   stop(): void;
   status(): string;
@@ -328,7 +335,7 @@ export function createIconDetector(userData: string): {
       child = null;
       if (proc && !proc.killed) proc.kill();
     },
-    detect: async (imagePath) => {
+    detect: async (imagePath, raw) => {
       await ensure();
       if (!child) return [];
       const id = nextId;
@@ -342,7 +349,9 @@ export function createIconDetector(userData: string): {
           clearTimeout(timer);
           resolve(boxes);
         });
-        child?.stdin.write(`${JSON.stringify({ id, path: imagePath })}\n`);
+        child?.stdin.write(
+          `${JSON.stringify({ id, path: imagePath, ...(raw ? { raw: [raw.width, raw.height] } : {}) })}\n`,
+        );
       });
     },
   };

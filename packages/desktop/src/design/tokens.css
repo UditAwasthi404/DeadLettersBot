@@ -150,21 +150,32 @@
   --font: var(--font-body);
   --mono: var(--font-mono);
 
-  --type-caption: 11px;
-  --line-caption: 16px;
-  --type-footnote: 12px;
-  --line-footnote: 17px;
-  --type-body: 14px;
-  --line-body: 21px;
-  --type-callout: 16px;
-  --line-callout: 24px;
-  --type-title3: 20px;
-  --line-title3: 26px;
-  --type-title2: 24px;
-  --line-title2: 32px;
-  --type-title1: 32px;
-  --line-title1: 40px;
-  --type-hero: clamp(32px, 4vw, 44px);
+  --font-scale: 1.3;
+  --fs-11: calc(11px * var(--font-scale));
+  --fs-12: calc(12px * var(--font-scale));
+  --fs-13: calc(13px * var(--font-scale));
+  --fs-15: calc(15px * var(--font-scale));
+  --fs-17: calc(17px * var(--font-scale));
+  --fs-20: calc(20px * var(--font-scale));
+  --fs-24: calc(24px * var(--font-scale));
+  --fs-28: calc(28px * var(--font-scale));
+  --fs-34: calc(34px * var(--font-scale));
+  --fs-40: calc(40px * var(--font-scale));
+  --type-caption: calc(11px * var(--font-scale));
+  --line-caption: calc(16px * var(--font-scale));
+  --type-footnote: calc(12px * var(--font-scale));
+  --line-footnote: calc(17px * var(--font-scale));
+  --type-body: calc(14px * var(--font-scale));
+  --line-body: calc(21px * var(--font-scale));
+  --type-callout: calc(16px * var(--font-scale));
+  --line-callout: calc(24px * var(--font-scale));
+  --type-title3: calc(20px * var(--font-scale));
+  --line-title3: calc(26px * var(--font-scale));
+  --type-title2: calc(24px * var(--font-scale));
+  --line-title2: calc(32px * var(--font-scale));
+  --type-title1: calc(32px * var(--font-scale));
+  --line-title1: calc(40px * var(--font-scale));
+  --type-hero: clamp(calc(32px * var(--font-scale)), 4vw, calc(44px * var(--font-scale)));
 
   --weight-normal: 400;
   --weight-medium: 500;
@@ -458,4 +469,26 @@ html[data-glass-tint="off"] {
     --d-spring: 0ms;
     --d-glass: 0ms;
   }
+}
+
+/* Radix Themes text follows the same font scale. */
+:root .radix-themes {
+  --font-size-1: calc(12px * var(--scaling) * var(--font-scale));
+  --line-height-1: calc(16px * var(--scaling) * var(--font-scale));
+  --font-size-2: calc(14px * var(--scaling) * var(--font-scale));
+  --line-height-2: calc(20px * var(--scaling) * var(--font-scale));
+  --font-size-3: calc(16px * var(--scaling) * var(--font-scale));
+  --line-height-3: calc(24px * var(--scaling) * var(--font-scale));
+  --font-size-4: calc(18px * var(--scaling) * var(--font-scale));
+  --line-height-4: calc(26px * var(--scaling) * var(--font-scale));
+  --font-size-5: calc(20px * var(--scaling) * var(--font-scale));
+  --line-height-5: calc(28px * var(--scaling) * var(--font-scale));
+  --font-size-6: calc(24px * var(--scaling) * var(--font-scale));
+  --line-height-6: calc(30px * var(--scaling) * var(--font-scale));
+  --font-size-7: calc(28px * var(--scaling) * var(--font-scale));
+  --line-height-7: calc(36px * var(--scaling) * var(--font-scale));
+  --font-size-8: calc(35px * var(--scaling) * var(--font-scale));
+  --line-height-8: calc(40px * var(--scaling) * var(--font-scale));
+  --font-size-9: calc(60px * var(--scaling) * var(--font-scale));
+  --line-height-9: calc(60px * var(--scaling) * var(--font-scale));
 }

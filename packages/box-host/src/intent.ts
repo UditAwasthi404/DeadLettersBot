@@ -65,10 +65,12 @@ How a person would read common requests:
 - "find me a laptop under 60k": compare listings on 2-3 shopping sites and recommend 3-4 options with price, specs and links.
 - "play some lofi": open YouTube (or the music app they named) and start a lofi mix playing.
 - "what's the weather": a quick answer is fine; no need to open several sites.
+- "search the web for X and save a summary to notes.md in the workspace": no screen is needed. Use the assistant's built-in web search and workspace file tools. surface "none", onScreen false, app "".
 - "email Rahul that I'm late": draft the email and confirm before sending.
 
 Rules:
-- surface: "host" when they name an app on their own PC (Edge, Brave, OBS Studio, Kiro, VS Code, Excel, File Explorer, Notepad, Spotify desktop, "this PC", "my computer") or when host control is available and the task is clearly about this PC; "vm" for web work that does not need their PC; "split" when both are needed; "none" for pure chat or knowledge answers.
+- surface: "host" when they name an app on their own PC (Edge, Brave, OBS Studio, Kiro, VS Code, Excel, File Explorer, Notepad, Spotify desktop, "this PC", "my computer") or when host control is available and the task is clearly about this PC; "vm" for web work that does not need their PC; "split" when both are needed; "none" for pure chat, knowledge answers, plain web searches, and files in the assistant's workspace.
+- "workspace" means the assistant's own file area, not a folder on the user's PC, unless the user says otherwise.
 - onScreen: true when they ask to open, click, browse, show, play, fill, book, record, or otherwise operate something.
 - steps: 3-12 short imperative steps a person would actually perform, in exact order, including any verification or wait durations the user asked for.
 - sources: how many independent sites/results to open and read before concluding (research/compare usually 2-3; 0 when not applicable).
@@ -163,8 +165,68 @@ export function parseTaskBrief(raw: string): TaskBrief | null {
   };
 }
 
+const WEB_SEARCH_REQUEST =
+  /\b(search(?:ing)?\s+(?:the\s+)?(?:web|internet)|web[\s-]?search|search\s+online|look\s+(?:it\s+)?up\s+online|search\s+for\b[^.\n]{0,80}\b(?:online|on\s+the\s+(?:web|internet)))\b/i;
+const WORKSPACE_MENTION = /\bworkspace\b/i;
+const FILE_ACTION = /\b(save|write|create|make|store|append|add|read|list|put|generate)\b/i;
+const TEXT_FILE = /(?:^|[\s"'`(])([\w-]+\.(?:md|txt|csv|json|ya?ml|log|tsv))\b/i;
+const SAVE_TO_FILE =
+  /\b(save|write|store|put)\b[^.\n]{0,120}?\b(?:to|in|into|as)\s+["'`]?[\w-]+\.(?:md|txt|csv|json|ya?ml|log|tsv)\b/i;
+const HANDS_ON_REQUEST =
+  /\b(this\s+(?:pc|computer|machine|desktop|screen)|my\s+(?:pc|computer|machine|desktop|laptop|files?|folder|project|repo)|local(?:ly)?|laptop|desktop|downloads|documents|folder|directory|repo|repository|project|browser|computer|terminal|powershell|cmd|shell|command|editor|ide|app|application|window|screen|tab|open|launch|click|type|scroll|navigate|screenshot|record|play|book|buy|pay|order|email|send|install|download|upload|delete|remove|login|sign\s*in|edge|msedge|brave|chrome|firefox|safari|obs|kiro|cursor|vs\s*code|vscode|notepad|excel|word|powerpoint|outlook|spotify|explorer|finder|slack|discord|notion|vm|website|web\s*page)\b|[a-z]:\\|~[\\/]|\$home|%[a-z]+%|https?:\/\//i;
+
+/** Plain web searches and workspace-file requests are done with tools, not on any screen. */
+export function isToolOnlyRequest(prompt: string): boolean {
+  const text = prompt.trim();
+  if (!text || HANDS_ON_REQUEST.test(text)) return false;
+  if (WEB_SEARCH_REQUEST.test(text)) return true;
+  if (
+    WORKSPACE_MENTION.test(text) &&
+    FILE_ACTION.test(text) &&
+    (TEXT_FILE.test(text) || /\b(files?|notes?|summary|report|list|document)\b/i.test(text))
+  ) {
+    return true;
+  }
+  return SAVE_TO_FILE.test(text);
+}
+
+export const TOOL_ONLY_RULES =
+  "[Tool-only task]\nThis request needs no screen. Use SearchWeb and FetchURL for web research, and ReadFile, WriteFile, AppendFile or ListDirectory for workspace files. Do not use Computer or browser tools unless SearchWeb and FetchURL both fail.";
+
+/** Rewrites a brief so a tool-only request is not planned as GUI work. */
+export function toolOnlyBrief(brief: TaskBrief, prompt: string): TaskBrief {
+  const steps: string[] = [];
+  const search = WEB_SEARCH_REQUEST.test(prompt);
+  if (search) {
+    steps.push("Search the web with SearchWeb");
+    steps.push("Read the most relevant results with FetchURL");
+  }
+  const file = prompt.match(TEXT_FILE)?.[1];
+  if (file) {
+    steps.push(
+      /\b(read)\b/i.test(prompt) && !/\b(save|write|create|store|append|put)\b/i.test(prompt)
+        ? `Read ${file} from the workspace with ReadFile`
+        : `Write ${file} in the workspace with WriteFile`,
+    );
+  } else if (WORKSPACE_MENTION.test(prompt) && FILE_ACTION.test(prompt)) {
+    steps.push("Handle the workspace file with the file tools");
+  }
+  return {
+    ...brief,
+    app: undefined,
+    kind: brief.kind === "app_action" ? (search ? "research" : "create") : brief.kind,
+    surface: "none",
+    onScreen: false,
+    steps,
+    sources: search ? brief.sources : 0,
+  };
+}
+
 /** Plain-language brief appended to the system prompt for this turn. */
-export function renderBrief(brief: TaskBrief, opts: { hostReady: boolean }): string {
+export function renderBrief(
+  brief: TaskBrief,
+  opts: { hostReady: boolean; toolOnly?: boolean },
+): string {
   const lines = [
     "[What the user means]",
     "Read as a person would understand it. Follow this unless the screen shows a better way; the user's own words win if they conflict.",
@@ -177,14 +239,24 @@ export function renderBrief(brief: TaskBrief, opts: { hostReady: boolean }): str
         : `App: ${brief.app}. Their PC is not available this turn, so use the browser you have and say so in the final reply.`,
     );
   }
-  if (brief.steps.length) {
+  if (opts.toolOnly) {
+    if (brief.steps.length) {
+      lines.push("Steps:");
+      brief.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+    }
+    if (brief.sources > 1) {
+      lines.push(
+        `Base the answer on at least ${brief.sources} separate sources and cite each one.`,
+      );
+    }
+  } else if (brief.steps.length) {
     lines.push("Do it the way a person would:");
     brief.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
     lines.push(
       'Do the steps in order. Create folders and files with a terminal command, and confirm the file with another command; do not click through File Explorer to make them (unless the user explicitly asked an in-app AI agent like Kiro to generate the file — in that case open the folder directly via CLI such as `kiro "$HOME\\Desktop\\demo"`, send the prompt inside the app\'s agent chat, and poll with waits + disk checks until the agent finishes writing the file). Open local HTML files or URLs in browsers directly via CLI (`Start-Process brave "$file"`), honor exact wait durations with `action:"wait"`, and close apps cleanly (`CloseMainWindow()`) when asked. Use the pointer with `element` + `mark` for on-screen controls such as OBS Start Recording or Stop Recording, and verify every state transition on screen before moving on. If a step fails, try another route (for an app, launch it by its plain name such as "OBS Studio") before giving up. Never say a step is done unless you saw it done; if you could not finish, say exactly which step failed and why.',
     );
   }
-  if (brief.sources > 1) {
+  if (!opts.toolOnly && brief.sources > 1) {
     lines.push(
       `Open and read at least ${brief.sources} separate results or sites before concluding; do not stop at the first page or the search snippet. Cite each one.`,
     );

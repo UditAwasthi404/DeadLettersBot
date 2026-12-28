@@ -31,6 +31,7 @@ export function createIcon(name: string, regular: string, filled = regular): (pr
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden={rest["aria-hidden"] ?? true}
+        data-ui-icon=""
         {...rest}
         dangerouslySetInnerHTML={{ __html: markup }}
       />

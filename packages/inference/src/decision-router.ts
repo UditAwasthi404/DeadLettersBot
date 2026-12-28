@@ -14,6 +14,7 @@ export type InferenceErrorKind =
   | "auth_billing"
   | "timeout"
   | "transient"
+  | "rejected"
   | "fatal";
 
 export type CostTier = "free" | "cheap" | "standard" | "frontier";
@@ -780,8 +781,9 @@ export function classifyInferenceError(err: unknown): ClassifiedInferenceError {
     };
   }
 
+  // Providers differ in the request shapes they accept, so another one may still answer.
   if (status !== undefined && status >= 400 && status < 500) {
-    return { kind: "fatal", retryable: false, status, message };
+    return { kind: "rejected", retryable: true, status, message };
   }
 
   return {

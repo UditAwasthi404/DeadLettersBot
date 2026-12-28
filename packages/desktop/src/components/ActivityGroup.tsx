@@ -1,4 +1,3 @@
-import { ChevronRight } from "../design/icons/index.ts";
 import { useEffect, useState } from "react";
 import {
   type ActivityStatus,
@@ -6,6 +5,9 @@ import {
   activitySummaryLabel,
   summarizeToolContent,
 } from "../chat-transcript.ts";
+import { ChevronRight } from "../design/icons/index.ts";
+import { messageLinks, stepLink } from "../links.ts";
+import { LinkedText, OpenLinkButton } from "./ExternalLink.tsx";
 
 type ActivityGroupProps = {
   steps: readonly TranscriptItem[];
@@ -47,35 +49,46 @@ export function ActivityGroup({
       {open && (
         <div className="activity-body">
           <ol>
-            {steps.map((step) => (
-              <li
-                key={step.id}
-                className={
-                  [
-                    step.role === "tool" ? "is-tool" : "is-note",
-                    /"error"\s*:|did not finish|timed out|blocked/i.test(step.content)
-                      ? "is-failed"
-                      : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ") || undefined
-                }
-              >
-                <span>
-                  {step.role === "assistant"
-                    ? step.content.trim().slice(0, 120)
-                    : summarizeToolContent(step.toolName, step.content)}
-                </span>
-                {step.thumbnail && /^[A-Za-z0-9+/=]+$/.test(step.thumbnail) ? (
-                  <img
-                    className="activity-shot"
-                    alt=""
-                    src={`data:image/jpeg;base64,${step.thumbnail}`}
-                  />
-                ) : null}
-                {raw && step.role === "tool" && <pre>{step.content}</pre>}
-              </li>
-            ))}
+            {steps.map((step) => {
+              const link =
+                step.role === "assistant"
+                  ? messageLinks(step.content)[0]
+                  : stepLink(step.toolName, step.content);
+              return (
+                <li
+                  key={step.id}
+                  className={
+                    [
+                      step.role === "tool" ? "is-tool" : "is-note",
+                      /"error"\s*:|did not finish|timed out|blocked/i.test(step.content)
+                        ? "is-failed"
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                >
+                  <span>
+                    {step.role === "assistant"
+                      ? step.content.trim().slice(0, 120)
+                      : summarizeToolContent(step.toolName, step.content)}
+                  </span>
+                  {link ? <OpenLinkButton url={link} /> : null}
+                  {step.thumbnail && /^[A-Za-z0-9+/=]+$/.test(step.thumbnail) ? (
+                    <img
+                      className="activity-shot"
+                      alt=""
+                      src={`data:image/jpeg;base64,${step.thumbnail}`}
+                    />
+                  ) : null}
+                  {raw && step.role === "tool" && (
+                    <pre>
+                      <LinkedText text={step.content} />
+                    </pre>
+                  )}
+                </li>
+              );
+            })}
           </ol>
           <button type="button" className="activity-raw" onClick={() => setRaw((value) => !value)}>
             {raw ? "Hide details" : "Details"}

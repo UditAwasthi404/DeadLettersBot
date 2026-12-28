@@ -31,6 +31,37 @@ function pruneOldToolImages(messages: ModelMessage[], maxToolImages: number): Mo
   });
 }
 
+/**
+ * Moves user/system notes that landed between an assistant tool call and its results
+ * to just after those results, so every tool call keeps its result adjacent.
+ */
+function keepToolResultsAdjacent(messages: ModelMessage[]): ModelMessage[] {
+  const out: ModelMessage[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!message) continue;
+    out.push(message);
+    if (message.role !== "assistant" || !message.toolCalls?.length) continue;
+    const pending = new Set(message.toolCalls.map((call) => call.id));
+    const notes: ModelMessage[] = [];
+    let cursor = index + 1;
+    while (cursor < messages.length && pending.size > 0) {
+      const next = messages[cursor];
+      if (!next || next.role === "assistant") break;
+      if (next.role === "tool") {
+        if (next.toolCallId) pending.delete(next.toolCallId);
+        out.push(next);
+      } else {
+        notes.push(next);
+      }
+      cursor += 1;
+    }
+    out.push(...notes);
+    index = cursor - 1;
+  }
+  return out;
+}
+
 export interface CoreMessageOptions {
   wire?: ProviderWire;
   /** Keep screenshots on at most this many recent tool messages. */
@@ -41,7 +72,7 @@ export function toCoreMessages(
   messages: ModelMessage[],
   options?: CoreMessageOptions,
 ): AIModelMessage[] {
-  const pruned = pruneOldToolImages(messages, options?.maxToolImages ?? 2);
+  const pruned = pruneOldToolImages(keepToolResultsAdjacent(messages), options?.maxToolImages ?? 2);
   // OpenAI-compatible Chat Completions cannot carry image_url parts inside `role: "tool"`
   // messages — the SDK stringifies them into raw base64 text. Emit the contiguous `tool`
   // run as plain text first (so every tool_call_id stays adjacent to its assistant call),

@@ -14,6 +14,7 @@ import {
   shell,
 } from "electron";
 import WebSocket from "ws";
+import { installCompanionSession } from "./companion-session";
 import { type CrashKind, formatCrashLine } from "./crash-report";
 import { nativeWindowTokens } from "./design/tokens";
 import { type HostSession, createHostSession } from "./host-session";
@@ -259,6 +260,7 @@ function createWindow(): BrowserWindow {
         parsed.hostname.endsWith(".clerk.accounts.dev") ||
         parsed.hostname.endsWith(".clerk.com") ||
         parsed.hostname.endsWith(".clerk.dev");
+      if (!allowed) openWebLink(parsed);
       return allowed
         ? {
             action: "allow",
@@ -289,12 +291,17 @@ function createWindow(): BrowserWindow {
       const target = new URL(url);
       if (app.isPackaged) {
         const entrypoint = pathToFileURL(join(__dirname, "../dist/index.html"));
-        if (target.protocol !== "file:" || target.pathname !== entrypoint.pathname)
+        if (target.protocol !== "file:" || target.pathname !== entrypoint.pathname) {
           event.preventDefault();
+          openWebLink(target);
+        }
       } else {
         const devOrigin = new URL(process.env.VITE_DEV_SERVER_URL ?? "http://127.0.0.1:5173")
           .origin;
-        if (target.origin !== devOrigin) event.preventDefault();
+        if (target.origin !== devOrigin) {
+          event.preventDefault();
+          openWebLink(target);
+        }
       }
     } catch {
       event.preventDefault();
@@ -672,6 +679,14 @@ ipcMain.handle("app:set-theme", (_event, theme: "light" | "dark") => {
 
 ipcMain.handle("window:get-chrome", () => currentChrome());
 
+installCompanionSession((contents) => contents === windowRef?.webContents);
+
+ipcMain.handle("window:set-zoom", (event, factor: unknown) => {
+  if (event.sender !== windowRef?.webContents) return;
+  if (typeof factor !== "number" || !Number.isFinite(factor)) return;
+  event.sender.setZoomFactor(Math.min(1.5, Math.max(0.75, factor)));
+});
+
 ipcMain.handle("window:set-material", (_event, value: unknown) => {
   const next = parseWindowMaterial(value);
   if (!next) throw new Error("invalid window material");
@@ -696,6 +711,15 @@ ipcMain.handle("app:window-control", (event, action: unknown) => {
   } else if (action === "close") windowRef.close();
   else throw new Error("invalid window action");
 });
+
+/** Sends a blocked navigation to the system browser. */
+function openWebLink(target: URL) {
+  if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) return;
+  if (/(^|\.)clerk\.(com|dev)$/.test(target.hostname)) return;
+  const url = target.toString();
+  if (url.length > 2048) return;
+  shell.openExternal(url).catch((error: unknown) => console.error("could not open link", error));
+}
 
 ipcMain.handle("app:open-external", async (event, value: unknown) => {
   if (event.sender !== windowRef?.webContents)

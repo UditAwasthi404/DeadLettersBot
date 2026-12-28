@@ -29,7 +29,7 @@ describe("brand themes", () => {
       markId: DEFAULT_COMPANION_MARK,
     });
     expect(brandThemeLook("deadletter")).toEqual({
-      palette: "ink-blue",
+      palette: "monochrome",
       chatBackground: "paper-lines",
       markId: "letter-classic",
     });

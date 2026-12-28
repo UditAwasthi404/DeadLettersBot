@@ -18,7 +18,7 @@
   border-radius: 999px;
   padding: 6px 12px;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   cursor: pointer;
 }
 
@@ -82,7 +82,7 @@ output.fixture-banner {
   border-radius: 10px;
   background: var(--bg-base);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .fixture-chip button {

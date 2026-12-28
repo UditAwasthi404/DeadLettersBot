@@ -38,6 +38,9 @@ import { type ComposerChip, ComposerTray } from "./components/ComposerTray.tsx";
 import { DuoSidebar, type DuoSidebarConversation } from "./components/DuoSidebar.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { GlassAppearance } from "./components/GlassAppearance.tsx";
+import { SizeSettings } from "./components/SizeSettings.tsx";
+import { applySizeSettings, readSizeSettings } from "./design/size-settings.ts";
+import { mirrorAppearanceToCompanion } from "./design/companion-mirror.ts";
 import { HostControlCard } from "./components/HostControlCard.tsx";
 import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
 import { LibraryFiles } from "./components/LibraryFiles.tsx";
@@ -162,6 +165,8 @@ import "./design/sidebar-rows.css";
 import "./design/composer-send.css";
 import "./design/onboarding.css";
 import "./pet/pet-settings.css";
+import "./design/size-settings.css";
+import "./design/monochrome-tokens.css";
 
 function agentAccent(name: string): string {
   let hash = 2166136261;
@@ -5039,6 +5044,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   {(
                     [
                       ["settings-appearance", "Appearance"],
+                      ["settings-size", "Size & scaling"],
                       ["settings-workspace", "Workspace"],
                       ["settings-host", "This computer"],
                       ["settings-companion", "Companion"],
@@ -5100,6 +5106,24 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   <ThemeToggle withLabel />
                   <GlassAppearance />
                   <PersonalizationPickers />
+                </article>
+                <article id="settings-size" className="memory-entry settings-card">
+                  <h3>Size &amp; scaling</h3>
+                  <p className="settings-copy">
+                    Adjust zoom, text, icons, spacing and panel widths. Changes apply right away and
+                    stay on this device.
+                  </p>
+                  <SizeSettings
+                    sidebarWidth={leftWidth}
+                    onSidebarWidth={(width, reset) => {
+                      setLeftWidth(width);
+                      if (!reset) setSidebarCollapsed(false);
+                    }}
+                    inspectorWidth={rightWidth}
+                    onInspectorWidth={setRightWidth}
+                    companionSize={petSettings.size}
+                    onCompanionSize={(size) => void savePetSettings({ size })}
+                  />
                 </article>
                 <article id="settings-workspace" className="memory-entry settings-card">
                   <h3>Workspace</h3>
@@ -8527,6 +8551,8 @@ const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("root mount node is missing");
 const isGallery =
   window.location.pathname === "/__gallery" || window.location.hash === "#/__gallery";
+applySizeSettings(readSizeSettings());
+mirrorAppearanceToCompanion();
 createRoot(rootElement).render(
   <React.StrictMode>
     <ThemeController>

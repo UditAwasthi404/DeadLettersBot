@@ -58,7 +58,7 @@ docker compose --project-directory . -f infra/docker/docker-compose.yml up -d --
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1` | OpenAI default, or `OPENAI_BASE_URL` |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` | optional `ANTHROPIC_BASE_URL` |
 | `google` (alias `gemini`) | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `GOOGLE_GENERATIVE_AI_API_KEY` | `gemini-3.8-flash` (`gemini-3.5-flash-lite` for cheap roles) | Gemini's OpenAI-compatible endpoint |
-| `nvidia` (aliases `nvidia-nim`, `nim`) | `NVIDIA_API_KEY` or `NGC_API_KEY` | `moonshotai/kimi-k3.1-pro` (`z-ai/glm-5.3-flash` for cheap/executor) | `https://integrate.api.nvidia.com/v1` |
+| `nvidia` (aliases `nvidia-nim`, `nim`) | `NVIDIA_API_KEY` or `NGC_API_KEY` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `https://integrate.api.nvidia.com/v1` |
 | `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` (`openai/gpt-oss-20b` for cheap roles) | `https://api.groq.com/openai/v1` |
 | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-v4-pro` (`deepseek-flash` for cheap roles) | `https://api.deepseek.com` |
 | `cerebras` | `CEREBRAS_API_KEY` | `gpt-oss-120b` | `https://api.cerebras.ai/v1` |

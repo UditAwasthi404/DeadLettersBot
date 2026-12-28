@@ -12,6 +12,7 @@ export interface HostMarkBox {
   name: string;
   source: HostMarkSource;
   role?: string;
+  scope?: "window" | "taskbar";
   left: number;
   top: number;
   w: number;
@@ -66,7 +67,19 @@ function centerInside(inner: HostMarkBox, outer: HostMarkBox): boolean {
   return x >= outer.left && y >= outer.top && x <= outer.left + outer.w && y <= outer.top + outer.h;
 }
 
+const WINDOW_CHROME =
+  /^(minimi[sz]e|maximi[sz]e|restore|close|close tab|new tab|tab search|back|forward|reload|refresh|view site information|bookmark this tab|add this page to favou?rites.*|extensions|settings and more.*|workspace button|open gemini in chrome|ask google|control your music.*|enter reading mode.*)$/i;
+
+/** Window buttons, browser toolbar, tabs and the taskbar go after the app's own content. */
+function chromePriority(box: HostMarkBox): number {
+  if (box.scope === "taskbar") return 2;
+  if (box.source !== "uia") return 0;
+  if (WINDOW_CHROME.test(box.name) || /\bmemory usage\b/i.test(box.name)) return 1;
+  return 0;
+}
+
 function rolePriority(role: string | undefined): number {
+  if (role === "Edit" || role === "ComboBox") return 0;
   if (
     role === "Button" ||
     role === "SplitButton" ||
@@ -78,7 +91,6 @@ function rolePriority(role: string | undefined): number {
   ) {
     return 0;
   }
-  if (role === "Edit" || role === "ComboBox") return 1;
   if (role === "Document") return 2;
   return 3;
 }
@@ -93,6 +105,22 @@ export function mergeMarks(boxes: readonly HostMarkBox[], limit = HOST_MARK_LIMI
     ...box,
     name: box.source === "icon" ? "icon" : cleanMarkLabel(box.name),
   }));
+  const taskbar = cleaned.filter((box) => box.scope === "taskbar");
+  let taskbarTop = taskbar.length
+    ? Math.min(...taskbar.map((box) => box.top))
+    : Number.POSITIVE_INFINITY;
+  const taskbarBottom = taskbar.length ? Math.max(...taskbar.map((box) => box.top + box.h)) : 0;
+  if (taskbarBottom - taskbarTop > 120) taskbarTop = Number.POSITIVE_INFINITY;
+  const tier = (box: HostMarkBox): number => {
+    const chrome = chromePriority(box);
+    if (chrome === 2) return 4;
+    if (box.source !== "uia" && box.top >= taskbarTop - 4 && box.top + box.h <= taskbarBottom + 4) {
+      return 5;
+    }
+    if (chrome === 1) return 1.5;
+    return rank[box.source];
+  };
+  // Overlap is resolved in source order so UIA still beats OCR on the same spot.
   const ordered = [...cleaned].sort(
     (a, b) => rank[a.source] - rank[b.source] || rolePriority(a.role) - rolePriority(b.role),
   );
@@ -106,15 +134,118 @@ export function mergeMarks(boxes: readonly HostMarkBox[], limit = HOST_MARK_LIMI
     );
     if (covered) continue;
     kept.push(box);
-    if (kept.length >= limit) break;
   }
-  return kept.map((box, index) => ({
+  const ranked = kept
+    .map((box, index) => ({ box, index, tier: tier(box) }))
+    .sort((a, b) => a.tier - b.tier || a.index - b.index);
+  // Keep a handful of window and taskbar controls even on a crowded screen.
+  const reserved = ranked
+    .filter((row) => row.tier === 1.5 || row.tier === 4)
+    .slice(0, Math.min(8, Math.floor(limit / 8)));
+  const reservedSet = new Set(reserved);
+  const rest = ranked.filter((row) => !reservedSet.has(row)).slice(0, limit - reserved.length);
+  const chosen = [...rest, ...reserved]
+    .sort((a, b) => a.tier - b.tier || a.index - b.index)
+    .map((row) => row.box);
+  return chosen.map((box, index) => ({
     ...box,
     name: box.name.slice(0, 80) || "icon",
     id: index + 1,
     x: Math.round(box.left + box.w / 2),
     y: Math.round(box.top + box.h / 2),
   }));
+}
+
+/** OCR lines in reading order, without the taskbar, for reading page content. */
+export function readScreenText(boxes: readonly HostMarkBox[], limit = 3_600): string {
+  const taskbar = boxes.filter((box) => box.scope === "taskbar");
+  const taskbarTop = taskbar.length
+    ? Math.min(...taskbar.map((box) => box.top))
+    : Number.POSITIVE_INFINITY;
+  const taskbarBottom = taskbar.length ? Math.max(...taskbar.map((box) => box.top + box.h)) : 0;
+  const floor = taskbarBottom - taskbarTop > 120 ? Number.POSITIVE_INFINITY : taskbarTop;
+  const lines = boxes
+    .filter((box) => box.source === "ocr" && box.top < floor - 2)
+    .sort((a, b) => a.top - b.top || a.left - b.left);
+  // Pieces on the same row stay together, so a label keeps its value.
+  const rows: HostMarkBox[][] = [];
+  for (const line of lines) {
+    const row = rows[rows.length - 1];
+    const head = row?.[0];
+    if (row && head && Math.abs(line.top - head.top) <= Math.max(3, head.h / 2)) row.push(line);
+    else rows.push([line]);
+  }
+  return rows
+    .map((row) =>
+      row
+        .sort((a, b) => a.left - b.left)
+        .map((box) => box.name.replace(/\s+/g, " ").trim())
+        .filter((text) => text.length > 1)
+        .join(" | "),
+    )
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, limit);
+}
+
+export interface ScreenArea {
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+}
+
+function insideArea(x: number, y: number, areas: readonly ScreenArea[]): boolean {
+  return areas.some((a) => x >= a.left && x < a.left + a.w && y >= a.top && y < a.top + a.h);
+}
+
+/**
+ * Content fingerprint of a BGRA frame. Unlike a coarse average hash it changes
+ * when the text on a page changes. `ignore` covers our own overlay.
+ */
+export function screenFingerprint(
+  bgra: Uint8Array,
+  width: number,
+  height: number,
+  ignore: readonly ScreenArea[] = [],
+): string {
+  const cols = 64;
+  const rows = 36;
+  let hash = 2166136261;
+  const mix = (value: number) => {
+    hash = Math.imul(hash ^ value, 16777619);
+  };
+  for (let row = 0; row < rows; row += 1) {
+    const y0 = Math.floor((row * height) / rows);
+    const y1 = Math.max(y0 + 1, Math.floor(((row + 1) * height) / rows));
+    for (let col = 0; col < cols; col += 1) {
+      const x0 = Math.floor((col * width) / cols);
+      const x1 = Math.max(x0 + 1, Math.floor(((col + 1) * width) / cols));
+      if (ignore.length && insideArea((x0 + x1) / 2, (y0 + y1) / 2, ignore)) continue;
+      let sum = 0;
+      let count = 0;
+      for (let y = y0; y < y1 && y < height; y += 2) {
+        for (let x = x0; x < x1 && x < width; x += 2) {
+          const i = (y * width + x) * 4;
+          sum += ((bgra[i + 2] ?? 0) * 3 + (bgra[i + 1] ?? 0) * 6 + (bgra[i] ?? 0)) / 10;
+          count += 1;
+        }
+      }
+      mix(count ? Math.round(sum / count / 4) : 0);
+    }
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** Drop OCR lines that read our own control overlay. */
+export function withoutOverlayText(
+  boxes: readonly HostMarkBox[],
+  areas: readonly ScreenArea[],
+): HostMarkBox[] {
+  if (!areas.length) return [...boxes];
+  return boxes.filter(
+    (box) => box.source !== "ocr" || !insideArea(box.left + box.w / 2, box.top + box.h / 2, areas),
+  );
 }
 
 export function findMark(marks: readonly HostMark[], id: number): HostMark | null {
