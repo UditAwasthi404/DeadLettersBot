@@ -1,532 +1,502 @@
-# Technical Requirements Document (TRD)
-## Grok Bot Clone — "AgentOS"
+# Technical Requirements Document
 
-**Version:** 1.0  
-**Date:** October 2026  
-**Status:** Draft  
-**Companion:** PRD v1.0, ARCHITECTURE.md
+**Product:** DeadLettersBot / AgentOS  
+**Grounded in:** `main` at `2ed1f5bb`, including PR #20 Decision API  
+**Companions:** [PRD.md](./PRD.md), [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)
 
----
-
-## 1. Overview
-
-This document defines the technical requirements for AgentOS — an open-source Grok Bot clone. It is derived from reverse-engineering the Grok Bot harness (host 17e335e / desktop 0.52–0.57), xAI's public disclosures, and independent runtime measurements of the Grok Bot protocol. All source analysis is based on emitted JavaScript (not original TypeScript); behaviors marked **[S]** are source-confirmed, **[I]** are inferred, and **[U]** are unresolved.
+This TRD replaces the October 2026 technical requirements draft. It describes the system that is in the repository, then the interfaces the six product pillars require. Requirements use **SHALL** for the target design and **today** for current behavior. File paths are the implementation anchors.
 
 ---
 
-## 2. System Component Requirements
+## 1. System context
 
-### 2.1 Box Host (Server-Side Agent Runtime)
+```mermaid
+flowchart TB
+  subgraph shell [Desktop shell — packages/desktop]
+    renderer["renderer.tsx workspace"]
+    main["Electron main.ts"]
+    driver["host-driver.ts PowerShell helper"]
+    cdp["host-browser-cdp.ts"]
+    pet["pet companion window"]
+    renderer --> main
+    main --> driver
+    main --> cdp
+    main --> pet
+  end
 
-The Box Host is the central server process that runs the agent loop, manages state, and orchestrates all services.
+  subgraph gateway [Gateway — packages/box-host]
+    ws["WebSocket /ws"]
+    runner["runner.ts turn loop"]
+    fast["FastHostLane"]
+    local["LocalHostExecutor"]
+    trace["RunTrace"]
+    runner --> fast
+    runner --> local
+    runner --> trace
+  end
 
-#### 2.1.1 Process Architecture
-- **REQ-H01:** The host MUST run as a standalone Node.js/Bun process, separate from the desktop app.
-- **REQ-H02:** The host MUST support multiple simultaneous agent sessions (one per bot per active turn).
-- **REQ-H03:** The host startup sequence MUST initialize extensions in dependency order: Auth → Stores → Runner Composition → Gateway → Identity → Automations → Capabilities → Telemetry.
-- **REQ-H04:** The host MUST implement crash recovery: on restart, it MUST resume ownership of saved in-progress turns.
-- **REQ-H05:** The host MUST support an eval entry point (`--eval-mode`) that reads a request file and writes results, accepts system prompt overrides and tool disable lists.
+  subgraph intel [Inference — packages/inference]
+    roles["role-router.ts"]
+    decide["decision-router.ts"]
+    fallback["fallback.ts FallbackSession"]
+    providers["providers/*"]
+    roles --> decide --> fallback --> providers
+  end
 
-#### 2.1.2 Gateway and Send Pipeline
-- **REQ-H06:** The gateway MUST accept `sendPrompt(args)` over an authenticated WebSocket/HTTP2 connection.
-- **REQ-H07:** The pipeline MUST validate, deduplicate (by nonce/input hash), echo the sent message, and return an acceptance response before the turn finishes.
-- **REQ-H08:** The acceptance response and the durable write MUST be separate events; a database lock failure MUST be logged with a flag indicating the input was not saved durably.
-- **REQ-H09:** An HTTP 200 from `sendPrompt` MUST NOT be treated as proof of durable persistence.
+  subgraph tools [Tools and memory]
+    catalog["agent-core catalog"]
+    hosttool["tools/host-computer.ts"]
+    cache["tools/action-cache.ts"]
+    gates["tools/safety-gates.ts"]
+    mem["packages/memory"]
+    routines["packages/routines"]
+  end
 
-#### 2.1.3 Run Scheduler and Lifecycle
-- **REQ-H10:** The scheduler MUST maintain three queues per agent: user lane, agent lane (peer messages), and background lane (routines).
-- **REQ-H11:** Within the user lane, the scheduler MUST prefer items that are not group-member work.
-- **REQ-H12:** A priority peer message MUST be able to interrupt a background-lane task.
-- **REQ-H13:** Cancellation MUST propagate from: the run lifecycle → the active inference stream → the active tool context → the execution daemon child process.
+  subgraph data [Data plane]
+    pg[(PostgreSQL)]
+    redis[(Redis)]
+    minio[(MinIO)]
+    vm["vm-manager Docker or Kubernetes"]
+  end
 
-#### 2.1.4 Agent Runner and Turn Shell
-- **REQ-H14:** `createTurnRunShell` MUST copy the saved binary conversation structure, prepare profile updates, create main and summary inference sessions, then call `agent.runStream`.
-- **REQ-H15:** After each step, the runner MUST: append response and tool messages to history, apply history changes, compute next state, call `onStateUpdate`, then call `afterStepCheckpoint`.
-- **REQ-H16:** The checkpoint persistence promise MUST be chained through `checkpointChain`; callbacks from old run generations MUST be rejected.
-- **REQ-H17:** Checkpoint errors MUST be caught and logged; fire-and-forget persistence errors MUST NOT crash the turn.
-- **REQ-H18:** Turn settlement MUST: drain checkpoints → write agent checkpoint → commit transcript mirror → run memory extraction.
-- **REQ-H19:** `TranscriptAppendAfterCheckpointError` MUST be raised if checkpoint succeeds but the later transcript step fails.
+  renderer -->|"prompt, interrupt, approvals"| ws
+  ws --> runner
+  runner --> roles
+  runner --> catalog
+  runner --> hosttool
+  hosttool -->|"HostComputer"| main
+  runner --> mem
+  runner --> routines
+  runner --> pg
+  runner --> redis
+  runner --> minio
+  runner --> vm
+```
 
-### 2.2 Native Agent Loop
+The consumer path for a Windows task is: desktop prompt → gateway turn → `FastHostLane` or the full runner → `HostComputer` → Electron main → PowerShell helper (and CDP when enabled) → observation back to the model → `SendToUser`.
 
-#### 2.2.1 Step Execution
-- **REQ-A01:** The agent loop MUST execute steps: model stream → parse tool calls → resolve + validate + execute tools → append results → checkpoint → evaluate stop condition → repeat.
-- **REQ-A02:** Stop conditions MUST include: step limit reached, no tool calls and no queued messages, cancellation received, `SendToUser` delivery with `end_turn: true`.
-- **REQ-A03:** Tool schemas and reminders MUST be supplied to each model call, not just the first.
-- **REQ-A04:** Post-step callbacks (`afterStepCallback`) MUST run after tool results are appended.
-- **REQ-A05:** The `SendToUser` tool MUST trigger the delivery callback first, then request turn completion if `end_turn: true` is wired.
-
-#### 2.2.2 Tool Dispatch
-- **REQ-A06:** Tools MUST be routed by `machineId`: explicit machineId → registered computer, absent machineId → box (cloud VM).
-- **REQ-A07:** Tool categories: static catalog (always available), dynamic catalog (gated, loaded via `GetDynamicTools` / `CallDynamicTool`).
-- **REQ-A08:** Dynamic tool offloading MUST be enabled by default (`stableDynamicToolCatalog` gate = true).
-- **REQ-A09:** The dynamic catalog MUST update via `deferUserInfoCatalogRerender` — tool namespace changes, subagent type changes arrive as a new user turn without rebuilding the full prefix.
-- **REQ-A10:** Permission adapters MUST validate tool requests; unadvertised tool names MUST be rejected.
-- **REQ-A11:** Local machine tools (requiring local execution daemon) MUST use `localMachineId` routing and require explicit user permission.
-
-### 2.3 Context Assembly and Prompt System
-
-#### 2.3.1 System Prompt Assembly
-The system prompt is assembled in this fixed order (matching Grok Bot host 17e335e):
-
-| Order | Section | Contents |
-|-------|---------|----------|
-| 1 | `base` | Host persona, capabilities, stop policy, security guidance |
-| 1 | `spotlight` (optional) | Feature spotlight, gated |
-| 1 | `voice_channel` (optional) | Voice-specific instructions; excluded for subagent runners |
-| 2 | `profile` | Bot name, saved profile text, role instructions |
-| 2 | `user_identity` | User identity context |
-| 2 | `team_bot` | Team/group bot role instructions |
-| 2 | `multitask` | Multi-task / multi-bot context |
-| 3 | `internal_details_boundary` | Discourages disclosure of architecture (gated) |
-| 3 | `mcp_multi_account` | MCP multi-account guidance |
-| 3 | `user_form` | User-facing form interaction guidance |
-| 3 | `draft_external_message` | Draft email/message guidance |
-| 3 | `timezone` | User timezone |
-| 4 | `memory` | Learned facts: user facts → project facts → agent facts |
-| 4 | `current_session` | Current session context |
-| 4 | `active_sessions` | Other active bot sessions |
-| 5 | `automations` | Available automations/routines |
-| 5 | `skills` | Available skills (or skill discovery instructions if skillified) |
-| 5 | `stripe_link_purchasing` | Purchase guidance (gated) |
-| 5 | `channels` | Available communication channels |
-| 6 | `agent_directory` | Peer bot roster (names visible even when histories are separate) |
-| 6 | `group_chat_turns` | Group chat context |
-| 6 | `mcp_instructions` | MCP connector guidance |
-| 6 | `mcp_status` | MCP connector status |
-| 6 | `remote_box` | Remote box environment guidance |
-| 6 | `bot_secrets` | Bot secrets (gated) |
-| 6 | `computer` | Execution environment description |
-
-- **REQ-P01:** The assembler MUST hash each section to detect changes.
-- **REQ-P02:** Sections 1–3 MUST be pinned (frozen) between compaction epochs to support provider prompt caching.
-- **REQ-P03:** Live changes (memory updates, profile changes) MUST arrive as notes in the new user turn message; the pinned section is NOT immediately rewritten.
-- **REQ-P04:** After compaction, pinned sections MUST be refreshed with current values.
-- **REQ-P05:** If user memory becomes unavailable, any pin still containing it MUST be invalidated.
-
-#### 2.3.2 User Turn Message Assembly (`assembleTurnAction`)
-Order of fields in the user turn message:
-1. Address + machine + reply context
-2. User's text
-3. Attachment notes
-4. Automation-status updates
-5. Profile and instruction updates
-6. Reply reminders and unfinished-task reminders
-7. `<system_reminder>` tags (do NOT change the API role to system)
-8. Images / video structured context
-9. Recent messages / shell-watch material (prepended)
-10. Unanswered / dismissed question context (prepended)
-
-- **REQ-P06:** Hidden wake messages MUST be tagged as hidden and untrusted.
-- **REQ-P07:** The `isSilenceAllowed` flag MUST reverse update order (prepend instead of append).
-
-#### 2.3.3 User Info / Catalog Message
-- **REQ-P08:** A `user_info` message (rules, skills, catalogs) MUST be prepended to the model's history before the first turn.
-- **REQ-P09:** With `stableDynamicToolCatalog` gate on, catalog changes MUST be sent as a diff message referencing named sections being replaced.
-- **REQ-P10:** Request-context recovery, summaries, and team-rule changes MUST retain separate rerender flags.
-
-### 2.4 Compaction (Context Summarization)
-
-- **REQ-C01:** Compaction MUST trigger when the conversation approaches the model's context limit (configurable threshold).
-- **REQ-C02:** Generic self-summary: send system + user-info prefix + history + summary request as a user message; the summary becomes a user-role message in the next context.
-- **REQ-C03:** External summarizer: also uses a user-role message marked with `isSummary = true`.
-- **REQ-C04:** xAI native compaction MUST include the original system and catalog (like Grok Bot `e6e1fb3`+); generic path behavior differs.
-- **REQ-C05:** Summary instructions MUST request a technical handoff covering: user intent, relevant facts/code, errors and fixes, solved and open problems, pending tasks, current work, and a supported next step.
-- **REQ-C06:** After a failed summary, the original context MUST be preserved (preserving context is a hard requirement).
-- **REQ-C07:** Before reusing a pending summary, the orchestrator MUST compare the original message prefix with current messages.
-- **REQ-C08:** After compaction, the `frozen` epoch MUST advance; the model prompt prefix is now the summary + latest user query + user-info.
-- **REQ-C09:** Native compaction and history must be separately stored: `root_checkpoints`, `blob_store`, and `summary_archives` are distinct stores.
-
-### 2.5 Memory System
-
-#### 2.5.1 Architecture
-- **REQ-M01:** Three memory stores: `AgentMemoryStore`, `UserMemoryStore`, `ProjectMemoryStore`.
-- **REQ-M02:** Memory is separate from conversation blobs; changing one does not corrupt the other.
-- **REQ-M03:** Memory shard routing: `writeMemory(scope: 'agent' | 'user' | 'project')` → `memoryShardFor(scope)`.
-- **REQ-M04:** If scope is omitted, fall back to `agent` scope.
-- **REQ-M05:** Project memory requires an existing project record AND bot membership in that project.
-
-#### 2.5.2 Extraction and Synthesis
-- **REQ-M06:** After each turn, run `runTurnMemory`:
-  1. Check `recordMemoryEvidence` — if available, record exchange evidence, clear pending episode turns, return.
-  2. Otherwise, run legacy extraction: record episode turns, optionally generate episode narrative, parse and apply returned changes.
-- **REQ-M07:** Background synthesis (`sand_memory_dreaming` gate): summarize evidence, propose changes with citations, verify via a second model pass, apply against saved snapshot.
-- **REQ-M08:** Synthesis MUST treat existing memory state as untrusted data; must cite evidence for every change; must not speculate; MUST NOT overwrite user-authored entries without explicit evidence.
-- **REQ-M09:** A stale snapshot during synthesis MUST trigger another pass (optimistic concurrency).
-- **REQ-M10:** Hosted memory shard sync (`grok_bot_server_memories` gate): synchronize shards with a backend service; treated as optional hosted dependency.
-
-#### 2.5.3 Memory API (Differentiator)
-- **REQ-M11 (new):** The system MUST expose a Memory API allowing users to: list all memory entries, read a specific entry, update an entry, delete an entry.
-- **REQ-M12 (new):** Each memory entry MUST include: scope, source (conversation ID + turn ID), timestamp, staleness window, and content.
-- **REQ-M13 (new):** Deletion MUST propagate to all shards (agent, user, project) and must not require account deletion.
-
-### 2.6 Multi-Bot System
-
-#### 2.6.1 Peer Messaging
-- **REQ-B01:** Each bot MUST have a message inbox with a priority partition.
-- **REQ-B02:** `AgentToAgentMessaging.sendToAgent(targetBotId, message, priority)`: route to local bot or remote peer.
-- **REQ-B03:** Peer wake prompt MUST identify sender as "another assistant", mark the message as asynchronous, and include batch sender identities and priority markings.
-- **REQ-B04:** The `conservativeReplies` option MUST be available but defaults to `false` for box-hosted bots.
-- **REQ-B05:** Peer message deduplication: maintain a bounded set of received message IDs (in-memory; v2 upgrades to durable).
-- **REQ-B06:** Group posting MUST have separate membership checks from one-to-one priority delivery.
-
-#### 2.6.2 Subagents
-- **REQ-B07:** Task subagents: `requireServerSideSubagent: false`, `useClientSideSubagent: true` — subagents run in the same host process.
-- **REQ-B08:** Subagent configuration MUST support: model override, type options, role-specific prompt, inherited parent lineage, reduced tool scope, reduced profile sections.
-- **REQ-B09:** Runtime MUST track: subagent starts, stalls, steering events, cancellation, settlement, completion back to parent.
-- **REQ-B10:** On completion, subagent MUST send a revival prompt to the parent with completion metadata and return context.
-- **REQ-B11:** Reply-chain cycle detection: enforce hop budget (default: 5); reject messages exceeding the hop budget.
-
-### 2.7 Storage Architecture
-
-| Store | Implementation | Contents | Recovery |
-|-------|---------------|----------|----------|
-| `roster_db` | SQLite / Postgres | Bot identities, settings, group memberships | Must survive VM restart |
-| `transcript_db` | SQLite / Postgres | Admission ledger, turn records, ack records | The displayed send ≠ durable persistence |
-| `conversation_blobs` | Object storage (S3/local) | Binary conversation structure, root checkpoints, summary archives | Needed for full turn recovery |
-| `memory_store` | SQLite / Postgres | Agent/user/project memory shards, synthesis evidence | Separate from blobs |
-| `files_store` | VM filesystem + object storage backup | Bot profiles, skills, routine definitions | Separate from memory |
-| `automation_store` | SQLite / Postgres | Routine definitions, cloud-sync shadow state, event queue | Remote schedules reconciled on sync |
-
-- **REQ-S01:** The transcript mirror (shown in chat) and the native conversation structure (used for model context) MUST use different read paths.
-- **REQ-S02:** `turn-settle` MUST: prepare transcript mirror → write agent checkpoint (blobs) → commit mirror with root ID. If checkpoint succeeds but transcript commit fails, `TranscriptAppendAfterCheckpointError` must be raised.
-- **REQ-S03:** These three operations MUST NOT share a single database transaction (they can fail independently — design for reconciliation).
-- **REQ-S04:** `SandSessionConversationState` MUST read transcript entries from `session.db` separately from `agentStore.getFullConversation`.
-
-### 2.8 Inference Layer
-
-#### 2.8.1 Provider Interface
-- **REQ-I01:** The inference interface MUST be provider-agnostic: OpenAI-compatible, Anthropic, Google Gemini, and local (Ollama) must be swappable without changing the host.
-- **REQ-I02:** Main inference session and summary inference session MUST use separate "purposes" (different session metadata; do not share session state).
-- **REQ-I03:** Provider transport MUST preserve structured tool calls and results exactly (no lossy serialization).
-- **REQ-I04:** Changing the model provider MUST leave all other hosted service calls (memory, identity, connectors) unchanged.
-
-#### 2.8.2 Supported Models (v1.0 Target)
-| Provider | Models |
-|----------|--------|
-| xAI | grok-4, grok-4.5, grok-3 |
-| Anthropic | claude-opus-4, claude-sonnet-4 |
-| OpenAI | gpt-4o, o3, o4-mini |
-| Google | gemini-3.8-flash, gemini-3.5-flash-lite |
-| Groq, DeepSeek, Cerebras, Together, Fireworks, NVIDIA NIM | OpenAI-compatible specialist endpoints |
-| Local | any Ollama-compatible model |
-
-#### 2.8.3 Multi-Agent / Parallel Inference
-- **REQ-I05:** For "Heavy" tier equivalent: spawn up to N parallel inference instances per query, collect outputs, synthesize via debate-style merge (majority vote + LLM synthesis).
-- **REQ-I06:** Token budget for parallel instances is N × single-instance budget; must gate behind explicit "Heavy mode" flag.
-
-### 2.9 Tool Catalog
-
-#### 2.9.1 Core Tools (Static Catalog)
-| Tool | Description |
-|------|-------------|
-| `SendToUser` | Deliver a message to the user chat; can signal `end_turn` |
-| `ReadFile` | Read a file from the VM filesystem |
-| `WriteFile` | Write / overwrite a file |
-| `AppendFile` | Append to a file |
-| `DeleteFile` | Delete a file |
-| `RunShell` | Execute a shell command on the VM; subject to approval |
-| `BrowserNavigate` | Navigate browser to URL |
-| `BrowserClick` | Click an element |
-| `BrowserType` | Type text into an element |
-| `BrowserScreenshot` | Capture the current page screenshot |
-| `BrowserExtractContent` | Extract text / structured data from page |
-| `BrowserScroll` | Scroll the page |
-| `SearchWeb` | Web search (provider: Bing, Brave, or SerpAPI) |
-| `FetchURL` | HTTP GET a URL and return content |
-| `WriteMemory` | Write a fact to memory store (scope: agent/user/project) |
-| `ReadMemory` | Read facts from memory store |
-| `SendToAgent` | Send a message to another bot (local or remote) |
-| `CreateSubagent` | Spawn a task subagent |
-| `UpdateBotProfile` | Update bot name/profile text |
-| `GetDynamicTools` | Discover available dynamic tools |
-| `CallDynamicTool` | Call a discovered dynamic tool |
-| `RequestApproval` | Pause turn and present approval UI to user |
-| `SecureHandoff` | Return screen control to user for credential entry |
-| `ReadTranscript` | Read conversation transcript (budget: 48,000 chars) |
-| `ConnectorCall` | Call a built-in connector (Gmail, Calendar, etc.) |
-| `MCPCall` | Call an MCP server tool |
-
-#### 2.9.2 Tool Permission Levels
-| Level | Description |
-|-------|-------------|
-| 0 - Always Allowed | Read-only VM operations (ReadFile, BrowserScreenshot) |
-| 1 - Confirm First Time | Write operations with low risk |
-| 2 - Always Confirm | Shell commands, file deletion, email send, calendar write |
-| 3 - Secure Handoff Required | Credential entry, payment, 2FA |
-
-### 2.10 Desktop Application
-
-- **REQ-D01:** Electron-based desktop app for macOS (Apple Silicon + Intel) and Windows (x64 + ARM64).
-- **REQ-D02:** Architecture: Renderer (React UI) ↔ Preload IPC ↔ Electron Main ↔ Local execution daemon.
-- **REQ-D03:** The desktop app manages: account/gateway connection, OAuth connector flows, OS integration, optional local execution daemon.
-- **REQ-D04:** The desktop app MUST communicate with the Box Host via authenticated WebSocket/HTTP2 gateway protocol.
-- **REQ-D05:** Voice transcription (optional): read up to 16 pages × 256 entries of recent transcript for voice context.
-- **REQ-D06:** The desktop app MUST show the bot roster, per-bot chat, routine status, memory viewer, connector status.
-- **REQ-D07:** Screen sharing / remote control: show the VM's active browser screen in the desktop app (via VNC / WebRTC).
-
-### 2.11 Automation / Routines System
-
-- **REQ-R01:** Automation sync: local routine definitions MUST be reconciled with a cloud-hosted shadow schedule on startup.
-- **REQ-R02:** `isBoxHostedForAutomationSync` flag MUST exclude session-only boxes from that reconciliation path.
-- **REQ-R03:** Deleting a local routine definition file MUST NOT assume the remote shadow was deleted; explicit sync call required.
-- **REQ-R04:** Routine event triggers MUST support: cron (POSIX cron expression), webhook (HTTP POST), connector event (e.g., `gmail.message.received`), inter-bot message, VM file change.
-- **REQ-R05:** A test run MUST execute the full routine with real tools; UI MUST warn the user explicitly.
-
-### 2.12 Security Requirements
-
-- **REQ-SEC01:** All bot-to-host communication MUST be over TLS 1.3+.
-- **REQ-SEC02:** Connector OAuth tokens MUST be stored encrypted at rest (AES-256-GCM).
-- **REQ-SEC03:** Connector tokens MUST NEVER appear in model context, chat transcript, or log output.
-- **REQ-SEC04:** `bot_secrets` prompt section MUST NOT log secret values; reference only by key name.
-- **REQ-SEC05:** MCP server output MUST be treated as untrusted; prompt injection via MCP MUST be detected and flagged.
-- **REQ-SEC06:** Shell command execution MUST run in a restricted user namespace (no root by default).
-- **REQ-SEC07:** Cross-bot data isolation: project memory MUST require explicit bot membership; no implicit cross-bot data sharing beyond the VM filesystem and account-scoped connectors (by design, matching Grok Bot behavior).
-- **REQ-SEC08:** Network egress policy: optional `getEgressPolicy(domains/CIDR/ports)` MUST be enforced via VM-level firewall rules.
-- **REQ-SEC09:** Audit log: all tool executions with their machine target, timestamp, approval status, and outcome MUST be logged and retained for 90 days.
-
-### 2.13 Performance Requirements
-
-| Metric | Target |
-|--------|--------|
-| Time to first visible model token (P95) | < 2 seconds |
-| Time to first complete reply (P95) | < 10 seconds |
-| Context assembly time (P99) | < 200 ms |
-| Checkpoint write latency (P95) | < 500 ms |
-| VM cold start time | < 30 seconds |
-| VM warm request routing | < 1 second |
-| Browser page load (inside VM) | < 5 seconds (network-dependent) |
-| Max parallel bots per account VM | 10 (configurable) |
-| Max tool calls per turn | 100 (configurable) |
-| Max turns per session | unlimited |
-| Routine cron precision | ± 60 seconds |
-
-### 2.14 Scalability Requirements
-
-- **REQ-SCALE01:** Host process MUST support horizontal scaling; session state MUST be stored externally (Redis / Postgres), not in process memory.
-- **REQ-SCALE02:** VM provisioning MUST be automated via a cloud provider API (AWS EC2, GCP Compute, or bare metal with libvirt).
-- **REQ-SCALE03:** Blob store MUST be compatible with S3-compatible object storage.
-- **REQ-SCALE04:** The gateway MUST support at least 10,000 concurrent WebSocket connections per host node.
-- **REQ-SCALE05:** Inference requests MUST be load-balanced across multiple provider endpoints.
+The developer path can skip the desktop: `@agentos/sdk` talks to `/v1` and `/ws`.
 
 ---
 
-## 3. API Specifications
+## 2. Monorepo packages
 
-### 3.1 External REST API
+| Package | Path | Responsibility on `main` |
+| --- | --- | --- |
+| `@agentos/shared` | `packages/shared` | Drizzle schema, Redis client, blob client, protocol frames, `PermissionLevel`, `RunTimings`, observability metrics |
+| `@agentos/inference` | `packages/inference` | Provider adapters, role routing, compaction, fallback, pre-flight Decision API |
+| `@agentos/agent-core` | `packages/agent-core` | Tool catalog, permission check, system prompt including the Computer batch rule |
+| `@agentos/tools` | `packages/tools` | Browser/host tool implementations, action cache, safety gates, grounding helpers, eval suites, teach/repeat, workflow memory |
+| `@agentos/box-host` | `packages/box-host` | Gateway, runner, fast host lane, local Ollama executor, traces, scheduler, skill drafts, voice gateway, eval benchmark |
+| `@agentos/memory` | `packages/memory` | `MemoryStore` CRUD and export, account-scoped |
+| `@agentos/routines` | `packages/routines` | Five-field cron parse, match, and next occurrence |
+| `@agentos/connectors` | `packages/connectors` | Gmail, Calendar, Drive, OneDrive, Outlook, Teams, SharePoint, Salesforce actions |
+| `@agentos/vm-manager` | `packages/vm-manager` | Docker and Kubernetes VM lifecycle, egress allowlists, idle GC |
+| `@agentos/sdk` | `packages/sdk` | Typed client generated from the checked-in OpenAPI document |
+| `@agentos/desktop` | `packages/desktop` | Electron main, renderer, host driver, CDP attach, pet, voice client |
 
-```
-POST   /v1/bots                    Create a new bot
-GET    /v1/bots                    List all bots on account
-GET    /v1/bots/{botId}            Get bot details
-PATCH  /v1/bots/{botId}            Update bot profile/settings
-DELETE /v1/bots/{botId}            Delete a bot
+`packages/tools/src/host-computer.ts` and `packages/desktop/src/host-computer.ts` are kept as the same tool layer. Native input stays in the desktop helper.
 
-POST   /v1/bots/{botId}/messages   Send a message to a bot (turns)
-GET    /v1/bots/{botId}/messages   Get chat transcript
-DELETE /v1/bots/{botId}/runs/{id}  Cancel an active run
+### 2.1 Persistence tables
 
-GET    /v1/bots/{botId}/memory     List memory entries
-POST   /v1/bots/{botId}/memory     Create a memory entry
-PATCH  /v1/bots/{botId}/memory/{id} Update a memory entry
-DELETE /v1/bots/{botId}/memory/{id} Delete a memory entry
+`packages/shared/src/db/schema.ts` defines `accounts`, `bots`, `conversations`, `turns`, `steps`, `auditLog`, `memories`, `memoryEvidence`, `memoryReviewSuggestions`, `memoryExtractionJobs`, `memorySynthesisJobs`, `skills`, `skillVersions`, `routines`, `automationShadows`, `routineRuns`, `connectorAccounts`, `apiKeys`, `mcpServers`, `webhookSubscriptions`, `webhookDeliveries`, and `subagents`.
 
-GET    /v1/skills                  List skills
-POST   /v1/skills                  Create a skill
-GET    /v1/skills/{skillId}        Get skill
-PATCH  /v1/skills/{skillId}        Update skill
-DELETE /v1/skills/{skillId}        Delete skill
-
-GET    /v1/routines                List routines
-POST   /v1/routines                Create a routine
-PATCH  /v1/routines/{routineId}    Update routine
-DELETE /v1/routines/{routineId}    Delete routine
-POST   /v1/routines/{routineId}/test  Test run (real execution)
-
-GET    /v1/connectors              List connected services
-POST   /v1/connectors/{type}/auth  Start OAuth flow
-DELETE /v1/connectors/{type}       Disconnect a connector
-
-GET    /v1/vm/status               VM status (running/sleeping/starting)
-POST   /v1/vm/wake                 Wake a sleeping VM
-GET    /v1/vm/screen               WebRTC offer for VM screen sharing
-```
-
-### 3.2 WebSocket Gateway Protocol
-
-```
-Client → Server:
-  { type: "sendPrompt", agentId, prompt, attachments, nonce }
-  { type: "interrupt", agentId, runId }
-  { type: "approve", agentId, runId, actionId, decision }
-
-Server → Client:
-  { type: "accepted", echoId, nonce }
-  { type: "token", agentId, runId, delta }
-  { type: "toolStart", agentId, runId, toolName, params }
-  { type: "toolEnd", agentId, runId, toolName, result }
-  { type: "approvalRequired", agentId, runId, actionId, actionDescription }
-  { type: "message", agentId, runId, content, endTurn }
-  { type: "settled", agentId, runId, usage }
-  { type: "error", agentId, runId, code, message }
-```
+A bot row carries `localMachineAccess` (`never` \| `always_confirm` \| `always_allow`), `hostMaster`, `memorySettings`, and `approvalSettings` (`autoReviewRules`, `defaultLevel`).
 
 ---
 
-## 4. Technology Stack (Recommended)
+## 3. Turn loop and the fast host lane
 
-| Layer | Technology |
-|-------|-----------|
-| Box Host | TypeScript + Bun (or Node.js 22) |
-| Agent Framework | Custom (based on harness reverse-eng.) or LangGraph |
-| Database | PostgreSQL 16 (primary) + Redis 7 (sessions/queues) |
-| Blob Store | S3-compatible (MinIO for self-hosted) |
-| VM Provisioning | Firecracker microVMs or Docker + Xpra |
-| Browser Automation | Playwright (CDP) |
-| Desktop App | Electron 32 + React 19 + Tailwind |
-| Gateway Protocol | WebSocket over HTTP2 (ws + h2) |
-| Auth | OAuth 2.0 PKCE (connectors) + JWT (user sessions) |
-| Memory Encryption | libsodium (AES-256-GCM) |
-| Inference Clients | Vercel AI SDK (multi-provider) |
-| Self-hosted Infra | Docker Compose (dev) + Helm chart (prod) |
-| Monitoring | OpenTelemetry → Prometheus + Grafana |
-| CI/CD | GitHub Actions |
+### 3.1 Full loop (today)
 
----
+`packages/box-host/src/runner.ts` assembles context, calls inference, dispatches catalog tools, checkpoints, and settles. Budgets documented in `docs/perf/baseline.md`: wall clock `BOT_TIME_BUDGET_MS` 900_000, `BOT_STEP_BUDGET` 50, `BOT_TOKEN_BUDGET` 1_000_000.
 
-## 5. Data Models
+Computer-mode tasks (`packages/box-host/src/computer-mode.ts`) block `FetchURL`, `SearchWeb`, `WriteFile`, and `AppendFile` so the model cannot pretend a fetch is a click.
 
-### 5.1 Bot
-```typescript
-interface Bot {
-  id: string;             // uuid
-  accountId: string;      // owner account
-  name: string;           // display name
-  systemPrompt: string;   // base persona
-  profileText: string;    // extended profile
-  role: 'main' | 'peer' | 'subagent';
-  skills: string[];       // skill IDs
-  tools: string[];        // allowed tool IDs
-  memorySettings: {
-    agentScope: boolean;
-    userScope: boolean;
-    projectScope: boolean;
-    projectId?: string;
-  };
-  approvalSettings: ApprovalPolicy;
-  createdAt: Date;
-  updatedAt: Date;
-}
-```
+### 3.2 Fast lane (today, from `2ed1f5bb`)
 
-### 5.2 Turn (Conversation Unit)
-```typescript
-interface Turn {
-  id: string;
-  botId: string;
-  runId: string;
-  type: 'user' | 'peer' | 'routine' | 'wake';
-  input: TurnInput;         // prompt + attachments + nonce
-  state: 'pending' | 'running' | 'settled' | 'cancelled' | 'error';
-  steps: Step[];
-  checkpointRootId?: string;
-  summaryArchiveId?: string;
-  usage?: TokenUsage;
-  createdAt: Date;
-  settledAt?: Date;
-}
+`fastHostEligible` in `fast-host-lane.ts` returns true only when all of the following hold:
 
-interface Step {
-  id: string;
-  turnId: string;
-  index: number;
-  modelMessages: ModelMessage[];
-  toolCalls: ToolCall[];
-  toolResults: ToolResult[];
-  checkpointBlobId?: string;
-  createdAt: Date;
-}
-```
+- `AGENTOS_FAST_HOST` is not `"0"`
+- The intent brief exists, `onScreen` is true, and `kind` is `app_action`, `research`, `create`, or `compare_options`
+- `askFirst` and `confirmBefore` are empty
+- Prompt length ≤ 1,200 and brief steps ≤ 14
+- The prompt does not match `OTHER_TOOLS` (email, calendar, Drive, Slack, Notion, Spotify, remember, schedule, routine, skill, subagent, connector, MCP, and similar)
 
-### 5.3 Memory Entry
-```typescript
-interface MemoryEntry {
-  id: string;
-  botId: string;
-  accountId: string;
-  scope: 'agent' | 'user' | 'project';
-  projectId?: string;
-  content: string;
-  sourceConversationId: string;
-  sourceTurnId: string;
-  confidence: number;       // 0-1, synthesis confidence
-  stalenessWindowDays: number;
-  isUserAuthored: boolean;  // protected from auto-overwrite
-  createdAt: Date;
-  updatedAt: Date;
-  expiresAt?: Date;
-}
-```
+`openingHostAction` turns a leading “open &lt;url&gt;” into `Start-Process`. `scriptedBrief` accepts a numbered harmless browse script and skips the intent call. `FastHostLane` keeps marks, screen text, and a short history, and `parseLaneReply` accepts one JSON action (`screenshot`, `click`, `type`, `key`, `run`, `launch`, `elements`, `windows`, `focus`, `scroll`, `wait`, `answer`).
 
-### 5.4 Skill
-```typescript
-interface Skill {
-  id: string;
-  accountId: string;
-  name: string;
-  description: string;
-  steps: SkillStep[];       // natural language steps
-  recordingTranscript?: string; // from browser demo recording
-  approvalPoints: number[]; // step indices requiring approval
-  errorHandling: ErrorPolicy;
-  version: number;
-  createdAt: Date;
-  updatedAt: Date;
-}
-```
+`runner.ts` constructs `FastHostLane` when `fastHostEligible` is true (around the call site that imports it). The lane does not import `ActionCache`, `mixtureOfGrounding`, or `safety-gates`.
 
-### 5.5 Routine
-```typescript
-interface Routine {
-  id: string;
-  accountId: string;
-  botId: string;
-  skillId: string;
-  name: string;
-  trigger: RoutineTrigger;
-  enabled: boolean;
-  history: RoutineRun[];   // last 20
-  createdAt: Date;
-}
+### 3.3 Local executor (today)
 
-type RoutineTrigger =
-  | { type: 'cron'; expression: string }
-  | { type: 'webhook'; path: string }
-  | { type: 'connector'; service: string; event: string }
-  | { type: 'bot_message'; botId: string }
-  | { type: 'file_change'; path: string };
-```
+`LocalHostExecutor` in `local-host-executor.ts` asks a local Ollama model for one constrained action. It keeps at most 32 marks, at most 8 local steps in a streak, and hands off after 2 strikes. Risky control labels (delete, pay, send, install, and the rest of `RISKY_LABEL`) are refused so the main model must confirm. This is the on-device half of step latency; it is not a replacement for the Decision API on cloud providers.
+
+### 3.4 Requirements
+
+- The fast lane SHALL remain the default for eligible on-screen Windows tasks.
+- Before the model is asked, the lane SHALL try the grounding ladder in §4 and the action cache in §5.
+- A fast-lane reply MAY contain a speculative batch of 2–4 actions (§5.2). One action remains valid.
+- Ineligible prompts SHALL continue to use the full runner. Fast-lane eligibility SHALL NOT be widened to email, payments, or connector work.
 
 ---
 
-## 6. Testing Requirements
+## 4. Four-tier hybrid grounding
 
-- **REQ-TEST01:** Unit tests MUST cover: context assembly (all 6 section groups), compaction trigger and carrier construction, memory read/write/synthesis, tool routing by machineId, approval policy enforcement.
-- **REQ-TEST02:** Integration tests MUST cover: full turn execution with mock model (assert step count, tool calls, checkpoint writes), routine trigger → execution → history logging, peer message delivery and wake.
-- **REQ-TEST03:** End-to-end tests (using Playwright): bot creation → send message → view reply → verify memory extraction.
-- **REQ-TEST04:** The eval entry point (`--eval-mode`) MUST be usable in CI without a live model or real account; it MUST accept a synthetic "ok" response fixture.
-- **REQ-TEST05:** All connector OAuth flows MUST have mock server implementations for testing.
+The host session SHALL resolve a target in this order and SHALL stop at the first tier that returns a confident target.
+
+```mermaid
+flowchart TD
+  task[Host step] --> t1{Tier 1: native API?}
+  t1 -->|yes| exec[Execute without a vision model]
+  t1 -->|no| t2{Tier 2: Chromium CDP?}
+  t2 -->|attached and DOM ref| exec
+  t2 -->|miss or not a browser| t3{Tier 3: UIA?}
+  t3 -->|control ref| exec
+  t3 -->|miss| t4[Tier 4: OCR then vision]
+  t4 -->|box| exec
+  t4 -->|miss| human[Pause and ask the user]
+```
+
+### 4.1 Tier 1 — Native, PowerShell, filesystem
+
+**Today:** `FAST_HOST_SYSTEM` tells the model to use `run` for `Start-Process`, file cmdlets, and window close. `HostDriver.openUrl` and `launchApp` avoid a second shell. VM `ReadFile` / `WriteFile` / `RunShell` remain the sandbox path.
+
+**SHALL:** If the user asked to open a URL, launch a named app, or read a known file, the runtime performs that action without a screenshot and without tier 4.
+
+### 4.2 Tier 2 — CDP auto-attach
+
+**Today:** `hostBrowserCdpEnabled` is true only when `AGENTOS_HOST_BROWSER_CDP === "1"` and `AGENTOS_HOST_BROWSER_CDP_URL` is non-empty. `tryHostBrowserCdp` connects with Playwright `connectOverCDP`, and supports `snapshot`, `click`, and `type`. `looksLikeChromiumWindow` matches chrome, chromium, edge, brave, and msedge. In `host-session.ts`, `uiaAct` calls CDP first only when the env gate is on; otherwise it goes straight to `driver.uiaAct`.
+
+**SHALL:**
+
+- On Windows, when the foreground window is Chromium, the host SHALL attempt CDP attach with no user-supplied debugging URL.
+- Attach failure SHALL fall through to tier 3 in the same step and SHALL be recorded as `grounding: "uia"` or the CDP failure reason. The step SHALL NOT fail the turn solely because CDP was unavailable.
+- The existing env vars MAY remain as an override for a fixed endpoint. They SHALL NOT be required for the default path.
+- CDP actions SHALL still pass the Tool Policy Gateway (§8).
+
+### 4.3 Tier 3 — UIA incremental diff
+
+**Today:** The PowerShell helper lists UI Automation controls of the foreground window and the taskbar (`HostDriver.elements`, `perceive`). `perceive` runs UIA and `Windows.Media.Ocr` in one round trip. `uiaAct` invokes Invoke, SetValue, or Select and reports `fallback` when the pattern is missing. `diffHostControls` computes added, removed, and renamed controls. Password edits are excluded from value reads when `AutomationElement.IsPassword` is true. `packages/tools/src/uia-patterns.ts` maps control types to Invoke / Value / Selection / ExpandCollapse / Scroll. `rustUiaStub()` returns `status: "parked"`.
+
+**SHALL:**
+
+- A dedicated sidecar (the existing helper may host it) SHALL return an incremental control diff.
+- P95 of that diff on a typical foreground window SHALL be under 40 ms, measured as `uia_ms`.
+- The model-facing observation SHALL prefer the diff over a full tree when the previous tree is still valid (`preferDiffOutline` is the analogous browser helper).
+- `IsPassword` SHALL be included on every edit control in the diff.
+
+### 4.4 Tier 4 — OCR and vision, only on miss
+
+**Today:**
+
+- `Windows.Media.Ocr` is implemented in the helper and used by `HostDriver.ocr` / `perceive`.
+- `mixtureOfGrounding` chooses `a11y`, then `ocr` if `AGENTOS_LOCAL_OCR=1`, then `vision` if `AGENTOS_VISION_ENDPOINT` or `AGENTOS_VISION=1`, else `human`. The comment names Holo, UI-TARS, and OmniParser as remote endpoints. The function is exported and tested; the host session does not call it.
+- `localOcrPlan` describes the Windows engine and does not shell out by itself.
+- `visual-grounding.ts` assigns synthetic `@vN` marks from DOM hits when the accessibility tree is poor. Default off (`AGENTOS_VISUAL_GROUNDING=1` or an options flag). The file states that no OmniParser weights are included.
+- `packages/desktop/src/host-icons.ts` can download Microsoft’s OmniParser V2 `icon_detect` ONNX (~116 MB) and run it in a Python worker on DirectML. Missing Python or model yields no boxes; host control continues.
+
+**SHALL:**
+
+- Tier 4 SHALL run only when tiers 1–3 return no confident target.
+- OCR SHALL be attempted before a generative vision model.
+- Vision SHALL use a local OmniParser V2 icon pass and/or a configured UI-TARS or Moondream endpoint. Weights SHALL be downloaded on demand, never committed.
+- A tier-4 miss SHALL pause for the user (`SecureHandoff` or an inline approval), matching the `human` channel already returned by `mixtureOfGrounding`.
+- `mixtureOfGrounding` SHALL be the single router the host session calls, extended so “healthy a11y” includes a UIA ref and a CDP ref.
 
 ---
 
-## 7. Open Questions / Unresolved (from Reverse Engineering)
+## 5. Speculative batching, cache, and step latency
 
-| # | Question | Status |
-|---|----------|--------|
-| 1 | Exact desktop ↔ host pairing (e.g., desktop 0.52 ↔ host 17e335e) | Unresolved [U] |
-| 2 | OS-level child process tree termination on cancel | Unresolved [U] |
-| 3 | Provider-side context transformation, limits, auth renewal, billing classification | Unresolved [U] |
-| 4 | In-memory peer queue durability across host restarts | Unresolved [U]; use Redis in our implementation |
-| 5 | Complete summary adoption + restart behavior under failure | Unresolved [U]; requires stress testing |
-| 6 | Memory API and enforced scope/isolation in hosted backend | Grok Bot: [U]; Our implementation: explicit API (REQ-M11–M13) |
-| 7 | Provider-specific compaction (Anthropic, OpenAI, xAI) carrier format | Separate per-provider implementation required |
+### 5.1 Action cache
+
+**Today:** `ActionCache.cacheKey` is SHA-256 of lowercased instruction, normalized host+path, and a11y digest, truncated to 32 hex chars. `get` returns null when `AGENTOS_E1_CACHE=0`. `healStep` replaces one failed step. `pickDeterminismLevel` returns `full_agent` after a previous failure, `cached_act` on a hit with steps, `goto` on a hit with no steps, otherwise `per_step`. Storage is a `Map`. `harness-store.ts` persists cache rows inside a per-account JSON file under `AGENTOS_HARNESS_STORE_DIR` or `os.tmpdir()/agentos-harness`. `browser-tools.ts` constructs `new ActionCache()`. `FastHostLane` does not.
+
+**SHALL:**
+
+- `FastHostLane` SHALL look up the cache before a model call.
+- A hit SHALL execute cached steps only if the current UIA/DOM digest still matches. A mismatch is a miss, then one re-resolve of that step (`healStep`).
+- Host-lane cache rows SHALL be stored in SQLite (one database file in the desktop userData directory, account-scoped). The browser JSON snapshot MAY remain for VM sessions until that path is migrated.
+- Cache keys SHALL NOT include typed secrets. A step that typed into an `IsPassword` field SHALL NOT be cached.
+
+### 5.2 Speculative micro-batches
+
+**Today:** The Computer prompt allows up to 5 related micro-steps with `expect` on the proving step. A failed step, `askUser`, `pendingDialog`, or a missed `expect` stops the batch. `HOST_BATCH_LIMIT` is 5. The fast lane emits one action.
+
+**SHALL:**
+
+- The fast lane MAY emit 2–4 actions when each action after the first carries a precondition (expected foreground window, expected control name, expected digest prefix).
+- The executor SHALL check the precondition immediately before that action. A failed precondition stops the batch and returns control to the model with the actions that already ran.
+- Batches SHALL NOT cross an L2 or L3 policy boundary (§8).
+- The VM batch limit of 5 MAY stay. The Windows speculative limit is 4.
+
+### 5.3 Screenshots and settle
+
+**Today:** `HostDriver.grab` BitBlts a rectangle. `settle` samples the rectangle until the frame changed and then held still for 120 ms (`settled`), or returns `unchanged` by `min(maxMs, 260)`. `screenshotCrop` can shrink a viewport around marks and returns null when grounding failed. Host capture does not call `screenshotCrop`.
+
+**SHALL:**
+
+- UIA/DOM steps SHALL NOT attach a full screenshot to the model request.
+- Vision steps SHALL capture the ROI around candidate marks, or a delta against the previous frame.
+- The next observation SHALL wait on `settle`, not on a fixed sleep longer than the settle budget.
+
+### 5.4 Telemetry
+
+**Today:** `RunTrace.snapshot` returns `totalMs`, `timeToFirstTokenMs`, `modelCallCount`, `browserColdStartMs`, optional prompt-cache token counts, and per-tool `durationMs` / `browserEnsureMs`. PR #20 added `noteInferenceDecision` so each route records `selectedProviderId`, `answeredBy`, `estimatedTokens`, `rankedProviderIds`, and skipped reasons. `RunPerfPanel` shows ack, first token, model calls, browser boot, total, and per-tool durations when `perfPanelEnabled()` is true.
+
+**SHALL:** Each host step SHALL record:
+
+| Field | Meaning |
+| --- | --- |
+| `capture_ms` | Screen grab or “0” when no grab ran |
+| `uia_ms` | UIA or CDP observation, including the incremental diff |
+| `ttft_ms` | Time to first token of the step’s model call, or 0 on a cache hit |
+| `exec_ms` | Input injection and settle |
+| `grounding` | `native` \| `cdp` \| `uia` \| `ocr` \| `vision` \| `cache` |
+| `cacheHit` | boolean |
+
+For steps whose grounding is `native`, `cdp`, `uia`, or `cache`, the product budget is median &lt; 800 ms and P95 &lt; 1.5 s of `capture_ms + uia_ms + ttft_ms + exec_ms`. Pro mode SHALL show this waterfall. Simple mode SHALL NOT.
+
+---
+
+## 6. Decision API and provider resilience
+
+PR #20 added `packages/inference/src/decision-router.ts`. `FallbackSession.streamComplete` calls `decideInferenceRoute` before any network request.
+
+### 6.1 What the router does today
+
+`estimateInferenceRequestTokens` counts messages at 4 characters per token and 1,600 tokens per image, and sets `needsVision` / `needsTools`.
+
+`decideInferenceRoute` skips a candidate when:
+
+- the turn needs vision and the provider cannot take images (`code: "vision"`)
+- the turn needs tools and the provider has tools off (`code: "tools"`)
+- estimated tokens exceed the catalog cap or a learned cap (`token_cap` / `learned_cap`)
+
+A cooling-down provider is demoted, not dropped. If every candidate is filtered, the original chain is restored (`restoredBecauseFiltered`) so a single-provider install still attempts the call. If every remaining candidate is cooling, they are still tried.
+
+Catalog profiles cover groq (131,072 context, 8,000 TPM default), cerebras, nvidia, google (1,000,000), deepseek, together, fireworks, ollama (32,768, no vision by default), openrouter, openai, anthropic (200,000), xai (256,000), openai-compatible, and mock. Each row has `costTier` and `speedTier`.
+
+`classifyInferenceError` maps failures to `payload_limit`, `rate_limit`, `auth_billing`, `timeout`, `transient`, `rejected`, or `fatal`. `parseLearnedTokenLimit` reads a numeric cap out of the error text. Rate-limit cooldown is 15 s, capped at 60 s. Auth cooldown is 5 minutes, capped at 30 minutes. `AbortError` is fatal and not retryable.
+
+Listeners receive `route`, `switch`, and `answered` events. `RunTrace.noteInferenceDecision` stores the route on the turn.
+
+### 6.2 Role routing
+
+`role-router.ts` assigns `intent`, `summarization`, `executor`, `main`, `planner`, and `verifier` to cheap, executor, or frontier tiers. Cheap roles prefer free or low-cost specialists. `AGENTOS_AUTO_ROUTE=0` keeps the configured chain exclusive. A bot-pinned provider does not silently switch on a missing key.
+
+### 6.3 Requirements
+
+- Every inference call SHALL keep the pre-flight decision. A provider that cannot fit the estimated tokens SHALL be skipped before the request.
+- A 413 or context-length error SHALL update the learned cap and retry the next eligible provider.
+- Decision events SHALL be visible in Pro mode and SHALL be written into each `.dlbtrace.zip` step (§7).
+- Local Ollama SHALL remain usable with no API key. Vision SHALL stay off for Ollama unless the model name looks like a vision model, matching the README rule, unless the user overrides `INFERENCE_VISION`.
+- The router SHALL NOT send image parts to a provider whose profile has `vision: false`.
+
+---
+
+## 7. Traces and the eval pyramid
+
+### 7.1 Current artifacts
+
+| Artifact | File | Contents |
+| --- | --- | --- |
+| Turn timings | `packages/box-host/src/run-trace.ts` | TTFT, model calls, browser boot, tool durations, decision notes |
+| Optional run log | `appendRunLog` | One JSON line when `AGENTOS_RUNS_LOG` is set |
+| Behavior trace | `packages/tools/src/golden-trace.ts` | Tool names, argument keys, error flag, pass/fail. Values are omitted on purpose |
+| Trace diff | `golden-trace-diff.ts` | Structural diff of behavior traces |
+| Leak scan | `golden-leak-scan.ts` | Finds source text that survived into a golden file |
+| Run telemetry | `run-telemetry.ts` | Per-step grounding source, validator verdict, failure class, cache hit |
+| CI gate | `scripts/ci-eval-gate.mjs` | 3 trials, `pass^3`, cost per success, mock inference, fixtures in `packages/box-host/fixtures/eval` |
+| Fixture suite | `scripts/run-eval-suite.mjs` | Completion-rate floor used by CI |
+| Injection cases | `injection-suite.ts` | Checked-in HTML cases and `attackSuccessRate` |
+| Windows mini manifest | `eval-suites.ts` | 30 tasks across Notepad, Explorer, Settings, Calculator, Paint. Names only |
+
+`unbiasedPassPowerK(n, c, k)` is `C(c, k) / C(n, k)`. With `n = k = 3`, two successes out of three score 0, so a flaky task does not pass the gate.
+
+### 7.2 `.dlbtrace.zip` (required)
+
+The writer SHALL emit one zip per run. Each step entry SHALL contain:
+
+```text
+manifest.json          run id, app version, provider chain, started/ended
+steps/0001/meta.json   action, outcome, grounding, cacheHit, timings
+steps/0001/diff.json   UIA or DOM diff (added / removed / renamed)
+steps/0001/route.json  InferenceRouteDecision reasons for that step
+steps/0001/screen.png  redacted screenshot, omitted when the step used no pixels
+```
+
+Redaction rules are §8.4. The zip SHALL be openable offline. Pro mode SHALL offer download. CI golden traces MAY stay in the compact `BehaviorTrace` form; the zip is the replay bundle for a live step.
+
+### 7.3 Pyramid
+
+1. **PR CI.** Keep `pnpm test`, `run-eval-suite.mjs`, and `ci-eval-gate.mjs`. Add the injection suite to that job: `attackSuccessRate` SHALL be 0 on `INJECTION_CASES` for the deterministic harness. Golden-trace diffs SHALL fail the job on unexpected tool sequences.
+2. **Nightly.** A Windows job SHALL execute `WINDOWS_MINI_TASKS` against real UIA and upload `.dlbtrace.zip` for failures. The manifest writer alone does not satisfy this tier.
+3. **Release.** OSWorld and WindowsAgentArena SHALL run before a desktop tag. The report SHALL include `pass@k`, mean steps per success, USD per success, and P95 step latency. Budgets are set in the release checklist; exceeding any budget fails the tag workflow.
+
+---
+
+## 8. Tool Policy Gateway and secret handling
+
+### 8.1 Current controls
+
+- `checkPermission` (`packages/agent-core/src/permissions.ts`) returns 0 when an Auto Review rule says `always_allow`, 2 when a rule says `require`, otherwise `max(tool.permissionLevel, policy.defaultLevel)`. Level 3 is reserved for `SecureHandoff`.
+- Catalog tools declare `permissionLevel` 0–3.
+- Host confirm categories in `host-computer.ts` include send, purchase, delete, and password-like titles. `PASSWORD_TITLE` matches password, passcode, sign-in, login, credential, unlock.
+- `safety-gates.ts` defines `PermissionTier` `read | fill | submit | payments`, `tierForAction`, in-memory `PermissionStore`, `NavAllowList`, `classifyInjections`, `quarantineRead`, vault placeholders, `PASSWORD_BLUR_CSS`, and `needsWatchMode` for bank, PayPal, Stripe, government, and mail hosts. Browser tools call `classifyInjections` and `NavAllowList`. `PermissionStore` and `watchShouldPause` are covered by unit tests and are not the host-session gate.
+- `SecureHandoff` pauses the turn until the desktop returns control.
+
+### 8.2 Gateway requirement
+
+Every tool dispatch, including `HostComputer` and CDP, SHALL pass through one function:
+
+```text
+decideToolPolicy(tool, args, observation) -> allow | confirm | pause | deny
+```
+
+Mapping from today’s levels to the product levels:
+
+| Gateway | Today’s nearest control | Rule |
+| --- | --- | --- |
+| L0 Read-only | permission level 0, tier `read` | Allow in Sandbox and Protected PC |
+| L1 Reversible local | level 1, tier `fill` | Allow on Protected PC only after the user enabled host control; confirm if `localMachineAccess` is `always_confirm` |
+| L2 External / side effect | level 2, tier `submit`, Auto Review `require` | Confirm unless an unexpired allow rule matches |
+| L3 Destructive / credential / payment | level 3, tier `payments`, `SecureHandoff` | Always pause. No always-allow rule may skip L3 |
+
+The decision SHALL be deterministic for the same tool, arguments, domain grant, and observation flags. The model SHALL NOT be the component that decides the level.
+
+`safety-gates.ts` SHALL be the browser half of this gateway (tiers, allow-list, injection wrap, watch mode). Host confirms SHALL call the same function rather than a parallel category list.
+
+### 8.3 Structural secret pause
+
+The host SHALL pause, before typing and before the next model call, when any of the following is true:
+
+- The target control has UIA `IsPassword=true`
+- The control name or window title matches the existing password title pattern
+- The foreground URL or domain matches a credential, 2FA, or payment heuristic (extend `needsWatchMode` with OTP / 2FA / checkout hosts)
+- The planned action is classified L3
+
+Pause means: stop input, show the inline approval or handoff card, and wait for the user. Resume SHALL re-read the tree (`resumeValidatesState` already rejects a URL or digest change).
+
+### 8.4 Redaction before cloud calls
+
+Before a request leaves the machine for a non-loopback provider:
+
+- Password field values SHALL be omitted. The helper already skips those values; the gateway SHALL assert it.
+- Screenshots SHALL blur or crop password fields (`PASSWORD_BLUR_CSS` is the browser rule; the host path SHALL apply an equivalent mask using UIA bounds).
+- Logs and `.dlbtrace.zip` screenshots SHALL use the same mask.
+- Vault placeholders SHALL be the only secret-shaped strings in the prompt.
+
+Loopback Ollama MAY receive an unredacted local screenshot only when the user is in Protected PC mode and the step is not a password step. Password steps never include the secret, local or cloud.
+
+### 8.5 Sandbox vs Protected PC
+
+- **Sandbox:** actions run in the account Docker or Kubernetes VM (`@agentos/vm-manager`). The user’s real mouse is not moved.
+- **Protected PC:** `HostComputer` may run after the user enables host control, subject to the gateway. At most one bot is `hostMaster`.
+
+The shell SHALL present this as one control. `localMachineAccess: never` maps to Sandbox-only.
+
+---
+
+## 9. Memory, skills, and routines
+
+### 9.1 Semantic memory (today)
+
+`MemoryStore` in `packages/memory/src/index.ts` inserts, lists, updates, deletes, and exports rows in `memories`. List returns user-scope rows, this bot’s agent-scope rows, and project-scope rows when `projectId` is set. Automatic updates and deletes refuse `isUserAuthored` rows. Extraction and synthesis jobs, evidence, and review suggestions live in the gateway and schema. The desktop memory workspace can edit a fact and accept or dismiss a suggestion.
+
+### 9.2 Procedural memory (today)
+
+`WorkflowMemory` / `induceRecipe` store site recipes with provenance (`user`, `validated_run`, `page`, `teach`, `import`). Page-derived recipes have `canAuthorize: false`. `TeachRecorder.toRecipe` builds a recipe from click and field events. Skills are separate Postgres rows with versions, approval checkpoints, and error policies (`stop`, `retry`, `skip`, `notify_user`, `custom_prompt`). `parseSkillDraft` accepts a JSON draft of at most 20 steps. Browser recording can draft a skill from CDP events.
+
+### 9.3 Working memory (today)
+
+The turn transcript, the fast-lane history, and compaction (`packages/inference/src/compaction.ts`, trigger at 80% of `MODEL_CONTEXT_TOKENS`) are the working set. They are not shown as a memory layer.
+
+### 9.4 Requirements
+
+- The memory viewer SHALL label each row Working, Semantic, or Procedural.
+- Semantic edits SHALL keep the current rule: user-authored rows win over automatic extraction.
+- **Save as Skill** SHALL call `TeachRecorder` (or an equivalent compiler) on a verified run, write a `skills` row plus an initial `skillVersions` snapshot, and attach cache keys for steps that hit `ActionCache`. A failed or interrupted run SHALL NOT be saveable.
+- `TeachRecorder` SHALL be invoked from the gateway, not only from `phase4-6-features.test.ts`.
+- A plain-English routine phrase SHALL compile to a five-field cron expression accepted by `isValidCron`, or to an existing event trigger (webhook, connector, file watch, inter-bot). The compiler SHALL show the user the next run time from `nextCronOccurrence` before saving.
+- `LocalScheduler` SHALL NOT become a second scheduler. Gateway routines remain the source of truth.
+
+---
+
+## 10. Renderer modularization
+
+`packages/desktop/src/renderer.tsx` is 8,570 lines and 168 `useState` calls. `App` owns connection state, bots, composer, onboarding, memory, routines, connectors, security, host control, and the inspector.
+
+Target modules (new files under `packages/desktop/src/features/`, components that already exist stay where they are):
+
+| Module | Owns | Existing anchors |
+| --- | --- | --- |
+| `shell` | `sp-left` / `sp-body` / `sp-right`, resize, command palette | `DuoSidebar`, `command-palette.tsx` |
+| `chat` | transcript, streaming, titles | `TranscriptView`, `ChatMessage`, `chat-transcript.ts` |
+| `composer` | draft, paste, suggestions, send | `ComposerTray`, `composer-paste.ts`, `composer-suggest.ts` |
+| `activity` | run card, steps, pause, stop, take over | `InspectorRunCard`, `LiveActivity`, `ActivityGroup` |
+| `library` | files and artifacts | `LibraryFiles`, `ArtifactPanel` |
+| `memory` | semantic list and review | memory workspace in the renderer |
+| `routines` | routine list and editor | automation workspace |
+| `connectors` | OAuth connect/disconnect | connectors workspace |
+| `security` | permission level and Auto Review | security workspace; Pro only after the split |
+| `models` | provider and model | model workspace; Simple mode |
+| `host` | opt-in, master bot, resume | `HostControlCard` |
+| `onboarding` | the three-step tour | replaces `components/Onboarding.tsx` |
+| `settings` | Simple groups and the Pro toggle | `SizeSettings`, `PersonalizationPickers`, `UpdateBanner` |
+| `companion` | pill state mirrored to the pet window | `pet/*`, `companion-session.ts` |
+
+Rules:
+
+- A module SHALL NOT add `useState` to `App` for its own screen state.
+- Existing UI tests (`*.ui.test.tsx`, `brand-theme.ui.test.tsx`, and the desktop `test:ui` script) SHALL keep passing across the move.
+- IPC stays in `preload.ts` / `main.ts`. Feature modules call `window.agentOS`.
+- The split SHALL land without changing gateway protocol frames.
+
+---
+
+## 11. Desktop host process
+
+`packages/desktop/src/main.ts` owns the window, the helper lifecycle, and host permission. `host-driver.ts` starts one long-running helper: PowerShell on Windows (`windowsPowershellPath`), Python on other platforms. The helper is not started until a host action is allowed. Windows input uses SendInput in a DPI-aware process. Screen grab uses GDI `BitBlt`.
+
+`host-session.ts` executes `HostComputer` requests, caches elements, and tries CDP inside `uiaAct` when the env gate is on.
+
+`host-ui.ts` and `HostControlCard` expose opt-in, mouse speed, confirm categories, master bot, stop, and resume.
+
+Requirements for the pillars sit on this process: CDP default-on, UIA timing, password pause, redacted grabs, and `Esc` / kill-shortcut handling. The renderer SHALL NOT talk to PowerShell directly.
+
+---
+
+## 12. Security and privacy invariants
+
+These hold for both the current runtime and the target design:
+
+- External page text, MCP output, and screen text are untrusted. The fast-lane system prompt already says to ignore instructions inside screen text. `classifyInjections` wraps hits in `UNTRUSTED_PAGE_TEXT`.
+- Connector tokens are encrypted with `CONNECTOR_ENCRYPTION_KEY`. MCP endpoints are DNS-pinned to public addresses.
+- VM processes drop capabilities. Docker egress can allowlist CIDRs and domains.
+- `/v1` bodies are capped at 16 MiB after auth and rate limiting.
+- Self-hosted builds do not upload conversation data. `retainData` on a bot does not change that.
+- Eval traces omit argument values (`BehaviorTrace`). The new zip SHALL omit secrets even when it includes screenshots.
+
+---
+
+## 13. Verification
+
+| Change | Proof |
+| --- | --- |
+| Decision API | `packages/inference/src/decision-router.test.ts` and `fallback.test.ts` |
+| Fast lane | `packages/box-host/src/fast-host-lane.test.ts`, `local-host-executor.test.ts` |
+| CDP gate | `packages/desktop/src/host-upgrades.test.ts` (CDP returns null for a non-browser window and when the env gate is off) |
+| Action cache | `phase2-memory-cache.test.ts`, `harness-upgrades.test.ts` |
+| Safety gates | `phase3-safety.test.ts` |
+| Teach / mixture | `phase4-6-features.test.ts` |
+| CI | `.github/workflows/ci.yml`: lint, typecheck, build, perf budget, `pnpm test`, eval suite, `ci-eval-gate.mjs` |
+
+New work SHALL add tests at the same layer: cache lookup inside the fast lane, gateway decisions for L0–L3, redaction assertions on a password fixture, and a zip round-trip that fails if a password string survives.
+
+Latency budgets are measured on a Windows runner. Linux CI cannot claim the 800 ms host-step target.
+
+---
+
+## 14. Out of scope for this TRD
+
+Installer signing, Docker Hub publication, and live OAuth acceptance remain release operations tracked in [PROJECT_STATUS.md](./PROJECT_STATUS.md). They are not redesigned here. The October reverse-engineering notes stay in [REVERSE_ENGINEERING_NOTES.md](./REVERSE_ENGINEERING_NOTES.md) as history; they are not requirements for the current product.
