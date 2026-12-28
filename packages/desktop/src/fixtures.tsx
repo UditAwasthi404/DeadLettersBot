@@ -3,32 +3,25 @@ import { type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ActivityGroup } from "./components/ActivityGroup.tsx";
 import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
-import { DuoSidebar } from "./components/DuoSidebar.tsx";
-import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
-import { Onboarding } from "./components/Onboarding.tsx";
-import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
+import { ChatMessage, type ChatMessageData } from "./components/ChatMessage.tsx";
 import { ComposerSuggest } from "./components/ComposerSuggest.tsx";
 import { ComposerTray } from "./components/ComposerTray.tsx";
-import { ChatMessage, type ChatMessageData } from "./components/ChatMessage.tsx";
+import { DuoSidebar } from "./components/DuoSidebar.tsx";
 import { FileCard } from "./components/FileCard.tsx";
+import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
 import { LiveActivity } from "./components/LiveActivity.tsx";
+import { Onboarding } from "./components/Onboarding.tsx";
+import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import "@radix-ui/themes/styles.css";
 import "./style.css";
-import "./design/personalization.css";
-import "./design/themes.css";
-import "./design/liquid-glass.css";
-import "./design/ultron.css";
 import "./design/tokens.css";
-import "./design/glass.css";
+import "./design/dlb-layout.css";
+import "./design/dlb-theme.css";
 import "./shell.css";
 import "./design/window-chrome.css";
 import "./components.css";
-import "./grok.css";
-import "./duo.css";
 import "./sidebar.css";
-import "./design/spotify.css";
-import "./design/google.css";
 import "./design/fixtures.css";
 import "./design/live-steps.css";
 import "./design/composer-paste.css";
@@ -38,9 +31,23 @@ import "./design/inspector-run.css";
 import "./design/sidebar-rows.css";
 import "./design/composer-send.css";
 import "./design/onboarding.css";
-import "./design/monochrome-tokens.css";
+import "./design/product.css";
+import "./design/dlb-theme.css";
 
-const SCENES = ["empty", "streaming", "long", "tools", "links", "error", "offline", "attachments", "inspector", "sidebar", "send", "onboard"] as const;
+const SCENES = [
+  "empty",
+  "streaming",
+  "long",
+  "tools",
+  "links",
+  "error",
+  "offline",
+  "attachments",
+  "inspector",
+  "sidebar",
+  "send",
+  "onboard",
+] as const;
 
 type Scene = (typeof SCENES)[number];
 
@@ -189,72 +196,72 @@ function SceneBody({ scene }: { scene: Scene }) {
   if (scene === "tools") {
     return (
       <div className="fixture-split">
-      <Thread>
-        <ChatMessage
-          item={{
-            id: "u-tools",
-            role: "user",
-            content: "What is the score of IND vs SL today?",
-            createdAt: new Date().toISOString(),
-          }}
-          index={0}
-          botName="DeadLetterBot"
-          onDecide={noop}
-          onError={noop}
-        />
-        <ActivityGroup steps={TOOL_STEPS} status="done" durationMs={19_000} defaultOpen />
-        <ChatMessage
-          item={{
-            id: "a-tools",
-            role: "assistant",
-            content:
-              "India are **142/3** after 28 overs. [1] Sri Lanka need 87 from 22 overs.\n\n| | Score | Overs |\n| --- | --- | --- |\n| India | 142/3 | 28.0 |\n| Sri Lanka | target 229 | — |",
-            createdAt: new Date().toISOString(),
-          }}
-          index={2}
-          botName="DeadLetterBot"
-          heading
-          sources={[
-            {
-              title: "Live score",
-              url: "https://www.espncricinfo.com/live",
-              host: "espncricinfo.com",
-            },
-          ]}
-          canOpenSteps
-          onDecide={noop}
-          onError={noop}
-        />
-        <FileCard
+        <Thread>
+          <ChatMessage
+            item={{
+              id: "u-tools",
+              role: "user",
+              content: "What is the score of IND vs SL today?",
+              createdAt: new Date().toISOString(),
+            }}
+            index={0}
+            botName="DeadLetterBot"
+            onDecide={noop}
+            onError={noop}
+          />
+          <ActivityGroup steps={TOOL_STEPS} status="done" durationMs={19_000} defaultOpen />
+          <ChatMessage
+            item={{
+              id: "a-tools",
+              role: "assistant",
+              content:
+                "India are **142/3** after 28 overs. [1] Sri Lanka need 87 from 22 overs.\n\n| | Score | Overs |\n| --- | --- | --- |\n| India | 142/3 | 28.0 |\n| Sri Lanka | target 229 | — |",
+              createdAt: new Date().toISOString(),
+            }}
+            index={2}
+            botName="DeadLetterBot"
+            heading
+            sources={[
+              {
+                title: "Live score",
+                url: "https://www.espncricinfo.com/live",
+                host: "espncricinfo.com",
+              },
+            ]}
+            canOpenSteps
+            onDecide={noop}
+            onError={noop}
+          />
+          <FileCard
+            file={{
+              name: "ind-sl-score.pdf",
+              path: "/home/agent/ind-sl-score.pdf",
+              sizeBytes: 48211,
+              mimeType: "application/pdf",
+              attachmentId: "22222222-2222-2222-2222-222222222222",
+            }}
+            baseUrl=""
+            token=""
+            botId=""
+            onError={noop}
+          />
+        </Thread>
+        <ArtifactPanel
           file={{
-            name: "ind-sl-score.pdf",
-            path: "/home/agent/ind-sl-score.pdf",
-            sizeBytes: 48211,
-            mimeType: "application/pdf",
-            attachmentId: "22222222-2222-2222-2222-222222222222",
+            name: "ind-sl-score.md",
+            path: "/home/agent/ind-sl-score.md",
+            sizeBytes: 128,
+            mimeType: "text/markdown",
+            attachmentId: "33333333-3333-3333-3333-333333333333",
           }}
           baseUrl=""
           token=""
           botId=""
+          previewText={"# Score\n\nIndia are **142/3** after 28 overs.\n\nSource: ESPNcricinfo."}
+          onClose={noop}
           onError={noop}
+          onNotice={noop}
         />
-      </Thread>
-      <ArtifactPanel
-        file={{
-          name: "ind-sl-score.md",
-          path: "/home/agent/ind-sl-score.md",
-          sizeBytes: 128,
-          mimeType: "text/markdown",
-          attachmentId: "33333333-3333-3333-3333-333333333333",
-        }}
-        baseUrl=""
-        token=""
-        botId=""
-        previewText={"# Score\n\nIndia are **142/3** after 28 overs.\n\nSource: ESPNcricinfo."}
-        onClose={noop}
-        onError={noop}
-        onNotice={noop}
-      />
       </div>
     );
   }

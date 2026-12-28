@@ -1,4 +1,5 @@
 @import "./legacy-tokens.css";
+@import "./dlb-tokens.css";
 @import "@fontsource-variable/figtree/index.css";
 @import "@fontsource-variable/jetbrains-mono/index.css";
 
@@ -9,9 +10,9 @@
 
 :root {
   /* Surfaces — one neutral scale, accent stays in the brand layer */
-  --bg-base: #101114;
-  --bg-panel: #16181e;
-  --bg-card: #1c1e26;
+  --bg-base: var(--dlb-bg);
+  --bg-panel: var(--dlb-surface-solid);
+  --bg-card: var(--dlb-surface-solid);
   --bg-card-hover: #2a2d38;
   --bg-row-hover: #24262f;
   --bg-elevated: #22242d;
@@ -24,12 +25,12 @@
   --surface-specular: rgba(255, 255, 255, 0.05);
 
   /* Typography inks */
-  --text-base: #f4f4f5;
+  --text-base: #f2f2f2;
   --text-subdued: #c6c8d0;
-  --text-muted: #9aa0ab;
+  --text-muted: #7a7a7a;
 
-  /* Indigo accent — readable on near-black, not a toy blue */
-  --accent: #9aa8ff;
+  /* One accent from the 2027 token set */
+  --accent: var(--dlb-accent);
   --accent-hover: #c3ccff;
   --accent-press: #7d8ef5;
   --accent-contrast: #16182a;
@@ -50,16 +51,16 @@
   --info: #8ab4f8;
 
   /* Hairlines & focus */
-  --border-subtle: rgba(227, 232, 239, 0.09);
-  --border-strong: rgba(227, 232, 239, 0.2);
-  --focus-ring-color: #9aa8ff;
+  --border-subtle: var(--dlb-hairline);
+  --border-strong: var(--dlb-hairline-strong);
+  --focus-ring-color: var(--dlb-focus);
 
   /* Component-specific surfaces */
-  --user-bubble-bg: #243046;
-  --user-bubble-border: rgba(168, 199, 250, 0.18);
+  --user-bubble-bg: var(--dlb-surface-selected);
+  --user-bubble-border: var(--dlb-hairline);
   --progress-track: #343b4a;
-  --composer-bg: #202531;
-  --composer-max: 768px;
+  --composer-bg: var(--dlb-surface);
+  --composer-max: var(--dlb-composer-max);
   --scrollbar-thumb: rgba(232, 234, 237, 0.24);
   --scrollbar-thumb-hover: rgba(232, 234, 237, 0.38);
 
@@ -135,9 +136,9 @@
   /* Tight product radii. Pills stay for status chips only. */
   --r-xs: 4px;
   --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
+  --r-md: var(--dlb-radius-md);
+  --r-lg: var(--dlb-radius-lg);
+  --r-xl: var(--dlb-radius-xl);
   --r-2xl: 20px;
   --r-pill: 9999px;
   --r-full: 9999px;
@@ -150,7 +151,7 @@
   --font: var(--font-body);
   --mono: var(--font-mono);
 
-  --font-scale: 1.3;
+  --font-scale: 1;
   --fs-11: calc(11px * var(--font-scale));
   --fs-12: calc(12px * var(--font-scale));
   --fs-13: calc(13px * var(--font-scale));
@@ -310,9 +311,9 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-base: #f6f6f7;
-  --bg-panel: #ffffff;
-  --bg-card: #ffffff;
+  --bg-base: var(--dlb-bg);
+  --bg-panel: var(--dlb-surface-solid);
+  --bg-card: var(--dlb-surface-solid);
   --bg-card-hover: #ececef;
   --bg-row-hover: #f3f3f5;
   --bg-elevated: #ffffff;
@@ -324,11 +325,11 @@
   --surface-glass-strong: rgba(255, 255, 255, 0.96);
   --surface-specular: rgba(255, 255, 255, 0.8);
 
-  --text-base: #18181b;
-  --text-subdued: #3f3f46;
-  --text-muted: #71717a;
+  --text-base: #161616;
+  --text-subdued: #5c5c5c;
+  --text-muted: #7a7a7a;
 
-  --accent: #3b4fd8;
+  --accent: var(--dlb-accent);
   --accent-hover: #2f3eb8;
   --accent-press: #24328f;
   --accent-contrast: #ffffff;

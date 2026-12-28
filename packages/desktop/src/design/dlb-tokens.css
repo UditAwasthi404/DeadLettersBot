@@ -1,0 +1,93 @@
+/*
+  DeadLettersBot 2027 design tokens.
+  Hex values live here so component stylesheets stay token-pure.
+*/
+
+:root[data-theme="dark"],
+:root:not([data-theme="light"]) {
+  --dlb-bg: #111111;
+  --dlb-bg-raised: #141414;
+  --dlb-surface: rgba(22, 22, 22, 0.78);
+  --dlb-surface-solid: #161616;
+  --dlb-surface-hover: rgba(255, 255, 255, 0.06);
+  --dlb-surface-selected: rgba(255, 255, 255, 0.09);
+  --dlb-surface-press: rgba(255, 255, 255, 0.12);
+
+  --dlb-text: #f2f2f2;
+  --dlb-text-secondary: #a3a3a3;
+  --dlb-text-muted: #7a7a7a;
+  --dlb-text-faint: #5c5c5c;
+
+  --dlb-hairline: rgba(255, 255, 255, 0.08);
+  --dlb-hairline-strong: rgba(255, 255, 255, 0.14);
+  --dlb-focus: rgba(255, 255, 255, 0.42);
+
+  --dlb-accent: #e8e8e8;
+  --dlb-accent-ink: #111111;
+  --dlb-live: #7dcea0;
+  --dlb-warn: #e0b15a;
+  --dlb-danger: #e07a72;
+
+  --dlb-blur: 28px;
+  --dlb-blur-strong: 40px;
+  --dlb-saturate: 1.15;
+
+  --dlb-radius-sm: 10px;
+  --dlb-radius-md: 14px;
+  --dlb-radius-lg: 16px;
+  --dlb-radius-xl: 18px;
+  --dlb-radius-pill: 999px;
+
+  --dlb-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
+  --dlb-shadow-float: 0 18px 48px rgba(0, 0, 0, 0.42);
+  --dlb-shadow-composer: 0 12px 40px rgba(0, 0, 0, 0.36);
+
+  --dlb-space-1: 4px;
+  --dlb-space-2: 8px;
+  --dlb-space-3: 12px;
+  --dlb-space-4: 16px;
+  --dlb-space-5: 24px;
+  --dlb-space-6: 32px;
+  --dlb-space-7: 48px;
+
+  --dlb-composer-max: 768px;
+  --dlb-sidebar: 280px;
+  --dlb-inspector: 320px;
+}
+
+:root[data-theme="light"] {
+  --dlb-bg: #f4f4f2;
+  --dlb-bg-raised: #fafaf8;
+  --dlb-surface: rgba(255, 255, 255, 0.78);
+  --dlb-surface-solid: #ffffff;
+  --dlb-surface-hover: rgba(17, 17, 17, 0.05);
+  --dlb-surface-selected: rgba(17, 17, 17, 0.08);
+  --dlb-surface-press: rgba(17, 17, 17, 0.12);
+  --dlb-text: #161616;
+  --dlb-text-secondary: #5c5c5c;
+  --dlb-text-muted: #7a7a7a;
+  --dlb-text-faint: #9a9a9a;
+  --dlb-hairline: rgba(17, 17, 17, 0.08);
+  --dlb-hairline-strong: rgba(17, 17, 17, 0.14);
+  --dlb-focus: rgba(17, 17, 17, 0.36);
+  --dlb-accent: #161616;
+  --dlb-accent-ink: #f4f4f2;
+  --dlb-shadow-card: 0 8px 28px rgba(17, 17, 17, 0.08);
+  --dlb-shadow-float: 0 18px 48px rgba(17, 17, 17, 0.12);
+  --dlb-shadow-composer: 0 12px 40px rgba(17, 17, 17, 0.1);
+}
+
+:root {
+  --dlb-font: "Figtree Variable", Figtree, "Segoe UI", sans-serif;
+  --dlb-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --dlb-type-caption: 12px;
+  --dlb-type-label: 13px;
+  --dlb-type-body: 15px;
+  --dlb-type-title: 17px;
+  --dlb-type-display: 22px;
+  --dlb-leading-body: 1.5;
+  --dlb-leading-tight: 1.3;
+  --dlb-weight-regular: 450;
+  --dlb-weight-medium: 560;
+  --dlb-weight-semibold: 640;
+}

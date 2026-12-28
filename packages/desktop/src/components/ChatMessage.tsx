@@ -12,6 +12,7 @@ import {
 } from "../message-actions.ts";
 import { messageLinks, openInBrowser, webUrl } from "../links.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { ApprovalCard } from "./ApprovalCard.tsx";
 import { LinkActions, LinkedText } from "./ExternalLink.tsx";
 
 export type ChatFileData = {
@@ -162,21 +163,13 @@ function ChatMessageView({
             <LinkedText text={item.content} onError={onError} />
           </pre>
           {item.approval && (
-            <div className="approval-actions">
-              <Button
-                type="button"
-                className="primary"
-                onClick={() => onDecide(item, "allow_once")}
-              >
-                Allow once
-              </Button>
-              <Button type="button" onClick={() => onDecide(item, "always_allow")}>
-                Always allow
-              </Button>
-              <Button type="button" className="deny" onClick={() => onDecide(item, "deny")}>
-                Deny
-              </Button>
-            </div>
+            <ApprovalCard
+              action={item.content}
+              description="This agent is paused until you allow or deny the action."
+              permissionLevel={item.approval.permissionLevel}
+              onAllow={() => onDecide(item, "allow_once")}
+              onDeny={() => onDecide(item, "deny")}
+            />
           )}
         </details>
       </article>

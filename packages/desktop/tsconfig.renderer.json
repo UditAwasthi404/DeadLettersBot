@@ -18,7 +18,9 @@
     "src/i18n/**/*.ts",
     "src/design/**/*.ts",
     "src/components/**/*.tsx",
-    "src/components/**/*.ts"
+    "src/components/**/*.ts",
+    "src/features/**/*.ts",
+    "src/features/**/*.tsx"
   ],
   "exclude": ["src/**/*.ui.test.ts", "src/**/*.ui.test.tsx", "src/**/*.test.ts"]
 }

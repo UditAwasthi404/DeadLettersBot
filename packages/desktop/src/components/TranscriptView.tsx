@@ -8,7 +8,7 @@ import { FileCard } from "./FileCard.tsx";
 import { LiveActivity } from "./LiveActivity.tsx";
 
 /** Only window very long transcripts; under this, render every row. */
-const VIRTUALIZE_AFTER = 200;
+const VIRTUALIZE_AFTER = 80;
 const ROW_HEIGHT = 72;
 
 type TranscriptViewProps = {
