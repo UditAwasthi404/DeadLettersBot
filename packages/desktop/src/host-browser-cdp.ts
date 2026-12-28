@@ -1,10 +1,12 @@
 /**
- * Opt-in Playwright CDP attach for a focused Chrome/Edge started with a debugging port.
- * Off unless AGENTOS_HOST_BROWSER_CDP=1 and AGENTOS_HOST_BROWSER_CDP_URL is set.
+ * Default-on Playwright CDP attach for a focused Chrome/Edge window.
+ * Set AGENTOS_HOST_BROWSER_CDP=0 to disable. A fixed debugging URL is optional.
  */
 
+export const HOST_CDP_PORTS = [9222, 9229, 9333] as const;
+
 export function hostBrowserCdpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.AGENTOS_HOST_BROWSER_CDP === "1" && Boolean(env.AGENTOS_HOST_BROWSER_CDP_URL?.trim());
+  return env.AGENTOS_HOST_BROWSER_CDP !== "0";
 }
 
 export function hostBrowserCdpUrl(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -23,6 +25,26 @@ export function looksLikeChromiumWindow(title: string, app = ""): boolean {
   );
 }
 
+export async function discoverHostBrowserCdpUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const fixed = hostBrowserCdpUrl(env);
+  if (fixed) return fixed;
+  for (const port of HOST_CDP_PORTS) {
+    const endpoint = `http://127.0.0.1:${port}`;
+    try {
+      const response = await fetchImpl(`${endpoint}/json/version`, {
+        signal: AbortSignal.timeout(250),
+      });
+      if (response.ok) return endpoint;
+    } catch {
+      // Try the next candidate port.
+    }
+  }
+  return null;
+}
+
 export interface HostCdpAction {
   action: "click" | "type" | "snapshot";
   element?: string;
@@ -36,8 +58,10 @@ export async function tryHostBrowserCdp(
 ): Promise<{ ok: boolean; summary: string; outline?: string } | null> {
   if (!hostBrowserCdpEnabled(env)) return null;
   if (!looksLikeChromiumWindow(frontWindow)) return null;
-  const endpoint = hostBrowserCdpUrl(env);
-  if (!endpoint) return null;
+  const endpoint = await discoverHostBrowserCdpUrl(env);
+  if (!endpoint) {
+    return { ok: false, summary: "No Chromium debugging port is open; falling back to UIA." };
+  }
   try {
     const { chromium } = await import("playwright");
     const browser = await chromium.connectOverCDP(endpoint);

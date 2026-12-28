@@ -1225,6 +1225,84 @@ describe("desktop bundle", () => {
     // Early-stop needs a compare capture after each mutating batch step.
     expect(captures).toBe(3);
   });
+
+  test("speculative batch stops when a precondition window does not match", async () => {
+    let seq = 0;
+    const actuator = fakeActuator({
+      capture: async (display) => {
+        seq += 1;
+        return { ...shot(display), hash: `pre-${seq}` };
+      },
+      frontWindow: async () => "Calculator",
+      elements: async () => [
+        {
+          name: "Search",
+          role: "Edit",
+          scope: "window",
+          x: 10,
+          y: 10,
+          w: 80,
+          h: 20,
+          enabled: true,
+        },
+      ],
+    });
+    const result = await executeHostRequest(
+      {
+        actions: [
+          { action: "click", element: "Search" },
+          { action: "type", element: "Search", text: "hello", expectWindow: "Notepad" },
+        ],
+      },
+      readyState({ confirmCategories: [] }),
+      actuator,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.batchStopped?.reason).toMatch(/precondition failed/);
+    expect(result.completed.length).toBeLessThan(2);
+  });
+
+  test("speculative batch stops when the UIA digest precondition misses", async () => {
+    let seq = 0;
+    const actuator = fakeActuator({
+      capture: async (display) => {
+        seq += 1;
+        return { ...shot(display), hash: `digest-${seq}` };
+      },
+      frontWindow: async () => "Wikipedia - Edge",
+      elements: async () => [
+        {
+          name: "Search",
+          role: "Edit",
+          scope: "window",
+          x: 10,
+          y: 10,
+          w: 80,
+          h: 20,
+          enabled: true,
+        },
+      ],
+    });
+    const result = await executeHostRequest(
+      {
+        actions: [
+          { action: "click", element: "Search" },
+          {
+            action: "type",
+            element: "Search",
+            text: "hello",
+            expectWindow: "Wikipedia - Edge",
+            expectDigest: "deadbeef",
+          },
+        ],
+      },
+      readyState({ confirmCategories: [] }),
+      actuator,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.batchStopped?.reason).toMatch(/digest changed/);
+    expect(result.completed.length).toBeLessThan(2);
+  });
 });
 
 function shot(display: HostDisplay) {
