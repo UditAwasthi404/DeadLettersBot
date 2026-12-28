@@ -36,6 +36,8 @@ export interface DispatcherDeps {
   /** True only for the designated master bot while this desktop has host control on. */
   hostMaster?: boolean;
   hostComputer?: (args: Record<string, unknown>) => Promise<unknown>;
+  executionMode?: "sandbox" | "protected_pc";
+  localMachineAccess?: "never" | "always_confirm" | "always_allow";
   /**
    * When set, VM browser and local-shell tools are rejected before they run.
    * Used when the turn is the user's real PC, so those tools cannot impersonate it.
@@ -47,10 +49,7 @@ const COMPUTER_MODE_BLOCKED = new Set(["FetchURL", "SearchWeb", "WriteFile", "Ap
 
 function computerModeBlock(toolName: string, computerMode: boolean | undefined): string | null {
   if (!computerMode || !COMPUTER_MODE_BLOCKED.has(toolName)) return null;
-  return (
-    `Computer mode is active: ${toolName} cannot substitute for browser/desktop steps. ` +
-    `Use Computer (navigate, new_tab, scroll, type) on the live agent screen instead.`
-  );
+  return `Computer mode is active: ${toolName} cannot substitute for browser/desktop steps. Use Computer (navigate, new_tab, scroll, type) on the live agent screen instead.`;
 }
 
 function withErrorFlag(result: unknown): { result: unknown; isError: boolean } {
@@ -99,7 +98,12 @@ export async function dispatchTool(
   deps: DispatcherDeps,
 ): Promise<ToolResult> {
   try {
-    checkPermission(tc.name, catalog, policy);
+    checkPermission(tc.name, catalog, policy, {
+      args: tc.args,
+      executionMode: deps.executionMode,
+      localMachineAccess: deps.localMachineAccess,
+      hostControlEnabled: deps.hostMaster === true,
+    });
 
     if (deps.rejectDesktopSubstitute && isVmDesktopSubstitute(tc.name)) {
       return {

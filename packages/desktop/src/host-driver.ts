@@ -142,6 +142,7 @@ function toHostElements(raw: unknown): HostElement[] {
       ...(typeof r.windowTitle === "string" && r.windowTitle ? { windowTitle: r.windowTitle } : {}),
       ...(typeof r.value === "string" && r.value ? { value: r.value } : {}),
       ...(typeof r.toggleState === "string" && r.toggleState ? { toggleState: r.toggleState } : {}),
+      ...(r.isPassword === true ? { isPassword: true } : {}),
     });
   }
   return out;
@@ -1042,6 +1043,7 @@ public class HostElement {
   public string windowTitle { get; set; }
   public string value { get; set; }
   public string toggleState { get; set; }
+  public bool isPassword { get; set; }
 }
 public static class HostUia {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -1135,7 +1137,8 @@ public static class HostUia {
         pid = ownerPid,
         windowTitle = ownerTitle,
         value = val,
-        toggleState = tog
+        toggleState = tog,
+        isPassword = e.Cached.IsPassword
       });
     }
   }

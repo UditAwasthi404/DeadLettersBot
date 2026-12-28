@@ -4,6 +4,8 @@ export interface HostUiState {
   confirmCategories: string[];
   masterBotId: string | null;
   machineId: string;
+  executionMode?: "sandbox" | "protected_pc";
+  policyRules?: unknown[];
   phase: "off" | "idle" | "controlling" | "paused";
   action: string;
   runId: string;

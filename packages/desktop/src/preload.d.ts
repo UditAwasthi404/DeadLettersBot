@@ -58,6 +58,10 @@ declare global {
         stop(): Promise<HostUiState>;
         resume(): Promise<HostUiState>;
         retry(): Promise<HostUiState>;
+        getExecutionMode(): Promise<"sandbox" | "protected_pc">;
+        setExecutionMode(mode: "sandbox" | "protected_pc"): Promise<HostUiState>;
+        getPolicyRules(): Promise<unknown>;
+        setPolicyRules(rules: unknown): Promise<unknown>;
         onStatus(handler: (state: HostUiState) => void): () => void;
         onLog(handler: (entries: HostLogUi[]) => void): () => void;
       };
@@ -82,10 +86,33 @@ declare global {
         getSettings(): Promise<PetSettings>;
         updateSettings(patch: Partial<PetSettings>): Promise<PetSettings>;
         setContext(agentId: string): Promise<void>;
-        submit(request: { prompt: string; attachments: Array<{ id: string; name: string; mimeType: string; sizeBytes: number; uri: string }> }): Promise<boolean>;
-        addAttachment(file: { name: string; mimeType: string; dataBase64: string }): Promise<{ id: string; name: string; mimeType: string; sizeBytes: number; uri: string }>;
-        decide(request: { agentId: string; runId: string; actionId: string; decision: "allow_once" | "deny" }): Promise<boolean>;
-        localDecision(choice: "allow" | "deny" | "allow_session", frame: { runId: string; actionId: string }): Promise<void>;
+        submit(request: {
+          prompt: string;
+          attachments: Array<{
+            id: string;
+            name: string;
+            mimeType: string;
+            sizeBytes: number;
+            uri: string;
+          }>;
+        }): Promise<boolean>;
+        addAttachment(file: { name: string; mimeType: string; dataBase64: string }): Promise<{
+          id: string;
+          name: string;
+          mimeType: string;
+          sizeBytes: number;
+          uri: string;
+        }>;
+        decide(request: {
+          agentId: string;
+          runId: string;
+          actionId: string;
+          decision: "allow_once" | "deny";
+        }): Promise<boolean>;
+        localDecision(
+          choice: "allow" | "deny" | "allow_session",
+          frame: { runId: string; actionId: string },
+        ): Promise<void>;
         updateRecentPrompt(prompt: string): Promise<PetSettings>;
         setExpanded(expanded: boolean): Promise<void>;
         setInteractive(interactive: boolean): Promise<void>;

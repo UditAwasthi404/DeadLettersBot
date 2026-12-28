@@ -1,5 +1,7 @@
 /** TRD §5.1 Bot + supporting approval types (BUILD_PLAN Phase 2 AutoReviewRule). */
 
+import type { PolicyRule } from "./execution.ts";
+
 export type PermissionLevel = 0 | 1 | 2 | 3;
 
 export interface AutoReviewRule {
@@ -10,6 +12,8 @@ export interface AutoReviewRule {
 export interface ApprovalPolicy {
   autoReviewRules: AutoReviewRule[];
   defaultLevel: PermissionLevel;
+  /** Declarative per-app / per-domain / per-tier allow and deny rules. */
+  policyRules?: PolicyRule[];
 }
 
 export interface BotMemorySettings {

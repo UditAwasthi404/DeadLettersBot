@@ -80,6 +80,7 @@ export interface HostControlStateFrame {
   helper?: "off" | "starting" | "running" | "failed" | "unknown";
   helperError?: string;
   updatedAt?: number;
+  executionMode?: "sandbox" | "protected_pc";
 }
 
 export interface HostControlAckFrame {
@@ -139,6 +140,8 @@ export type ClientFrame =
   | HostComputerResultFrame
   | HostControlStateFrame
   | HostComputerProgressFrame
+  | SensitiveGatePausedFrame
+  | HumanTakeoverRequiredFrame
   | RtcOfferFrame
   | RtcIceFrame
   | VoiceUtteranceFrame;
@@ -281,6 +284,22 @@ export interface SecureHandoffFrame {
   reason: string;
 }
 
+export interface SensitiveGatePausedFrame {
+  type: "sensitive_gate_paused";
+  agentId: string;
+  runId: string;
+  reason: "password" | "2fa" | "payment" | "destructive";
+  detail?: string;
+}
+
+export interface HumanTakeoverRequiredFrame {
+  type: "human_takeover_required";
+  agentId: string;
+  runId: string;
+  reason: "password" | "2fa" | "payment" | "destructive";
+  detail?: string;
+}
+
 export interface LocalExecRequestFrame {
   type: "localExecRequest";
   agentId: string;
@@ -332,6 +351,8 @@ export type ServerFrame =
   | SettledFrame
   | ErrorFrame
   | SecureHandoffFrame
+  | SensitiveGatePausedFrame
+  | HumanTakeoverRequiredFrame
   | LocalExecRequestFrame
   | HostComputerRequestFrame
   | HostControlAckFrame

@@ -60,6 +60,16 @@ export const bots = pgTable(
       .$type<{
         autoReviewRules: { actionPattern: string; mode: "require" | "always_allow" }[];
         defaultLevel: 0 | 1 | 2 | 3;
+        policyRules?: Array<{
+          id?: string;
+          effect: "allow" | "deny";
+          tier?: 0 | 1 | 2 | 3;
+          app?: string;
+          domain?: string;
+          action?: string;
+          tool?: string;
+          expiresAt?: string;
+        }>;
       }>()
       .notNull(),
     inferenceSettings: jsonb("inference_settings")

@@ -14,6 +14,8 @@ import {
   digestUiaSnapshot,
   hybridGroundingLadder,
   planSpeculativeBatch,
+  redactSecrets,
+  sensitiveStepCacheable,
   withChromiumDebuggingPort,
 } from "@agentos/tools";
 import { z } from "zod";
@@ -635,6 +637,18 @@ export class FastHostLane {
       return;
     }
     if (!ok || args.action === "screenshot" || args.action === "wait") return;
+    if (
+      !sensitiveStepCacheable({
+        action: String(args.action ?? ""),
+        windowTitle: this.frontWindow,
+        text: typeof args.text === "string" ? args.text : undefined,
+        elementName: typeof args.element === "string" ? args.element : undefined,
+        command: typeof args.command === "string" ? args.command : undefined,
+        submit: args.submit === true,
+      })
+    ) {
+      return;
+    }
     this.cache.put(key, { ...args }, this.digest());
   }
 
@@ -708,7 +722,7 @@ export class FastHostLane {
       .join("\n\n");
     return [
       { role: "system", content: FAST_HOST_SYSTEM },
-      { role: "user", content: body },
+      { role: "user", content: redactSecrets(body) },
     ];
   }
 }

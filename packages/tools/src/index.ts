@@ -168,6 +168,29 @@ export {
   lowConfidenceFork,
   tierForAction,
 } from "./safety-gates.ts";
+export {
+  classifyToolTier,
+  decideToolPolicy,
+  policyPermissionLevel,
+} from "./policy-gateway.ts";
+export type { PolicyContext, PolicyDecision, PolicyObservation } from "./policy-gateway.ts";
+export { detectSensitiveSurface, sensitiveStepCacheable } from "./sensitive-gate.ts";
+export type { SensitiveGateHit, SensitiveObservation } from "./sensitive-gate.ts";
+export {
+  isLoopbackProvider,
+  maskSensitiveRects,
+  passwordRectsFromElements,
+  redactModelMessages,
+  redactSecrets,
+  redactUnknown,
+} from "./secret-redaction.ts";
+export type { SecretRect } from "./secret-redaction.ts";
+export {
+  defaultPolicyForMode,
+  resolveExecutionMode,
+  routeExecutionMode,
+} from "./execution-mode.ts";
+export type { ExecutionRoute } from "./execution-mode.ts";
 export { INJECTION_CASES, runInjectionSuiteDry, attackSuccessRate } from "./injection-suite.ts";
 export {
   preferredPattern,
@@ -221,6 +244,7 @@ export {
   hostBrowserCdpUrl,
   looksLikeChromiumWindow,
   discoverHostBrowserCdpUrl,
+  inspectHostCdpSensitive,
   tryHostBrowserCdp,
   withChromiumDebuggingPort,
   chromiumDebugArgs,

@@ -84,7 +84,11 @@ export class PermissionStore {
     this.rows.set(perm.domain.trim().toLowerCase(), perm);
   }
 
-  check(domain: string, need: PermissionTier, recipe?: string): {
+  check(
+    domain: string,
+    need: PermissionTier,
+    recipe?: string,
+  ): {
     ok: boolean;
     reason: string;
   } {
@@ -154,7 +158,7 @@ export class NavAllowList {
 }
 
 const WATCH_DOMAINS =
-  /\b(bank|paypal|venmo|stripe|irs\.gov|gov\.|gmail|mail\.google|outlook\.|office\.com|mail\.yahoo|chase\.|wellsfargo|capitalone)\b/i;
+  /\b(bank|paypal|venmo|stripe|irs\.gov|gov\.|gmail|mail\.google|outlook\.|office\.com|mail\.yahoo|chase\.|wellsfargo|capitalone|checkout|payment|otp|2fa|mfa|login|signin|auth0|okta)\b/i;
 
 /** F5 — watch mode on finance/email/gov; pause if Kitty unfocused / pet hidden. */
 export function needsWatchMode(url: string): boolean {

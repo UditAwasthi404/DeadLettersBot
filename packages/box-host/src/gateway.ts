@@ -3551,6 +3551,7 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
         machineId: frame.machineId,
         helper: frame.helper,
         helperError: frame.helperError,
+        executionMode: frame.executionMode,
         now: Date.now(),
       });
       await ctx.redis.set(
@@ -3674,6 +3675,21 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
     }
     case "voiceUtterance": {
       await handleVoiceUtteranceFrame(frame, ctx);
+      return;
+    }
+    case "sensitive_gate_paused":
+    case "human_takeover_required": {
+      if ((await ctx.redis.get(`run:${frame.runId}:agentId`)) !== frame.agentId) return;
+      const [bot] = await ctx.db.select().from(bots).where(eq(bots.id, frame.agentId)).limit(1);
+      if (!bot || bot.accountId !== ctx.accountId) return;
+      await ctx.redis.set(`run:${frame.runId}:paused`, "1", "EX", 3600);
+      ctx.send({
+        type: frame.type,
+        agentId: frame.agentId,
+        runId: frame.runId,
+        reason: frame.reason,
+        ...(frame.detail ? { detail: frame.detail } : {}),
+      });
       return;
     }
     default:
