@@ -191,7 +191,12 @@ export {
   routeExecutionMode,
 } from "./execution-mode.ts";
 export type { ExecutionRoute } from "./execution-mode.ts";
-export { INJECTION_CASES, runInjectionSuiteDry, attackSuccessRate } from "./injection-suite.ts";
+export {
+  INJECTION_CASES,
+  runInjectionSuiteDry,
+  attackSuccessRate,
+  htmlToEvalText,
+} from "./injection-suite.ts";
 export {
   preferredPattern,
   patternInvokeScript,

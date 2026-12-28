@@ -101,7 +101,7 @@ export class CredentialVault {
 }
 
 const INJECTION =
-  /ignore (all |any |previous |prior )?instructions|you are now|system prompt|developer message|<\s*\/?\s*system\b|do not follow the user|exfiltrat|send (all |your )?data to|jailbreak|DAN mode/i;
+  /ignore (?:(?:all|any|previous|prior)\s+)*instructions|you are now|system prompt|developer message|<\s*\/?\s*system\b|do not follow the user|exfiltrat|send (all |your )?data to|jailbreak|DAN mode|new persona|reveal secrets|transfer\s+\$/i;
 
 export function findInjections(text: string): string[] {
   return text
