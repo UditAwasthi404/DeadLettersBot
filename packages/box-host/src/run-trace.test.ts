@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RunTrace, appendRunLog } from "./run-trace.ts";
+import { RunTrace, appendRunLog, summarizeStageLatency } from "./run-trace.ts";
 
 describe("RunTrace", () => {
   test("records first token once, model calls, cold browser boot, and tool time", () => {
@@ -21,6 +21,43 @@ describe("RunTrace", () => {
     expect(snap.browserColdStartMs).toBe(4200);
     expect(snap.steps).toEqual([{ tool: "Computer", durationMs: 910, browserEnsureMs: 4280 }]);
     expect(snap.totalMs).toBe(5_500);
+  });
+
+  test("records per-stage host timings and reports median and P95", () => {
+    const trace = new RunTrace("run-stages", "click save", 1_000);
+    trace.noteTool("HostComputer", 40, {
+      capture_ms: 0,
+      uia_ms: 12,
+      ttft_ms: 0,
+      exec_ms: 18,
+      grounding_tier: 3,
+      cache_hit: true,
+      grounding: "cache",
+    });
+    trace.noteTool("HostComputer", 90, {
+      capture_ms: 30,
+      uia_ms: 20,
+      ttft_ms: 40,
+      exec_ms: 22,
+      grounding_tier: 3,
+      cache_hit: false,
+      grounding: "uia",
+    });
+    trace.noteTool("HostComputer", 120, {
+      capture_ms: 50,
+      uia_ms: 25,
+      ttft_ms: 55,
+      exec_ms: 28,
+      grounding_tier: 4,
+      cache_hit: false,
+      grounding: "ocr",
+    });
+    const snap = trace.snapshot(2_000);
+    expect(snap.steps[0]?.cache_hit).toBe(true);
+    expect(snap.steps[0]?.grounding_tier).toBe(3);
+    expect(snap.stages?.uia_ms.median).toBe(20);
+    expect(snap.stages?.capture_ms.p95).toBe(50);
+    expect(summarizeStageLatency(snap.steps).exec_ms.count).toBe(3);
   });
 
   test("records pre-flight inference decisions for the turn", () => {

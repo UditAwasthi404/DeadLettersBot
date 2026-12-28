@@ -70,6 +70,9 @@ const hostFields = {
   intent: z.enum(CONFIRM_CATEGORIES).optional(),
   sensitive: z.boolean().optional(),
   button: z.enum(["left", "right"]).optional(),
+  expectWindow: z.string().max(200).optional(),
+  expectElement: z.string().max(200).optional(),
+  expectDigest: z.string().max(32).optional(),
 };
 
 export const HOST_COMPUTER_STEP = z.object({

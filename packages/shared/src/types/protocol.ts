@@ -220,6 +220,26 @@ export interface RunStepTiming {
   durationMs: number;
   /** ensureBrowser time charged to this step. Null when the browser was already up. */
   browserEnsureMs: number | null;
+  capture_ms?: number;
+  uia_ms?: number;
+  ttft_ms?: number;
+  exec_ms?: number;
+  grounding_tier?: 1 | 2 | 3 | 4;
+  cache_hit?: boolean;
+  grounding?: "native" | "cdp" | "uia" | "ocr" | "vision" | "cache" | "human";
+}
+
+export interface StageLatencySummary {
+  median: number | null;
+  p95: number | null;
+  count: number;
+}
+
+export interface RunStageLatencySummary {
+  capture_ms: StageLatencySummary;
+  uia_ms: StageLatencySummary;
+  ttft_ms: StageLatencySummary;
+  exec_ms: StageLatencySummary;
 }
 
 /** Server-side turn clock. Attached to settled and error frames. */
@@ -234,6 +254,7 @@ export interface RunTimings {
   /** Cumulative prompt tokens written into provider prefix cache across turn steps. */
   cacheWritePromptTokens?: number;
   steps: RunStepTiming[];
+  stages?: RunStageLatencySummary;
 }
 
 export interface SettledFrame {

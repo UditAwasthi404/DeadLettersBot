@@ -57,6 +57,7 @@ import {
 } from "@agentos/shared";
 import {
   type ManagerState,
+  SqliteActionCache,
   type System1CallRecord,
   X11_POINTER_SCRIPT,
   assignNext,
@@ -871,6 +872,43 @@ async function withActionTimeout(
   }
 }
 
+function hostStageTiming(
+  payload: unknown,
+  ttftMs: number,
+  cacheHit: boolean,
+): {
+  capture_ms?: number;
+  uia_ms?: number;
+  ttft_ms?: number;
+  exec_ms?: number;
+  grounding_tier?: 1 | 2 | 3 | 4;
+  cache_hit?: boolean;
+  grounding?: "native" | "cdp" | "uia" | "ocr" | "vision" | "cache" | "human";
+} {
+  const row = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  const tier = row.grounding_tier;
+  const grounding = row.grounding;
+  return {
+    ...(typeof row.capture_ms === "number" ? { capture_ms: row.capture_ms } : {}),
+    ...(typeof row.uia_ms === "number" ? { uia_ms: row.uia_ms } : {}),
+    ttft_ms: cacheHit ? 0 : ttftMs,
+    ...(typeof row.exec_ms === "number" ? { exec_ms: row.exec_ms } : {}),
+    ...(tier === 1 || tier === 2 || tier === 3 || tier === 4 ? { grounding_tier: tier } : {}),
+    cache_hit: cacheHit || row.cache_hit === true,
+    ...(grounding === "native" ||
+    grounding === "cdp" ||
+    grounding === "uia" ||
+    grounding === "ocr" ||
+    grounding === "vision" ||
+    grounding === "cache" ||
+    grounding === "human"
+      ? { grounding }
+      : cacheHit
+        ? { grounding: "cache" as const, grounding_tier: 1 as const }
+        : {}),
+  };
+}
+
 function publishRunTimings(
   trace: RunTrace,
   status: "settled" | "error" | "cancelled",
@@ -1527,13 +1565,17 @@ ${server.cachedTools
         )
       : null;
   const hostPlan = (fastHostSession ? scriptedPlan(userPromptText) : null) ?? brief?.steps ?? [];
+  const hostActionCache = fastHostSession ? new SqliteActionCache() : null;
   const fastHost = fastHostSession
     ? new FastHostLane(
         userPromptText,
         hostPlan.map((step, index) => `${index + 1}. ${step}`).join("\n"),
         laneContext(previousMessages, userPromptText),
+        hostActionCache,
       )
     : null;
+  let lastStepTtftMs = 0;
+  let lastStepCacheHit = false;
   let verifierHeldLastStep = false;
   const validatorEnabled = process.env.AGENTOS_B2_VALIDATOR !== "0";
   let skillFailureNotice: string | null = null;
@@ -1836,8 +1878,14 @@ ${server.cachedTools
           : heldBeforeStep || recovering
             ? null
             : fastHost.shortcut();
+      lastStepCacheHit = Boolean(fastHost?.lastCacheHit);
+      lastStepTtftMs = direct ? 0 : lastStepTtftMs;
       const localStep = direct
-        ? { args: direct, reason: stepIndex === 0 ? "opening" : "shortcut", ms: 0 }
+        ? {
+            args: direct,
+            reason: stepIndex === 0 ? "opening" : lastStepCacheHit ? "cache" : "shortcut",
+            ms: 0,
+          }
         : localHost && stepIndex > 0 && !heldBeforeStep && !recovering
           ? await localHost.next(
               hostPlan.length ? hostPlan.join("\n") : livePlan,
@@ -1888,6 +1936,8 @@ ${server.cachedTools
       let laneAnswered = false;
       if (!localStep?.args && fastHost?.active && fastHostSession) {
         let laneMessages = fastHost.messages();
+        const laneStarted = performance.now();
+        lastStepTtftMs = 0;
         try {
           for (let attempt = 0; attempt < 2 && !laneAnswered; attempt += 1) {
             let laneText = "";
@@ -1896,8 +1946,11 @@ ${server.cachedTools
               observeInferenceStream(fastHostSession, laneMessages),
               executionAbortController.signal,
             )) {
-              if (ev.type === "token") laneText += ev.delta;
-              else if (ev.type === "usage") laneUsage = ev.usage;
+              if (ev.type === "token") {
+                if (lastStepTtftMs === 0)
+                  lastStepTtftMs = Math.max(0, performance.now() - laneStarted);
+                laneText += ev.delta;
+              } else if (ev.type === "usage") laneUsage = ev.usage;
               if (laneText.length > 6_000) break;
             }
             if (executionAbortController.signal.aborted) break;
@@ -2651,7 +2704,11 @@ ${server.cachedTools
           },
         );
         observeMillis("tool_duration_ms", performance.now() - toolStartedAt, { tool: tc.name });
-        trace.noteTool(tc.name, performance.now() - toolStartedAt);
+        trace.noteTool(
+          tc.name,
+          performance.now() - toolStartedAt,
+          hostStageTiming(unwrapToolPayload(tr.result), lastStepTtftMs, lastStepCacheHit),
+        );
         if (
           lookupMissed(tc.name, tr.result, Boolean(tr.isError)) &&
           !lookupConfigError(tr.result)

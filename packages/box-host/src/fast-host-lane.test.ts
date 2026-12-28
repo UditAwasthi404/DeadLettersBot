@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SqliteActionCache } from "@agentos/tools";
 import {
   FastHostLane,
   fastHostEligible,
@@ -41,7 +42,7 @@ describe("fast host lane", () => {
   test("opens a URL named at the start of the request", () => {
     expect(openingHostAction(task, "Edge")).toEqual({
       action: "run",
-      command: "Start-Process msedge 'https://en.wikipedia.org'",
+      command: "Start-Process msedge '--remote-debugging-port=9222' 'https://en.wikipedia.org'",
     });
     expect(openingHostAction("open https://example.com/a?b=1.")).toEqual({
       action: "run",
@@ -177,5 +178,24 @@ describe("fast host lane", () => {
     const focused = focusScreenText(text, task, 300);
     expect(focused).toContain("Turing was born");
     expect(focused.length).toBeLessThanOrEqual(300);
+  });
+
+  test("replays a verified cached host action without a model call", () => {
+    const cache = new SqliteActionCache(":memory:", {});
+    const lane = new FastHostLane(task, "1. Open Wikipedia\n2. Click Search", "", cache);
+    lane.observe("HostComputer", { action: "screenshot" }, screen, false);
+    lane.observe(
+      "HostComputer",
+      { action: "click", element: "Search" },
+      { ...screen, summary: "Clicked Search" },
+      false,
+    );
+    const replay = new FastHostLane(task, "1. Click Search", "", cache);
+    replay.observe("HostComputer", { action: "screenshot" }, screen, false);
+    const cached = replay.cachedAction();
+    expect(replay.cacheKeyFor({ action: "click", element: "Search" }).controlName).toBe("Search");
+    expect(cached?.cache_hit).toBe(true);
+    expect(cached?.element).toBe("Search");
+    cache.close();
   });
 });

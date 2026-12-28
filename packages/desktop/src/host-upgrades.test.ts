@@ -19,16 +19,23 @@ describe("UIA pattern dispatch and CDP opt-in", () => {
     expect(source).toContain("SelectionItemPattern.Pattern");
   });
 
-  test("CDP attach stays off by default and only matches Chromium windows", async () => {
-    expect(hostBrowserCdpEnabled({})).toBe(false);
+  test("CDP attach is on by default and only matches Chromium windows", async () => {
+    expect(hostBrowserCdpEnabled({})).toBe(true);
+    expect(hostBrowserCdpEnabled({ AGENTOS_HOST_BROWSER_CDP: "0" })).toBe(false);
     expect(
       hostBrowserCdpEnabled({
-        AGENTOS_HOST_BROWSER_CDP: "1",
         AGENTOS_HOST_BROWSER_CDP_URL: "http://127.0.0.1:9222",
       }),
     ).toBe(true);
     expect(looksLikeChromiumWindow("Inbox - Google Chrome")).toBe(true);
     expect(looksLikeChromiumWindow("Notepad")).toBe(false);
     expect(await tryHostBrowserCdp("Notepad", { action: "click", element: "Save" }, {})).toBeNull();
+    expect(
+      await tryHostBrowserCdp(
+        "Notepad",
+        { action: "click", element: "Save" },
+        { AGENTOS_HOST_BROWSER_CDP: "0" },
+      ),
+    ).toBeNull();
   });
 });

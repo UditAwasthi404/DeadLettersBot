@@ -100,6 +100,12 @@ export interface HostStep {
   intent?: ConfirmCategory;
   sensitive?: boolean;
   button?: "left" | "right";
+  /** Speculative-batch precondition: expected foreground window title. */
+  expectWindow?: string;
+  /** Speculative-batch precondition: expected focused or listed control. */
+  expectElement?: string;
+  /** Speculative-batch precondition: expected UIA/DOM digest prefix. */
+  expectDigest?: string;
 }
 
 /** A second click on the same spot inside this window is blocked unless again:true. */
@@ -361,6 +367,12 @@ export interface HostExecResult {
   batchStopped?: { step: number; reason: string };
   completed: Array<{ action: string; summary: string; durationMs?: number }>;
   pending?: HostStep;
+  capture_ms?: number;
+  uia_ms?: number;
+  exec_ms?: number;
+  grounding?: "native" | "cdp" | "uia" | "ocr" | "vision" | "cache" | "human";
+  grounding_tier?: 1 | 2 | 3 | 4;
+  cache_hit?: boolean;
 }
 
 /**
@@ -1014,6 +1026,17 @@ function elementsSignature(elements: readonly HostElement[] | null | undefined):
     .join("|");
 }
 
+/** Short digest of the current control list for speculative-batch preconditions. */
+export function hostElementsDigest(elements: readonly HostElement[] | null | undefined): string {
+  const sig = elementsSignature(elements);
+  let hash = 2166136261;
+  for (let i = 0; i < sig.length; i += 1) {
+    hash ^= sig.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 /**
  * Best control for a spoken name: exact, then prefix, then whole word, then substring.
  * The foreground window wins over the taskbar, and enabled controls win over disabled ones.
@@ -1546,6 +1569,15 @@ function asStep(raw: unknown): HostStep | null {
       : {}),
     ...(record.sensitive === true ? { sensitive: true } : {}),
     ...(record.button === "left" || record.button === "right" ? { button: record.button } : {}),
+    ...(typeof record.expectWindow === "string" && record.expectWindow.trim()
+      ? { expectWindow: record.expectWindow.trim().slice(0, 200) }
+      : {}),
+    ...(typeof record.expectElement === "string" && record.expectElement.trim()
+      ? { expectElement: record.expectElement.trim().slice(0, 200) }
+      : {}),
+    ...(typeof record.expectDigest === "string" && record.expectDigest.trim()
+      ? { expectDigest: record.expectDigest.trim().slice(0, 32) }
+      : {}),
   };
   return step;
 }
@@ -1722,10 +1754,15 @@ export async function executeHostRequest(
   const frontBefore = (await actuator.frontWindow().catch(() => "")).trim();
   let currentFront = frontBefore;
   let capturedFrontWindow = "";
+  let captureMs = 0;
+  let uiaMs = 0;
+  const execStartedAt = Date.now();
 
   const ensureFrame = async (): Promise<HostFrame | null> => {
     if (frame) return frame;
+    const captureStarted = Date.now();
     const shot = await takeScreenshot(state, actuator, undefined, hash);
+    captureMs += Date.now() - captureStarted;
     if (!shot.ok) return null;
     frame = shot.frame;
     hash = shot.hash;
@@ -1764,6 +1801,39 @@ export async function executeHostRequest(
 
     if (stepIndex > 0 && TITLE_ACTIONS.has(step.action)) {
       currentFront = (await actuator.frontWindow().catch(() => "")).trim() || currentFront;
+    }
+    if (stepIndex > 0) {
+      if (step.expectWindow) {
+        currentFront = (await actuator.frontWindow().catch(() => "")).trim() || currentFront;
+        if (currentFront && currentFront !== step.expectWindow) {
+          const reason = `precondition failed: expected window "${step.expectWindow}", now "${currentFront}"`;
+          batchStopped = { step: stepIndex, reason };
+          break;
+        }
+      }
+      if (step.expectElement && actuator.elements) {
+        const listed = await actuator.elements().catch(() => []);
+        const wanted = step.expectElement.toLowerCase();
+        const found = listed.some((item) => item.name.toLowerCase() === wanted);
+        if (!found) {
+          const reason = `precondition failed: expected control "${step.expectElement}"`;
+          batchStopped = { step: stepIndex, reason };
+          break;
+        }
+      }
+      if (step.expectDigest && actuator.elements) {
+        const listed = await actuator.elements().catch(() => []);
+        const digest = hostElementsDigest(listed);
+        const digestMismatch =
+          Boolean(digest) &&
+          !digest.startsWith(step.expectDigest) &&
+          !step.expectDigest.startsWith(digest);
+        if (digestMismatch) {
+          const reason = "precondition failed: UIA/DOM digest changed";
+          batchStopped = { step: stepIndex, reason };
+          break;
+        }
+      }
     }
     const title = TITLE_ACTIONS.has(step.action) ? currentFront : "";
     const marked = step.mark ? state.marks?.list.find((item) => item.id === step.mark) : undefined;
@@ -1967,7 +2037,9 @@ export async function executeHostRequest(
         });
       }
       if (step.action === "screenshot") {
+        const captureStarted = Date.now();
         const shot = await takeScreenshot(state, actuator, step.display, hash);
+        captureMs += Date.now() - captureStarted;
         if (!shot.ok)
           return stoppedResult(shot.error, frame, hash, completed, {
             error: shot.error,
@@ -1996,7 +2068,9 @@ export async function executeHostRequest(
       } else if (step.action === "elements") {
         if (!actuator.elements) throw new Error("Listing controls only works on Windows.");
         const view = await ensureFrame();
+        const uiaStarted = Date.now();
         const found = await actuator.elements();
+        uiaMs += Date.now() - uiaStarted;
         elementsOut = view ? elementViews(found, view, state.pointerSpace, step.query) : [];
         const matching = step.query ? ` matching "${step.query}"` : "";
         completed.push({
@@ -2297,7 +2371,9 @@ export async function executeHostRequest(
               !areOppositeToggleLabels(clickedName, nameNow) &&
               actuator.elements
             ) {
+              const uiaStarted = Date.now();
               const postEls = await actuator.elements().catch(() => null);
+              uiaMs += Date.now() - uiaStarted;
               if (postEls) {
                 afterElementsSig = elementsSignature(postEls);
                 const opposite = postEls.find((el) =>
@@ -2364,13 +2440,17 @@ export async function executeHostRequest(
         step.action !== "screenshot" &&
         (isLastStep || nextStepNeedsMarks || steps.length > 1)
       ) {
+        const captureStarted = Date.now();
         let shot = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
+        captureMs += Date.now() - captureStarted;
         // The title can change before the new page is painted.
         for (let retry = 0; retry < 2 && shot.ok && shot.unchanged && actuator.wait; retry += 1) {
           const seen = shot.frontWindow || currentFront;
           if (!frontBefore || !seen || seen === frontBefore) break;
           await actuator.wait(350);
+          const retryStarted = Date.now();
           const again = await takeScreenshot(state, actuator, frame?.displayIndex, hash);
+          captureMs += Date.now() - retryStarted;
           if (!again.ok) break;
           shot = again;
         }
@@ -2417,7 +2497,9 @@ export async function executeHostRequest(
           step.action === "type" ||
           step.action === "key")
       ) {
+        const uiaStarted = Date.now();
         const postEls = await actuator.elements().catch(() => null);
+        uiaMs += Date.now() - uiaStarted;
         if (postEls) {
           afterElements = postEls;
           afterElementsSig = elementsSignature(postEls);
@@ -2526,7 +2608,7 @@ export async function executeHostRequest(
     hash,
     completed,
     ...(unchanged ? { unchanged: true } : {}),
-    ...(image ? { image } : {}),
+    ...(image && !shouldSkipHostImage(steps) ? { image } : {}),
     ...(windows ? { windows } : {}),
     ...(elementsOut ? { elements: elementsOut } : {}),
     ...(capturedThisCall && state.marks?.list.length
@@ -2539,7 +2621,46 @@ export async function executeHostRequest(
     ...(state.captureGeneration ? { captureGeneration: state.captureGeneration } : {}),
     ...(diff && !hostA11yDiffEmpty(diff) ? { diff } : {}),
     ...(batchStopped ? { batchStopped, error: batchStopped.reason, verified: false } : {}),
+    capture_ms: captureMs,
+    uia_ms: uiaMs,
+    exec_ms: Math.max(0, Date.now() - execStartedAt),
+    grounding: inferHostGrounding(steps, capturedThisCall),
+    grounding_tier: inferHostGroundingTier(steps, capturedThisCall),
   };
+}
+
+function shouldSkipHostImage(steps: HostStep[]): boolean {
+  if (steps.some((step) => step.action === "screenshot")) return false;
+  return steps.every(
+    (step) =>
+      step.action === "run" ||
+      step.action === "launch" ||
+      step.action === "windows" ||
+      step.action === "focus" ||
+      step.action === "elements" ||
+      Boolean(step.element),
+  );
+}
+
+function inferHostGrounding(
+  steps: HostStep[],
+  captured: boolean,
+): NonNullable<HostExecResult["grounding"]> {
+  const last = steps[steps.length - 1];
+  if (!last) return captured ? "ocr" : "native";
+  if (last.action === "run" || last.action === "launch" || last.action === "windows")
+    return "native";
+  if (last.element || last.mark) return "uia";
+  if (last.action === "screenshot") return "ocr";
+  return captured ? "uia" : "native";
+}
+
+function inferHostGroundingTier(steps: HostStep[], captured: boolean): 1 | 2 | 3 | 4 {
+  const grounding = inferHostGrounding(steps, captured);
+  if (grounding === "native" || grounding === "cache") return 1;
+  if (grounding === "cdp") return 2;
+  if (grounding === "uia") return 3;
+  return 4;
 }
 
 async function verifyPointClickable(input: {

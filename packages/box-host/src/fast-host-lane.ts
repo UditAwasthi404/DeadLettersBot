@@ -7,6 +7,15 @@
  */
 
 import type { ModelMessage, ToolCall } from "@agentos/shared";
+import {
+  type HostActionCacheKey,
+  type MicroBatchStep,
+  type SqliteActionCache,
+  digestUiaSnapshot,
+  hybridGroundingLadder,
+  planSpeculativeBatch,
+  withChromiumDebuggingPort,
+} from "@agentos/tools";
 import { z } from "zod";
 import type { TaskBrief } from "./intent.ts";
 import {
@@ -84,6 +93,9 @@ export function parseLaneReply(raw: string): ToolCall | null {
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const id = `call_lane${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+  if (Array.isArray(data.actions) && data.actions.length >= 2 && data.actions.length <= 4) {
+    return { id, name: "HostComputer", args: { action: "batch", actions: data.actions } };
+  }
   if (data.action === "answer") {
     const content = typeof data.content === "string" ? data.content.trim() : "";
     return content ? { id, name: "SendToUser", args: { content, endTurn: true } } : null;
@@ -140,9 +152,10 @@ export function openingHostAction(prompt: string, app = ""): Record<string, unkn
   const browser =
     BROWSERS.find(([pattern]) => pattern.test(prompt))?.[1] ??
     BROWSERS.find(([pattern]) => pattern.test(app))?.[1];
+  const command = browser ? `Start-Process ${browser} '${url}'` : `Start-Process '${url}'`;
   return {
     action: "run",
-    command: browser ? `Start-Process ${browser} '${url}'` : `Start-Process '${url}'`,
+    command: browser && browser !== "firefox" ? withChromiumDebuggingPort(command) : command,
   };
 }
 
@@ -268,12 +281,14 @@ export class FastHostLane {
   private notes: string[] = [];
   private fresh = false;
   private acted = false;
+  lastCacheHit = false;
   active = true;
 
   constructor(
     private readonly task: string,
     private readonly plan: string,
     private readonly context = "",
+    private readonly cache: SqliteActionCache | null = null,
   ) {}
 
   /** True when the latest action left a current reading of the screen. */
@@ -359,6 +374,7 @@ export class FastHostLane {
       ok,
       summary,
     });
+    this.rememberOrInvalidate(args, ok, summary);
     this.steps.push({
       call: JSON.stringify(args).slice(0, 200),
       result: `${ok ? "ok" : "FAILED"}: ${summary}${output}${listed}`,
@@ -481,8 +497,39 @@ export class FastHostLane {
     return clean(`${this.task} ${this.plan}`).includes(label) ? mark.name : null;
   }
 
-  /** An obvious next action that needs no model call. */
-  shortcut(): Record<string, unknown> | null {
+  digest(): string {
+    return digestUiaSnapshot(
+      this.marks.map((mark) => ({
+        name: mark.name,
+        role: mark.role ?? "",
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+      })),
+    );
+  }
+
+  cacheKeyFor(args: Record<string, unknown>): HostActionCacheKey {
+    const app =
+      this.frontWindow
+        .split(/\s[-—]\s/)
+        .pop()
+        ?.trim() ||
+      this.frontWindow ||
+      "desktop";
+    return {
+      appName: app.slice(0, 80),
+      windowTitlePattern: this.frontWindow,
+      controlName: String(args.element ?? args.target ?? args.query ?? ""),
+      controlRole: String(
+        this.marks.find((mark) => mark.name === args.element)?.role ?? args.action ?? "",
+      ),
+      actionKind: String(args.action ?? ""),
+    };
+  }
+
+  private obviousArgs(): Record<string, unknown> | null {
     const last = this.history[this.history.length - 1];
     if (!last?.ok || !this.marks.length || this.notes.length) return null;
     const view: LocalHostView = {
@@ -495,6 +542,118 @@ export class FastHostLane {
     };
     const decision = obviousHostAction(view, pickLocalMarks(view), this.upcoming());
     return decision?.kind === "act" ? decision.args : null;
+  }
+
+  /** Cache hit for a verified repeat action, skipping the model. */
+  cachedAction(): Record<string, unknown> | null {
+    if (!this.cache || !this.acted || this.notes.length) return null;
+    const upcoming = this.upcoming();
+    const named = this.marks.find((mark) =>
+      upcoming.toLowerCase().includes(mark.name.toLowerCase()),
+    );
+    const candidates = [
+      this.obviousArgs(),
+      named ? { action: "click", element: named.name } : null,
+      upcoming ? { action: "click", element: upcoming } : null,
+      ...this.marks
+        .filter((mark) => mark.name && mark.name !== "icon")
+        .map((mark) => ({ action: "click", element: mark.name })),
+    ];
+    for (const args of candidates) {
+      if (!args || typeof args.action !== "string") continue;
+      const hit = this.cache.get(this.cacheKeyFor(args), this.digest());
+      if (hit) return { ...hit.payload, cache_hit: true };
+    }
+    return null;
+  }
+
+  groundingPlan(args?: Record<string, unknown> | null) {
+    const action = String(args?.action ?? "");
+    const element = typeof args?.element === "string" ? args.element : "";
+    const mark =
+      typeof args?.mark === "number" ? this.marks.find((item) => item.id === args.mark) : undefined;
+    const named = element || mark?.name || "";
+    const chromium = /(chrome|edge|firefox|brave|opera|vivaldi|msedge)\s*$/i.test(this.frontWindow);
+    return hybridGroundingLadder({
+      action,
+      query: named,
+      nativeAvailable: action === "run" || action === "launch" || action === "windows",
+      chromiumWindow: chromium && action !== "firefox",
+      cdpAvailable: chromium,
+      hasCdpRef: Boolean(chromium && named),
+      hasUiaRef: Boolean(named && this.marks.some((item) => item.name === named)),
+      uiaPoor: this.marks.length === 0,
+      cacheHit: args?.cache_hit === true,
+    });
+  }
+
+  speculativeBatch(first: Record<string, unknown>): Record<string, unknown> | null {
+    const action = String(first.action ?? "");
+    const element = typeof first.element === "string" ? first.element : "";
+    const text = typeof first.text === "string" ? first.text : "";
+    let steps: MicroBatchStep[] | null = null;
+    if (action === "click" && element && first.submit !== true) {
+      const upcoming = this.upcoming().toLowerCase();
+      if (/\b(type|search|enter)\b/.test(upcoming) && text) {
+        steps = planSpeculativeBatch(
+          [
+            { action: "click", element },
+            { action: "type", element, text, submit: true },
+            { action: "key", key: "enter" },
+          ],
+          { frontWindow: this.frontWindow, focusedElement: element },
+        );
+      } else if (/\b(read|report|tell)\b/.test(upcoming)) {
+        steps = planSpeculativeBatch(
+          [
+            { action: "click", element },
+            { action: "wait", ms: 300 },
+            { action: "elements", query: element },
+          ],
+          { frontWindow: this.frontWindow },
+        );
+      }
+    }
+    if (action === "type" && text && first.submit === true) {
+      steps = planSpeculativeBatch(
+        [
+          { action: "type", ...(element ? { element } : {}), text, submit: true },
+          { action: "key", key: "enter" },
+        ],
+        { frontWindow: this.frontWindow, focusedElement: element },
+      );
+    }
+    if (!steps) return null;
+    return { action: "batch", actions: steps };
+  }
+
+  private rememberOrInvalidate(args: Record<string, unknown>, ok: boolean, summary: string): void {
+    if (!this.cache) return;
+    const key = this.cacheKeyFor(args);
+    if (!ok && /no visible control|not found|uia/i.test(summary)) {
+      this.cache.invalidateOnUiaMiss(key);
+      return;
+    }
+    if (!ok || args.action === "screenshot" || args.action === "wait") return;
+    this.cache.put(key, { ...args }, this.digest());
+  }
+
+  /** An obvious next action that needs no model call. */
+  shortcut(): Record<string, unknown> | null {
+    this.lastCacheHit = false;
+    const cached = this.cachedAction();
+    if (cached) {
+      this.lastCacheHit = true;
+      const { cache_hit: _hit, ...args } = cached;
+      return this.speculativeBatch(args) ?? args;
+    }
+    const args = this.obviousArgs();
+    if (!args) return null;
+    const plan = this.groundingPlan(args);
+    if (plan.tier === 4 && args.action !== "screenshot" && args.action !== "elements") {
+      return null;
+    }
+    return this.speculativeBatch(args) ?? args;
   }
 
   /** The plan line still to do, when the plan can be followed. */

@@ -5,6 +5,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, unlink, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +18,11 @@ import {
   screen,
   systemPreferences,
 } from "electron";
-import { hostBrowserCdpEnabled, tryHostBrowserCdp } from "./host-browser-cdp";
+import {
+  hostBrowserCdpEnabled,
+  looksLikeChromiumWindow,
+  tryHostBrowserCdp,
+} from "./host-browser-cdp";
 import {
   CONFIRM_CATEGORIES,
   type ConfirmCategory,
@@ -177,16 +182,60 @@ export function createHostSession(options: {
     at: number;
     value: Awaited<ReturnType<typeof labelScreen>>;
   } | null = null;
+  let lastEncoded: {
+    hash: string;
+    jpeg: Buffer;
+    thumb: Buffer;
+    width: number;
+    height: number;
+    marks: PaintedHostMark[];
+    rawElements?: import("./host-computer").HostElement[];
+    screenText?: string;
+    frontWindow?: string;
+  } | null = null;
   let grabFailures = 0;
   let ghost: { x: number; y: number } | null = null;
   let cachedElements: {
     items: import("./host-computer").HostElement[];
     at: number;
     front: string;
+    digest: string;
   } | null = null;
+  const uiaElementHashes = new Map<string, string>();
+  const hashUiaItem = (item: import("./host-computer").HostElement) => {
+    const raw = [
+      item.role,
+      item.name,
+      item.x,
+      item.y,
+      item.w,
+      item.h,
+      item.enabled === false ? "0" : "1",
+      item.value ?? "",
+      item.toggleState ?? "",
+    ].join("|");
+    return createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  };
+  const uiaDigest = (items: import("./host-computer").HostElement[]) => {
+    const hashes = items.map((item) => {
+      const hash = hashUiaItem(item);
+      if (!uiaElementHashes.has(hash)) {
+        uiaElementHashes.set(
+          hash,
+          `${item.role}|${item.name}|${item.x}|${item.y}|${item.w}|${item.h}|${item.value ?? ""}`,
+        );
+      }
+      return hash;
+    });
+    for (const hash of [...uiaElementHashes.keys()]) {
+      if (!hashes.includes(hash)) uiaElementHashes.delete(hash);
+    }
+    return createHash("sha256").update(hashes.join(",")).digest("hex").slice(0, 16);
+  };
   const invalidateElementsCache = () => {
     cachedElements = null;
     lastPerception = null;
+    uiaElementHashes.clear();
   };
   const readElements = async () => {
     const cached = cachedElements;
@@ -203,10 +252,16 @@ export function createHostSession(options: {
       }
     }
     const items = await driver.elements();
+    const digest = uiaDigest(items);
+    if (cached && cached.digest === digest) {
+      cachedElements = { ...cached, at: Date.now() };
+      return cached.items;
+    }
     cachedElements = {
       items,
       at: Date.now(),
       front: items.find((item) => item.scope === "window")?.windowTitle ?? "",
+      digest,
     };
     return items;
   };
@@ -689,6 +744,21 @@ export function createHostSession(options: {
       if (rawPath) unlink(rawPath, () => undefined);
     }
     if (!thumb.length) thumb = resized.resize({ width: 220, quality: "good" }).toJPEG(36);
+    if (lastEncoded && lastEncoded.hash === pixelHash) {
+      captureGeneration += 1;
+      return {
+        jpeg: lastEncoded.jpeg,
+        thumb: lastEncoded.thumb,
+        width: lastEncoded.width,
+        height: lastEncoded.height,
+        marks: lastEncoded.marks,
+        hash: pixelHash,
+        generation: captureGeneration,
+        ...(lastEncoded.rawElements ? { rawElements: lastEncoded.rawElements } : {}),
+        ...(lastEncoded.screenText ? { screenText: lastEncoded.screenText } : {}),
+        ...(lastEncoded.frontWindow ? { frontWindow: lastEncoded.frontWindow } : {}),
+      };
+    }
     const marks = perception.marks;
     let marked: Buffer;
     if (marks.length) {
@@ -708,6 +778,17 @@ export function createHostSession(options: {
       }
     }
     captureGeneration += 1;
+    lastEncoded = {
+      hash: pixelHash,
+      jpeg: marked,
+      thumb,
+      width: scaled.width,
+      height: scaled.height,
+      marks,
+      ...(perception.rawElements ? { rawElements: perception.rawElements } : {}),
+      ...(perception.screenText ? { screenText: perception.screenText } : {}),
+      ...(perception.frontWindow ? { frontWindow: perception.frontWindow } : {}),
+    };
     return {
       jpeg: marked,
       thumb,
@@ -764,7 +845,12 @@ export function createHostSession(options: {
       ]);
       if (perceived) {
         rawElements = perceived.elements;
-        cachedElements = { items: perceived.elements, at: Date.now(), front: perceived.front };
+        cachedElements = {
+          items: perceived.elements,
+          at: Date.now(),
+          front: perceived.front,
+          digest: uiaDigest(perceived.elements),
+        };
         if (perceived.front) frontWindow = perceived.front;
         for (const element of perceived.elements) {
           const left = (element.x - display.physicalX) * scaleX;
@@ -794,7 +880,7 @@ export function createHostSession(options: {
         try {
           const found = await driver.elements();
           rawElements = found;
-          cachedElements = { items: found, at: Date.now(), front: "" };
+          cachedElements = { items: found, at: Date.now(), front: "", digest: uiaDigest(found) };
           for (const element of found) {
             const left = (element.x - display.physicalX) * scaleX;
             const top = (element.y - display.physicalY) * scaleY;
@@ -944,19 +1030,20 @@ export function createHostSession(options: {
       },
       uiaAct: async (input) => {
         invalidateElementsCache();
-        if (!hostBrowserCdpEnabled()) return driver.uiaAct(input);
         const front = await driver.frontWindow().catch(() => "");
-        if (input.pattern === "invoke") {
-          const cdp = await tryHostBrowserCdp(front, { action: "click", element: input.name });
-          if (cdp?.ok) return { ok: true, used: "invoke" };
-        }
-        if (input.pattern === "setvalue") {
-          const cdp = await tryHostBrowserCdp(front, {
-            action: "type",
-            element: input.name,
-            ...(input.value !== undefined ? { text: input.value } : {}),
-          });
-          if (cdp?.ok) return { ok: true, used: "setvalue" };
+        if (hostBrowserCdpEnabled() && looksLikeChromiumWindow(front)) {
+          if (input.pattern === "invoke") {
+            const cdp = await tryHostBrowserCdp(front, { action: "click", element: input.name });
+            if (cdp?.ok) return { ok: true, used: "invoke" };
+          }
+          if (input.pattern === "setvalue") {
+            const cdp = await tryHostBrowserCdp(front, {
+              action: "type",
+              element: input.name,
+              ...(input.value !== undefined ? { text: input.value } : {}),
+            });
+            if (cdp?.ok) return { ok: true, used: "setvalue" };
+          }
         }
         return driver.uiaAct(input);
       },
@@ -1301,7 +1388,7 @@ function simpleUrlOpen(command: string): { url: string; browser: string } | null
   const match = command
     .trim()
     .match(
-      /^Start-Process\s+(?:(chrome|msedge|brave|firefox)\s+)?(['"])(https?:\/\/[^'"\s`$;|<>]+)\2$/i,
+      /^Start-Process\s+(?:(chrome|msedge|brave|firefox)\s+)?(?:'--remote-debugging-port=\d+'\s+)?(['"])(https?:\/\/[^'"\s`$;|<>]+)\2$/i,
     );
   if (!match?.[3]) return null;
   return { url: match[3], browser: (match[1] ?? "").toLowerCase() };

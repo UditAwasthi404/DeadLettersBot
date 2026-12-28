@@ -135,7 +135,13 @@ export {
   ActionCache,
   pickDeterminismLevel,
   digestScopedOutline,
+  SqliteActionCache,
+  hostActionCacheKey,
+  hostActionCachePath,
+  normalizeWindowTitlePattern,
+  HOST_ACTION_CACHE_TTL_MS,
 } from "./action-cache.ts";
+export type { HostActionCacheKey, HostActionCacheEntry } from "./action-cache.ts";
 export {
   induceRecipe,
   provenanceFor,
@@ -179,10 +185,48 @@ export {
 } from "./run-replay.ts";
 export {
   mixtureOfGrounding,
+  hybridGroundingLadder,
   localOcrPlan,
+  hybridOcrPlan,
   ocrEnabled,
   visionEnabled,
 } from "./mixture-grounding.ts";
+export type {
+  HybridGroundingPlan,
+  HybridGroundingRequest,
+  HybridGroundingTier,
+  HybridGroundingChannel,
+} from "./mixture-grounding.ts";
+export {
+  hashUiaElement,
+  serializeUiaElement,
+  digestUiaSnapshot,
+  diffUiaSnapshots,
+  UiaSnapshotCache,
+} from "./uia-snapshot.ts";
+export type { UiaSnapshotElement, UiaSnapshotDiff } from "./uia-snapshot.ts";
+export {
+  HOST_SPECULATIVE_BATCH_LIMIT,
+  isDeterministicMicroStep,
+  planSpeculativeBatch,
+  speculativeBatchForIntent,
+  checkMicroBatchPrecondition,
+  abortMicroBatchOnFocusChange,
+} from "./host-microbatch.ts";
+export type { MicroBatchStep, MicroBatchPrecondition, MicroBatchState } from "./host-microbatch.ts";
+export { hostScreenshotPolicy } from "./host-screenshot-policy.ts";
+export type { HostCaptureMode, HostWindowBounds } from "./host-screenshot-policy.ts";
+export {
+  hostBrowserCdpEnabled,
+  hostBrowserCdpUrl,
+  looksLikeChromiumWindow,
+  discoverHostBrowserCdpUrl,
+  tryHostBrowserCdp,
+  withChromiumDebuggingPort,
+  chromiumDebugArgs,
+  HOST_CDP_PORTS,
+  HOST_CDP_DEFAULT_PORT,
+} from "./host-browser-cdp.ts";
 export {
   TeachRecorder,
   lookaheadCritic,

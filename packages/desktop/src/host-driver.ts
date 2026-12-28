@@ -1401,18 +1401,22 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         $info.UseShellExecute = $true
         if ($msg.browser) {
           $info.FileName = [string]$msg.browser
-          $info.Arguments = '"' + [string]$msg.url + '"'
+          $browser = ([string]$msg.browser).ToLowerInvariant()
+          if ($browser -eq "chrome" -or $browser -eq "msedge" -or $browser -eq "brave") {
+            $info.Arguments = "--remote-debugging-port=9222 " + [char]34 + [string]$msg.url + [char]34
+          } else {
+            $info.Arguments = [char]34 + [string]$msg.url + [char]34
+          }
         } else {
           $info.FileName = [string]$msg.url
         }
         $proc = [System.Diagnostics.Process]::Start($info)
         if ($proc) { $proc.Dispose() }
         if ($msg.browser) {
-          for ($i = 0; $i -lt 20; $i++) {
+          for ($i = 0; $i -lt 20; $i++) 
             Start-Sleep -Milliseconds 50
-            $win = Get-Process -Name ([string]$msg.browser) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1
+            $win = Get-Process -Name ([string]$msg.browser) -ErrorAction SilentlyContinue | Where-Object $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle | Select-Object -First 1
             if ($win) { [void][HostInput]::FocusHandle($win.MainWindowHandle); break }
-          }
         }
         Emit @{ ok = $true }
       }

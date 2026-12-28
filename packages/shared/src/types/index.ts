@@ -22,6 +22,8 @@ export type {
   ErrorFrame,
   RunStepTiming,
   RunTimings,
+  RunStageLatencySummary,
+  StageLatencySummary,
   ActivityFrame,
   InterruptFrame,
   PauseFrame,
