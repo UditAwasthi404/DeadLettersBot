@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { CraftedEmptyState } from "../empty/CraftedEmptyState.tsx";
+import { ShimmerRows } from "../empty/ShimmerRows.tsx";
 
 export type SkillCard = {
   id: string;
@@ -16,14 +18,18 @@ export function SkillsPanel({ onRunPrompt }: SkillsPanelProps) {
   const [openId, setOpenId] = useState("");
   const [params, setParams] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
+    setLoading(true);
     try {
       const rows = ((await window.agentOS.skills?.list()) ?? []) as SkillCard[];
       setSkills(Array.isArray(rows) ? rows : []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -62,46 +68,59 @@ export function SkillsPanel({ onRunPrompt }: SkillsPanelProps) {
           {error}
         </p>
       ) : null}
-      {!skills.length ? (
-        <p className="dlb-empty">No skills yet. Save a finished run as a skill.</p>
+      {loading ? <ShimmerRows label="Loading skills" /> : null}
+      {!loading && !skills.length ? (
+        <CraftedEmptyState
+          title="No skills yet"
+          description="Save a finished run as a skill and play it again from here."
+        />
       ) : null}
-      {skills.map((skill) => (
-        <article className="dlb-soft-card" key={skill.id}>
-          <h4>{skill.name}</h4>
-          <p>{skill.description}</p>
-          {openId === skill.id ? (
-            <div className="dlb-skill-params">
-              {skill.parameters.map((parameter) => (
-                <label key={parameter.name}>
-                  {parameter.name}
-                  <input
-                    aria-label={parameter.name}
-                    value={params[parameter.name] ?? ""}
-                    placeholder={parameter.example ?? parameter.description}
-                    onChange={(event) =>
-                      setParams((current) => ({ ...current, [parameter.name]: event.target.value }))
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-          ) : null}
-          <div className="dlb-card-actions">
-            <button
-              type="button"
-              onClick={() => setOpenId((current) => (current === skill.id ? "" : skill.id))}
-            >
-              {openId === skill.id ? "Hide parameters" : "Inspect parameters"}
-            </button>
-            <button type="button" className="is-primary" onClick={() => void runSkill(skill)}>
-              Run
-            </button>
-            <button type="button" className="is-danger" onClick={() => void removeSkill(skill.id)}>
-              Delete
-            </button>
-          </div>
-        </article>
-      ))}
+      {!loading
+        ? skills.map((skill) => (
+            <article className="dlb-soft-card" key={skill.id}>
+              <h4>{skill.name}</h4>
+              <p>{skill.description}</p>
+              {openId === skill.id ? (
+                <div className="dlb-skill-params">
+                  {skill.parameters.map((parameter) => (
+                    <label key={parameter.name}>
+                      {parameter.name}
+                      <input
+                        aria-label={parameter.name}
+                        value={params[parameter.name] ?? ""}
+                        placeholder={parameter.example ?? parameter.description}
+                        onChange={(event) =>
+                          setParams((current) => ({
+                            ...current,
+                            [parameter.name]: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+              <div className="dlb-card-actions">
+                <button
+                  type="button"
+                  onClick={() => setOpenId((current) => (current === skill.id ? "" : skill.id))}
+                >
+                  {openId === skill.id ? "Hide parameters" : "Inspect parameters"}
+                </button>
+                <button type="button" className="is-primary" onClick={() => void runSkill(skill)}>
+                  Run
+                </button>
+                <button
+                  type="button"
+                  className="is-danger"
+                  onClick={() => void removeSkill(skill.id)}
+                >
+                  Delete
+                </button>
+              </div>
+            </article>
+          ))
+        : null}
     </section>
   );
 }

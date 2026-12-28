@@ -21,7 +21,6 @@ import { orderByIds, parseAgentOrder } from "./agent-order.ts";
 import { appendAssistantDelta } from "./append-assistant-delta.ts";
 import { chatTitleFromPrompt, messageSearchText, searchSnippet } from "./chat-title.ts";
 import { activityLabel, deduplicateTranscriptItems } from "./chat-transcript.ts";
-import { CommandPalette } from "./command-palette.tsx";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import {
   type AgentPointer,
@@ -43,8 +42,6 @@ import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
 import { Skeleton } from "./components/Skeleton.tsx";
 import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
-import { ToastStack } from "./components/Toast.tsx";
-import { Welcome } from "./components/Welcome.tsx";
 import { composeOutgoingPrompt, visibleOutgoingText } from "./composer-paste.ts";
 import { type ComposerSurface, withComposerMode } from "./composer-suggest.ts";
 import type { ConversationListItem } from "./conversation-buckets.ts";
@@ -124,7 +121,9 @@ import {
   subagentToolLabels,
 } from "./features/app-runtime.tsx";
 import { ChatTimeline } from "./features/chat/ChatTimeline.tsx";
+import { CommandPalette } from "./features/command-palette/CommandPalette.tsx";
 import { Composer, type ComposerHandle } from "./features/composer/Composer.tsx";
+import { ChatEmptyState } from "./features/empty/ChatEmptyState.tsx";
 import { DropOverlay } from "./features/files/DropOverlay.tsx";
 import { FileLibrary } from "./features/files/FileLibrary.tsx";
 import {
@@ -148,6 +147,7 @@ import { exportDesktopTrace } from "./features/settings/export-trace.ts";
 import { readProMode, writeProMode } from "./features/settings/pro-mode.ts";
 import { Sidebar } from "./features/shell/Sidebar.tsx";
 import { TopBar } from "./features/shell/TopBar.tsx";
+import { ToastHost } from "./features/toast/ToastHost.tsx";
 import { type ChatFileArtifact, isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
 import { historyPath, mergeSearchText } from "./history-query.ts";
 import { type HostFix, hostControlStatus } from "./host-status.ts";
@@ -200,6 +200,8 @@ import "./design/size-settings.css";
 import "./design/product.css";
 import "./design/dlb-theme.css";
 import "./design/file-library.css";
+import "./features/command-palette/command-palette.css";
+import "./design/dlb-polish.css";
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
@@ -248,6 +250,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [suggestionsHidden, setSuggestionsHidden] = useState(false);
   const [mainScrolled, setMainScrolled] = useState(false);
   const shortcutActionsRef = useRef<Record<string, () => void>>({});
+  const commandOpenRef = useRef(false);
+  commandOpenRef.current = commandOpen;
   useEffect(() => {
     try {
       localStorage.setItem("agentos:sidebar-duo", sidebarCollapsed ? "1" : "0");
@@ -1329,6 +1333,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
       if (event.key === "Escape") {
+        if (commandOpenRef.current) return;
         setConnectOpen(false);
         setBotDraftOpen(false);
         setScreenMode((mode) => (mode === "view" ? null : mode));
@@ -1364,9 +1369,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         event.preventDefault();
         if (event.shiftKey) shortcutActionsRef.current.newBot?.();
         else shortcutActionsRef.current.newChat?.();
-      } else if (key === "k") {
-        event.preventDefault();
-        setCommandOpen((open) => !open);
       } else if (event.shiftKey && key === "s") {
         event.preventDefault();
         shortcutActionsRef.current.screen?.();
@@ -3598,7 +3600,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           verified: true,
         },
       });
-      setNotice("Saved as a skill.");
+      setNotice("Skill saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -3839,6 +3841,108 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             label: "Toggle theme",
             group: "Actions",
             run: () => theme.cycle(),
+          },
+        ]
+      : []),
+    {
+      id: "switch-safety",
+      label: executionMode === "sandbox" ? "Switch to Protected PC" : "Switch to Sandbox VM",
+      group: "Actions",
+      run: () => {
+        const mode = executionMode === "sandbox" ? "protected_pc" : "sandbox";
+        setExecutionMode(mode);
+        writeStoredExecutionMode(mode);
+        void window.agentOS.host.setExecutionMode(mode).then(setHostState);
+        if (mode === "protected_pc") setHostOptIn(true);
+        if (mode === "sandbox") setHostOptIn(false);
+        setNotice(mode === "sandbox" ? "Switched to Sandbox VM" : "Switched to Protected PC");
+      },
+    },
+    {
+      id: "toggle-pro",
+      label: proMode ? "Turn off Pro Mode" : "Toggle Pro Mode",
+      group: "Actions",
+      run: () => {
+        const next = !proMode;
+        setProMode(next);
+        writeProMode(next);
+        setNotice(next ? "Pro Mode on" : "Pro Mode off");
+      },
+    },
+    {
+      id: "open-settings",
+      label: "Open Settings",
+      group: "Pages",
+      shortcut: "Ctrl+,",
+      run: () => showWorkspace("settings"),
+    },
+    {
+      id: "open-files",
+      label: "Open File Library",
+      group: "Library",
+      run: () => {
+        showInspectorPanel();
+        setRightTab("library");
+        setLibraryFilter("files");
+      },
+    },
+    {
+      id: "open-skills",
+      label: "Open Skills",
+      group: "Library",
+      run: () => void loadAutomations(),
+    },
+    {
+      id: "open-routines",
+      label: "Open Routines",
+      group: "Library",
+      run: () => void loadAutomations(),
+    },
+    {
+      id: "open-memory",
+      label: "Open Memory",
+      group: "Library",
+      run: () => void loadMemories(),
+    },
+    {
+      id: "start-tour",
+      label: "Start Guided Onboarding Tour",
+      group: "Actions",
+      run: () => {
+        setOnboardingHidden(false);
+        setOnboardingOpen(true);
+      },
+    },
+    ...(activeRun
+      ? [
+          {
+            id: "pause-stop-run",
+            label: pausedRun ? "Stop Active Run" : "Pause Active Run",
+            group: "Actions",
+            shortcut: "Esc",
+            run: () => {
+              if (pausedRun) stopActiveRun();
+              else toggleRunPause();
+            },
+          },
+        ]
+      : []),
+    ...(proMode
+      ? [
+          {
+            id: "export-trace",
+            label: "Export .dlbtrace.zip",
+            group: "Pro",
+            run: () => {
+              exportDesktopTrace({
+                waterfall: stepWaterfall,
+                route: routeTelemetry,
+                grounding: groundingTelemetry,
+                executionMode,
+                policyRules,
+              });
+              setNotice("Exported .dlbtrace.zip");
+            },
           },
         ]
       : []),
@@ -4429,7 +4533,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               ready={updateReady}
               onRestart={() => void window.agentOS.restartToUpdate()}
             />
-            <TopBar className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}>
+            <TopBar
+              className={`chat-header sp-main-header${mainScrolled ? " is-compact" : ""}`}
+              onOpenCommand={() => setCommandOpen(true)}
+            >
               <div className="chat-identity">
                 {workspace === "chat" ? (
                   <div className="chat-pill">
@@ -4587,6 +4694,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   void window.agentOS.host.setExecutionMode(mode).then(setHostState);
                   if (mode === "protected_pc") setHostOptIn(true);
                   if (mode === "sandbox") setHostOptIn(false);
+                  setNotice(
+                    mode === "sandbox" ? "Switched to Sandbox VM" : "Switched to Protected PC",
+                  );
                 }}
                 safetyTier={approvalDefaultLevel}
                 onSafetyTier={(level) => {
@@ -6595,7 +6705,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       <Skeleton lines={4} label="Loading conversation" />
                     </div>
                   ) : !items.length ? (
-                    <Welcome
+                    <ChatEmptyState
                       botName={selectedBot?.name}
                       disabled={!botId}
                       onPick={(suggestion) => {
@@ -6658,7 +6768,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 ) : null}
               </div>
             ) : null}
-            <ToastStack
+            <ToastHost
               error={error}
               notice={notice}
               onDismissError={() => setError("")}
