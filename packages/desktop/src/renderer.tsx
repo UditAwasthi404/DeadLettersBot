@@ -37,7 +37,6 @@ import type { DuoSidebarConversation } from "./components/DuoSidebar.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { HostControlCard } from "./components/HostControlCard.tsx";
 import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
-import { LibraryFiles } from "./components/LibraryFiles.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
 import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
@@ -126,6 +125,8 @@ import {
 } from "./features/app-runtime.tsx";
 import { ChatTimeline } from "./features/chat/ChatTimeline.tsx";
 import { Composer, type ComposerHandle } from "./features/composer/Composer.tsx";
+import { DropOverlay } from "./features/files/DropOverlay.tsx";
+import { FileLibrary } from "./features/files/FileLibrary.tsx";
 import {
   type ExecutionMode,
   parseExecutionMode,
@@ -198,6 +199,7 @@ import "./pet/pet-settings.css";
 import "./design/size-settings.css";
 import "./design/product.css";
 import "./design/dlb-theme.css";
+import "./design/file-library.css";
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
@@ -241,7 +243,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [panelResizing, setPanelResizing] = useState(false);
   const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
   const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
-  const [libraryQuery, setLibraryQuery] = useState("");
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [openArtifact, setOpenArtifact] = useState<ChatFileArtifact | null>(null);
   const [suggestionsHidden, setSuggestionsHidden] = useState(false);
@@ -593,10 +594,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const onRunSettledRef = useRef<() => void>(() => {});
   const [botDraftOpen, setBotDraftOpen] = useState(false);
   const [botDraftName, setBotDraftName] = useState("");
-  const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState("");
   const [historyPending, setHistoryPending] = useState(false);
   const composerHandle = useRef<ComposerHandle>(null);
+  const handleWindowDrop = useCallback((files: FileList) => {
+    void composerHandle.current
+      ?.attachFiles(files)
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, []);
   const composerDockRef = useRef<HTMLDivElement>(null);
   const confirmationResolver = useRef<((confirmed: boolean) => void) | null>(null);
   const [localAccess, setLocalAccess] = useState<LocalPolicy>("always_confirm");
@@ -638,7 +643,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [perfLive, setPerfLive] = useState<ClientRunRecord | null>(null);
   const [perfHistory, setPerfHistory] = useState<ClientRunRecord[]>(readStoredRuns);
   const toolStarts = useRef<Array<{ name: string; at: number }>>([]);
-  const dropDepth = useRef(0);
   const speechRef = useRef<{ stop: () => void } | null>(null);
   const voiceFrame = useRef(0);
   const queuedRef = useRef<{ prompt: string; attachments: PendingAttachment[] } | null>(null);
@@ -4033,6 +4037,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         } as React.CSSProperties
       }
     >
+      <DropOverlay enabled={workspace === "chat"} onDropFiles={handleWindowDrop} />
       <WindowTitlebar
         collapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
@@ -4415,37 +4420,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             "chat-panel",
             mainScrolled ? "has-scrolled" : "",
             computerInMain ? "is-computer-main" : "",
-            dragOver ? "is-dropping" : "",
           ]
             .filter(Boolean)
             .join(" ")}
-          onDragEnter={(event) => {
-            if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
-            event.preventDefault();
-            dropDepth.current += 1;
-            setDragOver(true);
-          }}
-          onDragOver={(event) => {
-            if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
-            event.preventDefault();
-          }}
-          onDragLeave={() => {
-            dropDepth.current = Math.max(0, dropDepth.current - 1);
-            if (dropDepth.current === 0) setDragOver(false);
-          }}
-          onDrop={(event) => {
-            if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
-            event.preventDefault();
-            dropDepth.current = 0;
-            setDragOver(false);
-            void composerHandle.current
-              ?.attachFiles(event.dataTransfer.files)
-              .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-          }}
         >
-          {dragOver && workspace === "chat" ? (
-            <div className="drop-overlay">Drop files to attach</div>
-          ) : null}
           <ErrorBoundary key={workspace} fallbackTitle="This panel hit a display error">
             <UpdateBanner
               ready={updateReady}
@@ -7374,14 +7352,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     </button>
                   </div>
                   {libraryFilter === "files" ? (
-                    <LibraryFiles
-                      files={chatFiles}
-                      query={libraryQuery}
-                      onQuery={setLibraryQuery}
+                    <FileLibrary
+                      botId={botId}
+                      baseUrl={baseUrl}
+                      token={token}
+                      seedFiles={chatFiles}
+                      onAttach={(file) => {
+                        composerHandle.current?.attachLibrary(file);
+                        showWorkspace("chat");
+                      }}
                       onOpen={(file) => {
                         setOpenArtifact(file);
                         showWorkspace("chat");
                       }}
+                      onNotice={(message) => setNotice(message)}
+                      onError={(message) => setError(message)}
                     />
                   ) : (
                     (["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {

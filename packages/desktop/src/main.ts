@@ -17,6 +17,7 @@ import WebSocket from "ws";
 import { installCompanionSession } from "./companion-session";
 import { type CrashKind, formatCrashLine } from "./crash-report";
 import { nativeWindowTokens } from "./design/tokens";
+import { isLibraryRevealPath, registerFileLibraryIpc } from "./file-library-ipc";
 import { type HostSession, createHostSession } from "./host-session";
 import { registerLibraryIpc } from "./library-ipc";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
@@ -805,7 +806,7 @@ ipcMain.handle("files:save", async (event, payload: unknown) => {
 ipcMain.handle("files:reveal", (event, value: unknown) => {
   if (event.sender !== windowRef?.webContents) throw new Error("downloads are unavailable here");
   const filePath = typeof value === "string" ? resolve(value) : "";
-  if (!savedDownloadPaths.has(filePath))
+  if (!savedDownloadPaths.has(filePath) && !isLibraryRevealPath(filePath))
     throw new Error("that file was not saved by DeadLetterBot");
   shell.showItemInFolder(filePath);
 });
@@ -924,6 +925,10 @@ app.whenReady().then(async () => {
   });
   hostSession.start();
   registerLibraryIpc(app.getPath("userData"));
+  registerFileLibraryIpc({
+    userData: app.getPath("userData"),
+    getMainWindow: () => windowRef,
+  });
   registerOnboardingIpc();
   ipcMain.on("companion:publish-state", (event, state: unknown) => {
     if (event.sender !== windowRef?.webContents) return;

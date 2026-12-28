@@ -137,6 +137,38 @@ declare global {
       files?: {
         save(file: { name: string; dataBase64: string }): Promise<{ path: string }>;
         reveal(path: string): Promise<void>;
+        pathForFile?(file: File): string;
+        upload?(payload: {
+          id: string;
+          botId: string;
+          baseUrl: string;
+          token: string;
+          name: string;
+          mimeType: string;
+          sizeBytes: number;
+          path?: string;
+          bytes?: ArrayBuffer;
+        }): Promise<{
+          id: string;
+          name: string;
+          mimeType: string;
+          sizeBytes: number;
+          uri: string;
+        }>;
+        cancelUpload?(id: string): Promise<void>;
+        onUploadProgress?(
+          handler: (event: { id: string; loaded: number; total: number; status: string }) => void,
+        ): () => void;
+        library?: {
+          list(botId?: string): Promise<unknown>;
+          ingest(files: unknown): Promise<unknown>;
+          rename(id: string, name: string): Promise<unknown>;
+          delete(id: string): Promise<unknown>;
+          restore(id: string): Promise<unknown>;
+          preview(id: string): Promise<unknown>;
+          reveal(id: string): Promise<void>;
+          open(id: string): Promise<void>;
+        };
       };
       onStatus(handler: (status: string) => void): () => void;
       pet: {
