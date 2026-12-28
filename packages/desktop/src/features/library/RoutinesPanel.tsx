@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { CraftedEmptyState } from "../empty/CraftedEmptyState.tsx";
+import { ShimmerRows } from "../empty/ShimmerRows.tsx";
 
 export type RoutineCard = {
   id: string;
@@ -23,14 +25,18 @@ export function RoutinesPanel() {
   const [historyId, setHistoryId] = useState("");
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
+    setLoading(true);
     try {
       const rows = ((await window.agentOS.routines?.list()) ?? []) as RoutineCard[];
       setRoutines(Array.isArray(rows) ? rows : []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -116,38 +122,46 @@ export function RoutinesPanel() {
           {error}
         </p>
       ) : null}
-      {!routines.length ? <p className="dlb-empty">No routines yet.</p> : null}
-      {routines.map((routine) => (
-        <article className="dlb-soft-card" key={routine.id}>
-          <h4>{routine.name}</h4>
-          <p>{routine.trigger?.phrase || routine.trigger?.schedule || "Scheduled"}</p>
-          <div className="dlb-card-actions">
-            <button type="button" onClick={() => void toggle(routine)}>
-              {routine.enabled ? "Disable" : "Enable"}
-            </button>
-            <button type="button" onClick={() => void showHistory(routine.id)}>
-              Run history
-            </button>
-            <button type="button" className="is-danger" onClick={() => void remove(routine.id)}>
-              Delete
-            </button>
-          </div>
-          {historyId === routine.id ? (
-            <ul className="dlb-history">
-              {history.length ? (
-                history.map((row) => (
-                  <li key={row.id}>
-                    {row.status} · {new Date(row.startedAt).toLocaleString()}
-                    {row.error ? ` · ${row.error}` : ""}
-                  </li>
-                ))
-              ) : (
-                <li>No runs yet.</li>
-              )}
-            </ul>
-          ) : null}
-        </article>
-      ))}
+      {loading ? <ShimmerRows label="Loading routines" /> : null}
+      {!loading && !routines.length ? (
+        <CraftedEmptyState
+          title="No routines yet"
+          description="Name a time in plain English and the bot will run it for you."
+        />
+      ) : null}
+      {!loading
+        ? routines.map((routine) => (
+            <article className="dlb-soft-card" key={routine.id}>
+              <h4>{routine.name}</h4>
+              <p>{routine.trigger?.phrase || routine.trigger?.schedule || "Scheduled"}</p>
+              <div className="dlb-card-actions">
+                <button type="button" onClick={() => void toggle(routine)}>
+                  {routine.enabled ? "Disable" : "Enable"}
+                </button>
+                <button type="button" onClick={() => void showHistory(routine.id)}>
+                  Run history
+                </button>
+                <button type="button" className="is-danger" onClick={() => void remove(routine.id)}>
+                  Delete
+                </button>
+              </div>
+              {historyId === routine.id ? (
+                <ul className="dlb-history">
+                  {history.length ? (
+                    history.map((row) => (
+                      <li key={row.id}>
+                        {row.status} · {new Date(row.startedAt).toLocaleString()}
+                        {row.error ? ` · ${row.error}` : ""}
+                      </li>
+                    ))
+                  ) : (
+                    <li>No runs yet.</li>
+                  )}
+                </ul>
+              ) : null}
+            </article>
+          ))
+        : null}
     </section>
   );
 }

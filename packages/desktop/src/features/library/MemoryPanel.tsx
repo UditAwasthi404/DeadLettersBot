@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { CraftedEmptyState } from "../empty/CraftedEmptyState.tsx";
+import { ShimmerRows } from "../empty/ShimmerRows.tsx";
 
 export type MemoryCard = {
   id: string;
@@ -14,9 +16,11 @@ export function MemoryPanel() {
   const [layer, setLayer] = useState<MemoryCard["layer"] | "all">("all");
   const [rows, setRows] = useState<MemoryCard[]>([]);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(
     async (next = layer) => {
+      setLoading(true);
       try {
         const list = ((await window.agentOS.memory?.list(next === "all" ? undefined : next)) ??
           []) as MemoryCard[];
@@ -24,6 +28,8 @@ export function MemoryPanel() {
         setError("");
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
       }
     },
     [layer],
@@ -72,18 +78,26 @@ export function MemoryPanel() {
           {error}
         </p>
       ) : null}
-      {!rows.length ? <p className="dlb-empty">Nothing stored in this layer yet.</p> : null}
-      {rows.map((row) => (
-        <article className="dlb-soft-card" key={row.id}>
-          <p className="dlb-kicker">{row.layer}</p>
-          <p>{row.content}</p>
-          <div className="dlb-card-actions">
-            <button type="button" className="is-danger" onClick={() => void remove(row.id)}>
-              Delete
-            </button>
-          </div>
-        </article>
-      ))}
+      {loading ? <ShimmerRows label="Loading memory" /> : null}
+      {!loading && !rows.length ? (
+        <CraftedEmptyState
+          title="Nothing stored here yet"
+          description="Facts and procedures appear after a task, or when you save one yourself."
+        />
+      ) : null}
+      {!loading
+        ? rows.map((row) => (
+            <article className="dlb-soft-card" key={row.id}>
+              <p className="dlb-kicker">{row.layer}</p>
+              <p>{row.content}</p>
+              <div className="dlb-card-actions">
+                <button type="button" className="is-danger" onClick={() => void remove(row.id)}>
+                  Delete
+                </button>
+              </div>
+            </article>
+          ))
+        : null}
     </section>
   );
 }

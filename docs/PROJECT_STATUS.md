@@ -1,33 +1,44 @@
 # Project Status
 
 **Updated:** 28 December 2026  
-**Tree:** `main` at `2ed1f5bb` (`speed upgrade`), which includes merged PR #20 (`7acee54`, Decision API commit `c26b36b`)  
+**Tree:** `main` at `07a832a` (PR #28, File Library and uploads), plus the premium polish pass  
 **Product docs:** [PRD.md](./PRD.md) · [TRD.md](./TRD.md) · [UI_DESIGN_SPEC.md](./UI_DESIGN_SPEC.md) · [ONBOARDING_SPEC.md](./ONBOARDING_SPEC.md) · [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)
 
 This page is the December 2026 snapshot. The November 2026 phase diary that previously lived here described an earlier tree and is superseded by the documents above. Older design notes ([ARCHITECTURE.md](./ARCHITECTURE.md), [BUILD_PLAN.md](./BUILD_PLAN.md), [AGENTS.md](./AGENTS.md)) remain as history. Where they disagree with the PRD or the feature matrix, the matrix wins because it is tied to current file paths.
 
 ---
 
+## Roadmap complete
+
+All eight roadmap PRs are complete on `main`, including the bonus polish pass:
+
+| PR | Scope | What landed |
+| --- | --- | --- |
+| #21 | Docs | Industry-grade PRD, TRD, UI design spec, onboarding spec, and feature matrix |
+| #22 | Fast grounding | SQLite action cache, default CDP, 4-tier hybrid grounding, micro-batching, latency telemetry |
+| #23 | Security / sandbox | Deterministic L0–L3 policy gateway, 2FA/password auto-pause, secret redaction, Sandbox VM vs Protected PC |
+| #24 | Traces / evals | `.dlbtrace.zip` replay bundles and the 3-tier automated eval suite |
+| #25 | Skills / routines / memory | Save as Skill, plain-English routines, 3-layer persistent memory |
+| #26 | Modular 120fps+ UI | Split renderer, Raycast/Claude tokens, Simple/Pro settings, composer typing isolation |
+| #27 | Onboarding / companion / voice | 3-step live tour, companion pill, voice dictation, skills UI |
+| #28 | File library / uploads | File Library, drag-and-drop and clipboard uploads, 120fps+ isolation with the library mounted |
+| Bonus | Premium polish | `⌘K` / `Ctrl+K` command palette, crafted empty states, shimmer skeletons, quiet toasts, tabular metrics, specular chrome |
+
+The consumer contract — hybrid grounding, replay zips, a policy gateway, Save as Skill, Simple/Pro settings, the Raycast/Claude visual system, the live tour, the file library, and the polish pass — is on the product path.
+
+---
+
 ## What landed most recently
 
-**PR #20 — pre-flight Decision API.** `packages/inference/src/decision-router.ts` ranks the live provider chain before any network call. It skips providers that cannot fit the estimated tokens or that lack vision or tools, learns caps from provider errors, and cools down rate-limit and auth failures. `FallbackSession` calls `decideInferenceRoute` on each stream. `RunTrace` records the selected provider, the ranked list, and skip reasons.
+**PR #28 — File Library and uploads.** `packages/desktop/src/features/files/FileLibrary.tsx` lists local uploads and agent files with search, type filters, preview, attach, rename, copy path, reveal, and delete-with-undo. Uploads stay off the renderer via native paths or ArrayBuffers.
 
-**`2ed1f5bb` — speed upgrade.** Adds the Windows fast path:
-
-- `packages/box-host/src/fast-host-lane.ts` — compact one-action loop for eligible on-screen tasks, URL opening via `Start-Process`, scripted harmless browse plans.
-- `packages/box-host/src/local-host-executor.ts` — local Ollama executor with mark budgets, strike limits, and handoff on risky labels.
-- Host helper upgrades in `packages/desktop/src/host-driver.ts` and `host-session.ts`, including parallel UIA + `Windows.Media.Ocr` perception and settle detection.
-- Desktop size settings, companion session mirroring, and token/CSS updates (`design/monochrome-tokens.css`, `design/size-settings.ts`).
-
-The fast lane still emits one action per model reply. It does not read `ActionCache`.
+**Bonus polish.** `packages/desktop/src/features/command-palette/` owns the global `⌘K` / `Ctrl+K` palette. Empty chat, File Library, Skills, Routines, and Memory use crafted empty states. Library IPC loads show CSS shimmer rows. `ToastHost` sits in the bottom-right for quiet micro-feedback.
 
 ---
 
 ## Current shape of the product
 
 DeadLettersBot is a self-hostable agent runtime (`@agentos/*`) with an Electron shell. The shell chats, shows approvals, and can drive the user’s Windows PC through a PowerShell helper. The gateway also runs VM browser tasks, skills, routines, connectors, MCP, and subagents.
-
-The consumer contract — hybrid grounding, sub-second UIA steps, replay zips, a policy gateway, Save as Skill, Simple/Pro settings, the new visual system, and the three-step live tour — is specified and **not finished**. The feature matrix marks each row Implemented, Built — Needs Wiring, or Planned.
 
 ---
 
@@ -36,62 +47,33 @@ The consumer contract — hybrid grounding, sub-second UIA steps, replay zips, a
 - Eleven packages: shared, inference, agent-core, tools, box-host, memory, routines, connectors, vm-manager, sdk, desktop.
 - Multi-provider inference, role routing, fallback, and the Decision API.
 - Tool catalog covering files, shell, VM computer use, `HostComputer`, web, memory, skills, connectors, MCP, subagents, `SecureHandoff`, and `PublishApp`.
-- Permission levels 0–3, Auto Review rules, and host confirm categories. Password UIA values are not read back.
+- Permission levels 0–3, Auto Review rules, host confirm categories, and the L0–L3 policy gateway. Password UIA values are not read back.
 - Postgres/Redis/MinIO data plane, Docker and Kubernetes VM managers, egress allowlists.
-- Desktop workspace: three-pane layout, composer, activity card with stop and pause, Esc interrupt, Take over, host opt-in card, pet window, point-and-chat, voice VAD, update banner, run-timing panel.
+- Desktop workspace: three-pane layout, isolated composer, activity card with stop and pause, Esc interrupt, Take over, host opt-in, pet window, companion pill, point-and-chat, voice VAD, update banner, run-timing panel, File Library, command palette.
 - Skills, routines (cron, webhook, connector events, file watch, inter-bot), memory scopes with review suggestions.
+- Guided onboarding with a live Notepad test. Simple settings and the Pro toggle. `.dlbtrace.zip` export from Pro.
 - CI: lint, typecheck, build, perf budget, unit tests, eval suite, and `pass^3` / cost gate under mock inference.
-
----
-
-## Built, not yet on the product path
-
-These modules exist. The PRD path that should call them does not, or calls them only behind an opt-in flag.
-
-| Primitive | File | Missing connection |
-| --- | --- | --- |
-| CDP attach | `packages/desktop/src/host-browser-cdp.ts` | Off unless `AGENTOS_HOST_BROWSER_CDP=1` and a debugging URL are set |
-| Action cache | `packages/tools/src/action-cache.ts` | Used by browser tools and a JSON harness snapshot; not by `FastHostLane`; not SQLite |
-| Safety gates | `packages/tools/src/safety-gates.ts` | Library and browser nav/injection use; not the host policy gateway |
-| Teach recorder | `packages/tools/src/teach-repeat.ts` | Tests and exports only; no Save as Skill |
-| Mixture grounding | `packages/tools/src/mixture-grounding.ts` | Tests and exports only |
-| Screenshot crop / diff outline | `packages/tools/src/token-hygiene.ts` | Tests only; host grab does not call them |
-| Windows mini-suite | `WINDOWS_MINI_TASKS` in `eval-suites.ts` | Manifest writer only |
-| Injection suite | `packages/tools/src/injection-suite.ts` | Not a required CI failure yet |
-| Local scheduler stub | `LocalScheduler` in `product-surface.ts` | Not the gateway scheduler |
-
----
-
-## Planned, by priority
-
-**P0.** Guided onboarding with a live Notepad test and no account wall. CDP auto-attach. Fast-lane cache lookup. Step timings `capture_ms`, `uia_ms`, `ttft_ms`, `exec_ms`. Password/2FA/payment pause and redaction before cloud calls. Simple settings and the Pro toggle. One visual theme.
-
-**P1.** Speculative 2–4 action batches. SQLite cache. UIA diff sidecar under 40 ms. `.dlbtrace.zip`. Nightly 30-task Windows run. Tool Policy Gateway L0–L3. Sandbox vs Protected PC as one control. Save as Skill. Split `renderer.tsx` (8,570 lines, 168 `useState` hooks).
-
-**P2.** OSWorld and WindowsAgentArena release gate. Vision models only on UIA/DOM miss. Plain-English routines. Three-layer memory viewer. Companion pill narration and push-to-talk. ROI screenshots.
-
-Details and acceptance checks: [FEATURE_MATRIX.md](./FEATURE_MATRIX.md).
 
 ---
 
 ## First-run experience today
 
-`Onboarding.tsx` is three steps: connect the gateway, name an agent, pick a chat suggestion. It opens after `AuthShell` (Clerk, or local account/token). The suggestions do not run a Windows task. The replacement tour is [ONBOARDING_SPEC.md](./ONBOARDING_SPEC.md).
+The guided tour in `packages/desktop/src/Onboarding.tsx` walks local or API model setup, Sandbox VM vs Protected PC, and a live Notepad test. Empty chat offers starter prompts such as “Organize my Downloads folder”, “Check my system health”, and “Draft a quick note in Notepad”. Spec: [ONBOARDING_SPEC.md](./ONBOARDING_SPEC.md).
 
 ---
 
-## Desktop UI debt
+## Desktop UI
 
-- `packages/desktop/src/renderer.tsx` owns connection, chat, onboarding, memory, routines, connectors, security, and host control.
-- Personalization still offers 14 palettes, 17 chat backgrounds, 25 companion marks, and four brand themes.
-- Competing stylesheets remain in the cascade, including `grok.css`, `design/google.css`, and `design/spotify.css`.
-- The target system is [UI_DESIGN_SPEC.md](./UI_DESIGN_SPEC.md). Layout regions stay.
+- Renderer surfaces are split under `packages/desktop/src/features/`: composer, chat, shell, files, library, settings, onboarding, companion, voice, command palette, empty states, and toasts.
+- Visual language is the `--dlb-*` Raycast soft dark translucent tokens with Claude/Amie borderless cards.
+- Composer typing does not re-render ChatTimeline, Sidebar, LiveStage, or FileLibrary.
+- Command palette, crafted empty states, shimmer skeletons, and quiet toasts are part of the default chrome.
 
 ---
 
 ## Operational gates still open
 
-These are deployment and acceptance items, separate from the six pillars:
+These are deployment and acceptance items, separate from the eight roadmap PRs:
 
 - Signed desktop installers and update acceptance. The release workflow can publish unsigned builds.
 - Live provider and OAuth acceptance against real credentials.

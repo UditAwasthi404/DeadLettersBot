@@ -26,6 +26,8 @@ import {
   windowLibraryRange,
 } from "../../file-library.ts";
 import { fileLibraryRenders } from "../chat/render-probe.ts";
+import { CraftedEmptyState } from "../empty/CraftedEmptyState.tsx";
+import { ShimmerRows } from "../empty/ShimmerRows.tsx";
 
 const FILTERS: Array<[FileLibraryFilter, string]> = [
   ["all", "All"],
@@ -150,6 +152,7 @@ function FileLibraryView({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FileLibraryFilter>("all");
   const [items, setItems] = useState<FileLibraryItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(360);
   const [preview, setPreview] = useState<{
@@ -165,6 +168,7 @@ function FileLibraryView({
 
   const refresh = useCallback(async () => {
     const seeded = seedFiles.map(chatArtifactToLibraryItem);
+    setLoading(true);
     try {
       const listed = ((await window.agentOS.files?.library?.list?.(botId)) ??
         []) as FileLibraryItem[];
@@ -173,6 +177,8 @@ function FileLibraryView({
     } catch (err) {
       setItems(seeded);
       onError?.(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
     }
   }, [botId, onError, seedFiles]);
 
@@ -276,6 +282,7 @@ function FileLibraryView({
       await window.agentOS.files?.library?.delete?.(item.id);
       setItems((current) => current.filter((row) => row.id !== item.id));
       setPendingDelete(item);
+      onNotice?.("Deleted with Undo");
       if (undoTimer.current) window.clearTimeout(undoTimer.current);
       undoTimer.current = window.setTimeout(() => setPendingDelete(null), 5000);
     } catch (err) {
@@ -324,7 +331,9 @@ function FileLibraryView({
         </p>
       ) : null}
       <div className="dlb-file-list" ref={listRef}>
-        {flat.length ? (
+        {loading ? (
+          <ShimmerRows label="Loading files" />
+        ) : flat.length ? (
           <div
             className="dlb-file-window"
             style={{ paddingTop: range.paddingTop, paddingBottom: range.paddingBottom }}
@@ -381,7 +390,7 @@ function FileLibraryView({
                     title="Copy path"
                     onClick={() => {
                       void navigator.clipboard?.writeText(item.localPath || item.path);
-                      onNotice?.("Path copied");
+                      onNotice?.("Copied path");
                     }}
                   >
                     <Copy size={14} aria-hidden="true" />
@@ -413,11 +422,15 @@ function FileLibraryView({
             ))}
           </div>
         ) : (
-          <p className="dlb-empty">
-            {items.length
-              ? "No files match that search"
-              : "Drop or paste files to start the library"}
-          </p>
+          <CraftedEmptyState
+            compact
+            title={items.length ? "No matching files" : "Your files will land here"}
+            description={
+              items.length
+                ? "Try another name or type filter."
+                : "Drop or paste files to start the library"
+            }
+          />
         )}
       </div>
       {pendingDelete ? (

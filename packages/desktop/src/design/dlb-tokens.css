@@ -21,6 +21,11 @@
   --dlb-hairline: rgba(255, 255, 255, 0.08);
   --dlb-hairline-strong: rgba(255, 255, 255, 0.14);
   --dlb-focus: rgba(255, 255, 255, 0.42);
+  --dlb-specular: rgba(255, 255, 255, 0.09);
+  --dlb-overlay: rgba(0, 0, 0, 0.46);
+  --dlb-scrollbar: rgba(255, 255, 255, 0.12);
+  --dlb-scrollbar-hover: rgba(255, 255, 255, 0.22);
+  --dlb-shimmer: rgba(255, 255, 255, 0.08);
 
   --dlb-accent: #e8e8e8;
   --dlb-accent-ink: #111111;
@@ -70,6 +75,11 @@
   --dlb-hairline: rgba(17, 17, 17, 0.08);
   --dlb-hairline-strong: rgba(17, 17, 17, 0.14);
   --dlb-focus: rgba(17, 17, 17, 0.36);
+  --dlb-specular: rgba(255, 255, 255, 0.72);
+  --dlb-overlay: rgba(17, 17, 17, 0.28);
+  --dlb-scrollbar: rgba(17, 17, 17, 0.16);
+  --dlb-scrollbar-hover: rgba(17, 17, 17, 0.28);
+  --dlb-shimmer: rgba(17, 17, 17, 0.06);
   --dlb-accent: #161616;
   --dlb-accent-ink: #f4f4f2;
   --dlb-shadow-card: 0 8px 28px rgba(17, 17, 17, 0.08);
