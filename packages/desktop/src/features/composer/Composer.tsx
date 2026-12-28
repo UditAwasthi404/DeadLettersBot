@@ -27,6 +27,7 @@ import {
   filterSlash,
 } from "../../composer-suggest.ts";
 import { ArrowUp, LoaderCircle, Mic, Plus, Square } from "../../design/icons/index.ts";
+import { useVoiceDictation } from "../voice/useVoiceDictation.ts";
 
 export type ComposerHandle = {
   setDraft: (text: string) => void;
@@ -67,6 +68,8 @@ type ComposerProps = {
   onQueueCancel: () => void;
   onQueueSendNow: () => void;
   onToggleVoice: () => void;
+  onPause?: () => void;
+  onVoiceText?: (text: string) => void;
   onError: (message: string) => void;
 };
 
@@ -107,6 +110,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     onQueueCancel,
     onQueueSendNow,
     onToggleVoice,
+    onPause,
+    onVoiceText,
     onError,
   },
   ref,
@@ -122,6 +127,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const shiftHeld = useRef(false);
   const draftOwner = useRef(conversationId);
   const skipDraftSave = useRef(false);
+  const voice = useVoiceDictation({
+    onFinal: (text) => {
+      if (onVoiceText) onVoiceText(text);
+      else setDraft((current) => (current ? `${current} ${text}` : text));
+    },
+    onUnsupported: () => onToggleVoice(),
+  });
+  const voiceLive = listening || voice.listening;
+  const voiceLine = voice.interim || voiceInterim;
 
   useImperativeHandle(ref, () => ({
     setDraft: (text: string) => {
@@ -476,6 +490,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               return;
             }
             if (event.key === "Escape") {
+              if (activeRun) {
+                event.preventDefault();
+                onStop();
+                return;
+              }
               event.currentTarget.blur();
               return;
             }
@@ -513,7 +532,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           onHover={setSuggestIndex}
           onChoose={chooseSuggestion}
         />
-        {voiceInterim ? <p className="composer-interim">{voiceInterim}</p> : null}
+        {voiceLine ? <p className="composer-interim">{voiceLine}</p> : null}
         <div className="composer-footer">
           <button type="button" className="composer-mode" onClick={onOpenModel}>
             {modelLabel}
@@ -531,23 +550,36 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           >
             {composerSurface === "host" ? "This PC" : composerSurface === "vm" ? "VM" : "Chat"}
           </button>
-          {listening ? (
+          {voiceLive ? (
             <span className="composer-wave" aria-hidden="true">
-              {voiceLevels.map((level, index) => (
-                <i
-                  key={`voice-${index}-${level}`}
-                  style={{ height: `${4 + Math.round(level * 12)}px` }}
-                />
-              ))}
+              {(voiceLevels.length ? voiceLevels : [0.3, 0.7, 0.5, 0.8, 0.4]).map(
+                (level, index) => (
+                  <i
+                    key={`voice-${index}-${level}`}
+                    style={{ height: `${4 + Math.round(level * 12)}px` }}
+                  />
+                ),
+              )}
             </span>
           ) : null}
           <button
             type="button"
-            className={`composer-icon${listening ? " is-listening" : ""}`}
-            aria-label={listening ? "Stop voice input" : "Voice input"}
-            aria-pressed={listening}
-            title={listening ? "Stop dictation" : "Dictate"}
-            onClick={onToggleVoice}
+            className={`composer-icon${voiceLive ? " is-listening" : ""}`}
+            aria-label={voiceLive ? "Stop voice input" : "Voice input"}
+            aria-pressed={voiceLive}
+            title={voiceLive ? "Stop dictation" : "Hold to talk, or click to dictate"}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              voice.holdStart();
+            }}
+            onPointerUp={voice.holdEnd}
+            onPointerLeave={voice.holdEnd}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                voice.toggle();
+              }
+            }}
           >
             <Mic size={16} aria-hidden="true" />
           </button>

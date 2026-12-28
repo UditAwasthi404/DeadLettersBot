@@ -1,5 +1,5 @@
 @import "../design/tokens.css";
-@import "../design/ultron.css";
+@import "../design/dlb-tokens.css";
 
 :root { --font-scale: 1; }
 * { box-sizing: border-box; }
@@ -36,6 +36,14 @@ body {
 }
 button, textarea { font: inherit; }
 button { color: inherit; }
+.dlb-companion-root {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: auto;
+}
 .pet-root {
   position: relative;
   width: 100%;

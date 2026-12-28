@@ -8,6 +8,7 @@
   },
   "include": [
     "src/renderer.tsx",
+    "src/Onboarding.tsx",
     "src/preload.d.ts",
     "src/clerk-env.d.ts",
     "src/gallery.tsx",

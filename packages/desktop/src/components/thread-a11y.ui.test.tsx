@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Onboarding } from "../Onboarding.tsx";
 import { ChatMessage } from "./ChatMessage.tsx";
-import { Onboarding } from "./Onboarding.tsx";
 import { TurnErrorCard } from "./ThreadStatus.tsx";
 
 afterEach(() => {
@@ -9,15 +9,10 @@ afterEach(() => {
 });
 
 const onboardingProps = {
-  gatewayLabel: "127.0.0.1",
-  connected: true,
-  agentName: "Kitty",
-  busy: false,
-  onAgentName: () => {},
-  onContinue: () => {},
-  onCreateAgent: () => {},
-  onPickTask: () => {},
+  detectLocal: async () => ({ ok: true as const, model: "llama3.2" }),
+  probeKey: async () => ({ ok: true as const, provider: "openai", model: "gpt-4.1-mini" }),
   onSkip: () => {},
+  onComplete: () => {},
 };
 
 describe("chat accessibility", () => {
@@ -35,7 +30,9 @@ describe("chat accessibility", () => {
     expect(retry).toHaveFocus();
     fireEvent.keyDown(retry, { key: "Escape" });
     expect(onDismiss).toHaveBeenCalledOnce();
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message Kitty" })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message Kitty" })).toHaveFocus(),
+    );
   });
 
   it("focuses Dismiss when the error cannot be retried", () => {
@@ -43,24 +40,19 @@ describe("chat accessibility", () => {
     expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
   });
 
-  it("moves focus to the control for each onboarding step", () => {
-    const view = render(<Onboarding step={1} {...onboardingProps} />);
-    expect(screen.getByRole("button", { name: "Continue" })).toHaveFocus();
-
-    view.rerender(<Onboarding step={2} {...onboardingProps} />);
-    expect(screen.getByRole("textbox", { name: "Agent name" })).toHaveFocus();
-
-    view.rerender(<Onboarding step={3} {...onboardingProps} />);
-    expect(screen.getByRole("button", { name: "What can you help me with?" })).toHaveFocus();
-    expect(screen.getByRole("dialog", { name: "Try a first task" })).toBeInTheDocument();
+  it("moves focus to the control for each onboarding step", async () => {
+    render(<Onboarding {...onboardingProps} />);
+    const useModel = await screen.findByRole("button", { name: "Use this model" });
+    await waitFor(() => expect(useModel).toHaveFocus());
+    expect(screen.getByRole("dialog", { name: "Connect a brain" })).toBeInTheDocument();
   });
 
-  it("keeps Tab inside the onboarding dialog", () => {
-    render(<Onboarding step={1} {...onboardingProps} />);
-    const skip = screen.getByRole("button", { name: "Skip for now" });
+  it("keeps Tab inside the onboarding dialog", async () => {
+    render(<Onboarding {...onboardingProps} />);
+    const skip = await screen.findByRole("button", { name: "Skip for now" });
     skip.focus();
     fireEvent.keyDown(skip, { key: "Tab" });
-    expect(screen.getByRole("button", { name: "Continue" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Use this model" })).toHaveFocus();
   });
 
   it("names source chips and citation markers", () => {
@@ -81,7 +73,9 @@ describe("chat accessibility", () => {
         onError={() => {}}
       />,
     );
-    expect(screen.getByRole("button", { name: "Source 1: India vs Sri Lanka" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Source 1: India vs Sri Lanka" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Source 1" })).toBeInTheDocument();
   });
 });

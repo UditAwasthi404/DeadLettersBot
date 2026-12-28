@@ -20,6 +20,7 @@ import { nativeWindowTokens } from "./design/tokens";
 import { type HostSession, createHostSession } from "./host-session";
 import { registerLibraryIpc } from "./library-ipc";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
+import { registerOnboardingIpc } from "./onboarding-ipc";
 import { PetWindow } from "./pet/PetWindow";
 import { createAppIcon } from "./pet/icon";
 import {
@@ -923,6 +924,17 @@ app.whenReady().then(async () => {
   });
   hostSession.start();
   registerLibraryIpc(app.getPath("userData"));
+  registerOnboardingIpc();
+  ipcMain.on("companion:publish-state", (event, state: unknown) => {
+    if (event.sender !== windowRef?.webContents) return;
+    petWindowRef?.publishCompanionState(state);
+  });
+  ipcMain.handle("companion:control", (event, action: unknown) => {
+    windowRef?.webContents.send("companion:control", action);
+  });
+  ipcMain.handle("companion:dictate", (_event, text: unknown) => {
+    windowRef?.webContents.send("companion:dictate", String(text ?? ""));
+  });
   petWindowRef = new PetWindow({
     getMainWindow: () => windowRef,
     devUrl: process.env.VITE_DEV_SERVER_URL,

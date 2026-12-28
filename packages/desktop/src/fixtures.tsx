@@ -269,16 +269,11 @@ function SceneBody({ scene }: { scene: Scene }) {
     return (
       <div className="fixture-onboard">
         <Onboarding
-          step={3}
-          gatewayLabel="127.0.0.1:8787"
-          connected
-          agentName="Kitty"
-          busy={false}
-          onAgentName={noop}
-          onContinue={noop}
-          onCreateAgent={noop}
-          onPickTask={noop}
+          dockerAvailable
+          detectLocal={async () => ({ ok: false, reason: "no_ollama" })}
+          probeKey={async () => ({ ok: true, provider: "openai", model: "gpt-4.1-mini" })}
           onSkip={noop}
+          onComplete={noop}
         />
       </div>
     );

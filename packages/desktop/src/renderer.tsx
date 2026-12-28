@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import type { ClerkBridge } from "./ClerkBoundary.tsx";
 import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { Onboarding } from "./Onboarding.tsx";
 import { UpdateBanner } from "./UpdateBanner.tsx";
 import { orderByIds, parseAgentOrder } from "./agent-order.ts";
 import { appendAssistantDelta } from "./append-assistant-delta.ts";
@@ -37,7 +38,6 @@ import { EmptyState } from "./components/EmptyState.tsx";
 import { HostControlCard } from "./components/HostControlCard.tsx";
 import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
 import { LibraryFiles } from "./components/LibraryFiles.tsx";
-import { Onboarding } from "./components/Onboarding.tsx";
 import { PanelHeader } from "./components/PanelHeader.tsx";
 import type { PlanStep } from "./components/PlanChecklist.tsx";
 import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
@@ -132,6 +132,11 @@ import {
   readStoredExecutionMode,
   writeStoredExecutionMode,
 } from "./features/host/execution-mode.ts";
+import { MemoryPanel } from "./features/library/MemoryPanel.tsx";
+import { RoutinesPanel } from "./features/library/RoutinesPanel.tsx";
+import { SkillsPanel } from "./features/library/SkillsPanel.tsx";
+import { narrateTool } from "./features/narration/plain-english.ts";
+import { readOnboardingStatus, writeOnboardingStatus } from "./features/onboarding/model-probe.ts";
 import type {
   GroundingTelemetry,
   RouteTelemetry,
@@ -289,11 +294,39 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       if (runId) setActiveRun(runId);
       showWorkspace("chat");
     });
+    const stopControl = window.agentOS.companion?.onControl((action) => {
+      const agentId = botIdRef.current;
+      const runId = activeRunRef.current;
+      if (action === "pause" && agentId && runId) {
+        setPausedRun(true);
+        setAgentActivity("Paused. You can take over.");
+        void window.agentOS.send({ type: "pause", agentId, runId });
+        void window.agentOS.host.stop();
+      } else if (action === "resume" && agentId && runId) {
+        setPausedRun(false);
+        void window.agentOS.send({ type: "resume", agentId, runId });
+        void window.agentOS.host.resume();
+      } else if (action === "takeover") {
+        if (agentId && runId) {
+          setPausedRun(true);
+          void window.agentOS.send({ type: "pause", agentId, runId });
+        }
+        setScreenMode("control");
+        setScreenPresentation("fullscreen");
+      } else if (action === "stop") {
+        stopActiveRun(agentId);
+      }
+    });
+    const stopDictate = window.agentOS.companion?.onDictate((text) => {
+      composerHandle.current?.appendDraft(text);
+    });
     return () => {
       active = false;
       stopSettings();
       stopOpen();
       stopTask();
+      stopControl?.();
+      stopDictate?.();
     };
   }, []);
 
@@ -515,9 +548,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [sessionReady, setSessionReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3>(1);
-  const [onboardingName, setOnboardingName] = useState("Kitty");
-  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [dockerAvailable, setDockerAvailable] = useState(false);
   const [crashReports, setCrashReports] = useState(() => {
     try {
       return localStorage.getItem("agentos:crash-reports") === "1";
@@ -525,17 +556,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return false;
     }
   });
-  const [onboardingHidden, setOnboardingHidden] = useState(() => {
-    try {
-      return localStorage.getItem("agentos:onboarded") === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [onboardingHidden, setOnboardingHidden] = useState(
+    () => readOnboardingStatus() !== "pending",
+  );
   useEffect(() => {
-    if (!signedIn || onboardingHidden || bots.length > 0) return;
+    if (onboardingHidden) return;
     setOnboardingOpen(true);
-  }, [bots.length, onboardingHidden, signedIn]);
+  }, [onboardingHidden]);
+  useEffect(() => {
+    if (!onboardingOpen) return;
+    void window.agentOS.onboarding?.detectDocker?.().then((ok) => setDockerAvailable(Boolean(ok)));
+  }, [onboardingOpen]);
   useEffect(() => {
     void window.agentOS.crash?.setEnabled(crashReports);
     if (!crashReports) return;
@@ -647,6 +678,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   screenModeRef.current = screenMode;
   const activeRunRef = useRef(activeRun);
   activeRunRef.current = activeRun;
+  const pausedRunRef = useRef(pausedRun);
+  pausedRunRef.current = pausedRun;
 
   useEffect(() => {
     const flushTokens = (reason: "paint" | "boundary") => {
@@ -843,7 +876,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         }
       } else if (frame.type === "toolStart") {
         toolStarts.current.push({ name: frame.toolName ?? "Tool", at: Date.now() });
-        setAgentActivity(activityLabel(frame.toolName, frame.params));
+        setAgentActivity(
+          narrateTool(frame.toolName, frame.params) || activityLabel(frame.toolName, frame.params),
+        );
         const pointer = pointerFromToolParams(frame.params);
         if (pointer) setAgentPointer(pointer);
         setItems((old) => [
@@ -1293,6 +1328,23 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         setConnectOpen(false);
         setBotDraftOpen(false);
         setScreenMode((mode) => (mode === "view" ? null : mode));
+        const runId = activeRunRef.current;
+        const agentId = botIdRef.current;
+        if (runId && agentId) {
+          event.preventDefault();
+          if (!pausedRunRef.current) {
+            setPausedRun(true);
+            setAgentActivity("Paused. You can take over.");
+            void window.agentOS.send({
+              type: "pause",
+              agentId,
+              runId,
+            });
+            void window.agentOS.host.stop();
+          } else {
+            stopActiveRun(agentId);
+          }
+        }
         return;
       }
       const target = event.target;
@@ -1660,43 +1712,28 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  function finishOnboarding() {
+  function finishOnboarding(status: "done" | "skipped" = "skipped") {
     setOnboardingOpen(false);
     setOnboardingHidden(true);
+    writeOnboardingStatus(status);
+  }
+
+  async function ensureConsumerSession(): Promise<boolean> {
+    if (token && status === "connected") return true;
     try {
-      localStorage.setItem("agentos:onboarded", "1");
+      const created = (await window.agentOS.apiRequest({
+        baseUrl,
+        token: "",
+        path: "/v1/auth/bootstrap",
+        method: "POST",
+        body: { email: "local@deadlettersbot.local", displayName: "DeadLettersBot" },
+      })) as { token?: string };
+      if (created.token) return connect({ baseUrl, token: created.token });
     } catch {
-      // Ignore private-mode storage failures.
+      const restored = await window.agentOS.restoreSession();
+      if (restored?.token) return connect(restored);
     }
-  }
-
-  async function continueOnboarding() {
-    if (status !== "connected") {
-      const ok = await connect();
-      if (!ok) return;
-    }
-    setOnboardingStep(2);
-  }
-
-  async function createOnboardingAgent() {
-    setOnboardingBusy(true);
-    const id = await createBot(onboardingName);
-    setOnboardingBusy(false);
-    if (id) setOnboardingStep(3);
-  }
-
-  async function pickOnboardingTask(prompt: string) {
-    setOnboardingBusy(true);
-    let id = botIdRef.current;
-    if (!id) id = await createBot(onboardingName.trim() || "Kitty");
-    if (!id) {
-      setOnboardingBusy(false);
-      return;
-    }
-    finishOnboarding();
-    showWorkspace("chat");
-    await dispatchPrompt(prompt, []);
-    setOnboardingBusy(false);
+    return status === "connected";
   }
 
   async function renameBot(id: string, name: string) {
@@ -3530,6 +3567,39 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setInspectorDismissed(next.dismissed);
   }
 
+  useEffect(() => {
+    window.agentOS.companion?.publishState({
+      narration: activeRun ? agentActivity || "Working…" : "Ready",
+      running: Boolean(activeRun),
+      paused: pausedRun,
+    });
+  }, [activeRun, agentActivity, pausedRun]);
+
+  async function saveCompletedRunAsSkill() {
+    const steps = items
+      .filter((item) => item.role === "tool" && item.toolName)
+      .map((item) => ({
+        action: item.toolName,
+        instruction: item.content,
+        element: item.toolName,
+      }));
+    try {
+      await window.agentOS.skills?.save({
+        name: runPrompt || "Saved skill",
+        description: runPrompt || "Saved from a completed run",
+        run: {
+          prompt: runPrompt,
+          steps: steps.length ? steps : [{ action: "click", instruction: runPrompt || "Replay" }],
+          outcome: "success",
+          verified: true,
+        },
+      });
+      setNotice("Saved as a skill.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   function toggleRunPause() {
     if (!activeRun || !botId) return;
     const next = !pausedRun;
@@ -3970,7 +4040,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         onError={(err) => setError(err instanceof Error ? err.message : String(err))}
       />
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} commands={commands} />
-      {!signedIn && clerk?.enabled && (
+      {!signedIn && !onboardingOpen && clerk?.enabled && (
         <AuthShell>
           <div className="auth-card">
             <h1>
@@ -4023,7 +4093,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </div>
         </AuthShell>
       )}
-      {!signedIn && !clerk?.enabled && (
+      {!signedIn && !onboardingOpen && !clerk?.enabled && (
         <AuthShell>
           <form
             className="auth-card"
@@ -4141,19 +4211,58 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           </form>
         </AuthShell>
       )}
-      {signedIn && onboardingOpen ? (
+      {onboardingOpen ? (
         <div className="onboarding-gate">
           <Onboarding
-            step={onboardingStep}
-            gatewayLabel={gatewayHost(baseUrl)}
-            connected={status === "connected"}
-            agentName={onboardingName}
-            busy={onboardingBusy}
-            onAgentName={setOnboardingName}
-            onContinue={() => void continueOnboarding()}
-            onCreateAgent={() => void createOnboardingAgent()}
-            onPickTask={(prompt) => void pickOnboardingTask(prompt)}
-            onSkip={finishOnboarding}
+            dockerAvailable={dockerAvailable}
+            gatewayHint={status === "connected" ? undefined : "Connecting to the local runtime…"}
+            detectLocal={() =>
+              window.agentOS.onboarding?.detectOllama() ??
+              Promise.resolve({ ok: false as const, reason: "no_ollama" as const })
+            }
+            probeKey={(key, provider) =>
+              window.agentOS.onboarding?.probeKey(key, provider) ??
+              Promise.resolve({
+                ok: false as const,
+                errorClass: "unknown",
+                message: "Could not check that key.",
+              })
+            }
+            onBrainReady={async (brain) => {
+              await ensureConsumerSession();
+              let id = botIdRef.current;
+              if (!id) id = await createBot("DeadLettersBot");
+              if (!id) return;
+              setInferenceProviderId(brain.provider);
+              setInferenceModel(brain.model);
+              if (brain.apiKey) setApiKeyDraft(brain.apiKey);
+              try {
+                await window.agentOS.apiRequest({
+                  baseUrl,
+                  token,
+                  path: `/v1/bots/${id}`,
+                  method: "PATCH",
+                  body: {
+                    inferenceSettings: { providerId: brain.provider, model: brain.model },
+                  },
+                });
+              } catch {
+                // Local gateway may not persist provider keys; the tour still continues.
+              }
+            }}
+            onSafetyReady={async ({ mode, allowControl }) => {
+              try {
+                await window.agentOS.host.setExecutionMode(mode);
+                if (mode === "protected_pc" && allowControl) {
+                  await window.agentOS.host.optIn(true);
+                  if (botIdRef.current) await window.agentOS.host.setMaster(botIdRef.current);
+                }
+              } catch {
+                // Host helpers are Windows-only; the tour still records the choice.
+              }
+            }}
+            onSkip={() => finishOnboarding("skipped")}
+            onComplete={() => finishOnboarding("done")}
           />
         </div>
       ) : null}
@@ -5456,6 +5565,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </section>
             ) : workspace === "automation" ? (
               <section className="messages memory-view">
+                <SkillsPanel onRunPrompt={(prompt) => void dispatchPrompt(prompt, [])} />
+                <RoutinesPanel />
                 <PanelHeader
                   title="Skills & routines"
                   subtitle="Procedures this workspace can run on a schedule or an event."
@@ -6372,6 +6483,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </section>
             ) : workspace === "memory" ? (
               <section className="messages memory-view kitty-panel-enter">
+                <MemoryPanel />
                 <PanelHeader title="Memory">
                   <AppButton type="button" onClick={() => void loadMemories()}>
                     Refresh
@@ -6574,6 +6686,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               onDismissError={() => setError("")}
               onDismissNotice={() => setNotice("")}
             />
+            {workspace === "chat" && activeRun ? (
+              <div className="dlb-run-narration" data-testid="run-narration">
+                <span className="dlb-live-dot" aria-hidden="true" />
+                <span>
+                  {pausedRun ? "Paused. You can take over." : agentActivity || "Working…"}
+                </span>
+                <button type="button" onClick={() => toggleRunPause()}>
+                  {pausedRun ? "Resume" : "Pause"}
+                </button>
+              </div>
+            ) : null}
             {workspace === "chat" &&
               (!screenMode ||
                 (screenPresentation !== "fullscreen" &&
@@ -6643,6 +6766,19 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     });
                   }}
                   onToggleVoice={() => void toggleVoice()}
+                  onVoiceText={(text) => {
+                    if (activeRun && botId) {
+                      void window.agentOS.send({
+                        type: "voiceUtterance",
+                        agentId: botId,
+                        runId: activeRun,
+                        utteranceId: crypto.randomUUID(),
+                        transcript: text,
+                      });
+                      return;
+                    }
+                    composerHandle.current?.appendDraft(text);
+                  }}
                   onError={setError}
                 />
               )}
@@ -7012,6 +7148,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       }
                       onStop={() => stopActiveRun()}
                       onTogglePause={toggleRunPause}
+                      onSaveSkill={
+                        !activeRun && !suggestionsHidden
+                          ? () => void saveCompletedRunAsSkill()
+                          : undefined
+                      }
                       onSaveRoutine={
                         !activeRun && !suggestionsHidden
                           ? () =>
@@ -7095,8 +7236,19 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                           {!computerInMain && screenMode && screenBotId ? (
                             <LiveStage
                               caption={agentActivity || screenStatus || "Watching the screen"}
+                              paused={pausedRun}
+                              onPause={() => toggleRunPause()}
+                              onResume={() => toggleRunPause()}
                               onTakeOver={() => {
                                 if (!botId) return;
+                                setPausedRun(true);
+                                if (activeRun && botId) {
+                                  void window.agentOS.send({
+                                    type: "pause",
+                                    agentId: botId,
+                                    runId: activeRun,
+                                  });
+                                }
                                 setScreenMode("control");
                                 setScreenPresentation("fullscreen");
                               }}
