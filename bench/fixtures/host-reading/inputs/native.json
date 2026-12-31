@@ -1,0 +1,396 @@
+{
+  "group": "native",
+  "screens": [
+    {
+      "id": "win-properties",
+      "description": "File properties dialog with UIA labels and noisy OCR",
+      "input": {
+        "uia": {
+          "cells": [
+            {
+              "text": "Q3_report (final).xlsx",
+              "source": "uia",
+              "left": 200,
+              "top": 100,
+              "w": 320,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "File name:",
+              "source": "uia",
+              "left": 40,
+              "top": 100,
+              "w": 120,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "1.04 MB (1,090,519 bytes)",
+              "source": "uia",
+              "left": 200,
+              "top": 132,
+              "w": 320,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "Size:",
+              "source": "uia",
+              "left": 40,
+              "top": 132,
+              "w": 120,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "R",
+              "source": "uia",
+              "left": 200,
+              "top": 164,
+              "w": 320,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "Attributes:",
+              "source": "uia",
+              "left": 40,
+              "top": 164,
+              "w": 120,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "R&D\\svc_0O1l",
+              "source": "uia",
+              "left": 200,
+              "top": 196,
+              "w": 320,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "Owner:",
+              "source": "uia",
+              "left": 40,
+              "top": 196,
+              "w": 120,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "0042",
+              "source": "uia",
+              "left": 200,
+              "top": 228,
+              "w": 320,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "Revision:",
+              "source": "uia",
+              "left": 40,
+              "top": 228,
+              "w": 120,
+              "h": 22,
+              "role": "Text"
+            }
+          ],
+          "status": "complete"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "File name:",
+              "source": "ocr",
+              "left": 42,
+              "top": 105,
+              "w": 80,
+              "h": 13
+            },
+            {
+              "text": "Q3_report (final).xlsx",
+              "source": "ocr",
+              "left": 202,
+              "top": 106,
+              "w": 176,
+              "h": 13
+            },
+            {
+              "text": "Size;",
+              "source": "ocr",
+              "left": 43,
+              "top": 137,
+              "w": 40,
+              "h": 13
+            },
+            {
+              "text": "1.04 MB (1,090,519 bytes)",
+              "source": "ocr",
+              "left": 203,
+              "top": 138,
+              "w": 200,
+              "h": 13
+            },
+            {
+              "text": "Attributes:",
+              "source": "ocr",
+              "left": 40,
+              "top": 170,
+              "w": 88,
+              "h": 13
+            },
+            {
+              "text": "R",
+              "source": "ocr",
+              "left": 201,
+              "top": 168,
+              "w": 8,
+              "h": 13
+            },
+            {
+              "text": "Owner:",
+              "source": "ocr",
+              "left": 44,
+              "top": 200,
+              "w": 48,
+              "h": 13
+            },
+            {
+              "text": "R&D\\svc_001I",
+              "source": "ocr",
+              "left": 202,
+              "top": 200,
+              "w": 96,
+              "h": 13
+            },
+            {
+              "text": "Revision:",
+              "source": "ocr",
+              "left": 40,
+              "top": 233,
+              "w": 72,
+              "h": 13
+            },
+            {
+              "text": "0042",
+              "source": "ocr",
+              "left": 204,
+              "top": 234,
+              "w": 32,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      },
+      "crossCheck": true,
+      "reread": [
+        {
+          "text": "R&D\\svc_0O1l",
+          "source": "ocr",
+          "left": 203,
+          "top": 200,
+          "w": 96,
+          "h": 13
+        }
+      ]
+    },
+    {
+      "id": "win-notepad",
+      "description": "Notepad visible ranges under a toolbar",
+      "input": {
+        "uia": {
+          "cells": [
+            {
+              "text": "Notes — 30/12/2026",
+              "source": "uia",
+              "left": 16,
+              "top": 80,
+              "w": 1500,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "The maintenance window for the northern cluster moves from Saturday 02:00 to Sunday 03:30 because the storage firmware rollout needs one more validation pass; please confirm that backups for volumes vol-0a1, vol-0a2 and vol-0b7 completed and that the on-call rota lists a second engineer.",
+              "source": "uia",
+              "left": 16,
+              "top": 102,
+              "w": 1500,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "#",
+              "source": "uia",
+              "left": 16,
+              "top": 124,
+              "w": 1500,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "TODO: renew cert",
+              "source": "uia",
+              "left": 16,
+              "top": 146,
+              "w": 1500,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "TODO: renew cert",
+              "source": "uia",
+              "left": 16,
+              "top": 168,
+              "w": 1500,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "Balance carried: -$318.07",
+              "source": "uia",
+              "left": 16,
+              "top": 190,
+              "w": 1500,
+              "h": 22,
+              "role": "Text"
+            },
+            {
+              "text": "Next steps for the rollout are",
+              "source": "uia",
+              "left": 16,
+              "top": 212,
+              "w": 1500,
+              "h": 22,
+              "role": "Text",
+              "clipped": true
+            }
+          ],
+          "status": "complete"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Notes — 30/12/2026",
+              "source": "ocr",
+              "left": 18,
+              "top": 85,
+              "w": 144,
+              "h": 13
+            },
+            {
+              "text": "The maintenance window for the northern cluster moves from Saturday 02:00 to Sunday 03:30 because the storage firmware rollout needs one more validation pass; please confirm that backups for volumes vol-0a1, vol-0a2 and vol-0b7 completed and that the on-call rota lists a second engineer.",
+              "source": "ocr",
+              "left": 17,
+              "top": 108,
+              "w": 1500,
+              "h": 13
+            },
+            {
+              "text": "#",
+              "source": "ocr",
+              "left": 16,
+              "top": 130,
+              "w": 8,
+              "h": 13
+            },
+            {
+              "text": "TODO: renew cert",
+              "source": "ocr",
+              "left": 17,
+              "top": 150,
+              "w": 128,
+              "h": 13
+            },
+            {
+              "text": "TODO: renew cert",
+              "source": "ocr",
+              "left": 19,
+              "top": 173,
+              "w": 128,
+              "h": 13
+            },
+            {
+              "text": "Balance carried: -$318.07",
+              "source": "ocr",
+              "left": 19,
+              "top": 196,
+              "w": 200,
+              "h": 13
+            },
+            {
+              "text": "Next steps for the rollout are",
+              "source": "ocr",
+              "left": 19,
+              "top": 217,
+              "w": 240,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    },
+    {
+      "id": "win-installer",
+      "description": "Installer exposes only buttons; OCR supplies the body",
+      "input": {
+        "uia": {
+          "cells": [
+            {
+              "text": "< Back",
+              "source": "uia",
+              "left": 500,
+              "top": 400,
+              "w": 90,
+              "h": 30,
+              "role": "Button"
+            },
+            {
+              "text": "Next >",
+              "source": "uia",
+              "left": 600,
+              "top": 400,
+              "w": 90,
+              "h": 30,
+              "role": "Button"
+            }
+          ],
+          "status": "complete"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Setup will install Contoso Sync 2.10.3.",
+              "source": "ocr",
+              "left": 60,
+              "top": 120,
+              "w": 312,
+              "h": 14
+            },
+            {
+              "text": "< Back",
+              "source": "ocr",
+              "left": 520,
+              "top": 409,
+              "w": 48,
+              "h": 13
+            },
+            {
+              "text": "Next >",
+              "source": "ocr",
+              "left": 620,
+              "top": 409,
+              "w": 48,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    }
+  ]
+}

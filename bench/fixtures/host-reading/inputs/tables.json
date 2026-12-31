@@ -1,0 +1,470 @@
+{
+  "group": "tables",
+  "screens": [
+    {
+      "id": "tbl-invoices",
+      "description": "HTML invoice table with an empty cell and right-aligned amounts",
+      "input": {
+        "dom": {
+          "cells": [
+            {
+              "text": "Invoice",
+              "source": "dom",
+              "left": 40,
+              "top": 160,
+              "w": 56,
+              "h": 18,
+              "role": "columnheader"
+            },
+            {
+              "text": "Customer",
+              "source": "dom",
+              "left": 200,
+              "top": 160,
+              "w": 64,
+              "h": 18,
+              "role": "columnheader"
+            },
+            {
+              "text": "Memo",
+              "source": "dom",
+              "left": 420,
+              "top": 160,
+              "w": 32,
+              "h": 18,
+              "role": "columnheader"
+            },
+            {
+              "text": "Amount",
+              "source": "dom",
+              "left": 700,
+              "top": 160,
+              "w": 48,
+              "h": 18,
+              "role": "columnheader"
+            },
+            {
+              "text": "INV-0085",
+              "source": "dom",
+              "left": 40,
+              "top": 200,
+              "w": 64,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "Acme Ltd.",
+              "source": "dom",
+              "left": 200,
+              "top": 200,
+              "w": 72,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "Net 30",
+              "source": "dom",
+              "left": 420,
+              "top": 200,
+              "w": 48,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "$1,250.00",
+              "source": "dom",
+              "left": 688,
+              "top": 200,
+              "w": 72,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "INV-0086",
+              "source": "dom",
+              "left": 40,
+              "top": 232,
+              "w": 64,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "Acme Ltd.",
+              "source": "dom",
+              "left": 200,
+              "top": 232,
+              "w": 72,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "-$75.50",
+              "source": "dom",
+              "left": 704,
+              "top": 232,
+              "w": 56,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "INV-0087",
+              "source": "dom",
+              "left": 40,
+              "top": 264,
+              "w": 64,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "Birch & Co",
+              "source": "dom",
+              "left": 200,
+              "top": 264,
+              "w": 80,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "0",
+              "source": "dom",
+              "left": 420,
+              "top": 264,
+              "w": 8,
+              "h": 18,
+              "role": "cell"
+            },
+            {
+              "text": "$9.05",
+              "source": "dom",
+              "left": 720,
+              "top": 264,
+              "w": 40,
+              "h": 18,
+              "role": "cell"
+            }
+          ],
+          "status": "complete",
+          "viewport": {
+            "left": 0,
+            "top": 120,
+            "w": 1600,
+            "h": 900
+          }
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Invoice",
+              "source": "ocr",
+              "left": 44,
+              "top": 162,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "Customer",
+              "source": "ocr",
+              "left": 202,
+              "top": 163,
+              "w": 64,
+              "h": 13
+            },
+            {
+              "text": "Memo",
+              "source": "ocr",
+              "left": 423,
+              "top": 163,
+              "w": 32,
+              "h": 13
+            },
+            {
+              "text": "Amount",
+              "source": "ocr",
+              "left": 701,
+              "top": 162,
+              "w": 48,
+              "h": 13
+            },
+            {
+              "text": "INV-0085",
+              "source": "ocr",
+              "left": 42,
+              "top": 202,
+              "w": 64,
+              "h": 13
+            },
+            {
+              "text": "Acme Ltd.",
+              "source": "ocr",
+              "left": 201,
+              "top": 204,
+              "w": 72,
+              "h": 13
+            },
+            {
+              "text": "Net 30",
+              "source": "ocr",
+              "left": 423,
+              "top": 203,
+              "w": 48,
+              "h": 13
+            },
+            {
+              "text": "$1,250.00",
+              "source": "ocr",
+              "left": 689,
+              "top": 203,
+              "w": 72,
+              "h": 13
+            },
+            {
+              "text": "INV-0086",
+              "source": "ocr",
+              "left": 41,
+              "top": 235,
+              "w": 64,
+              "h": 13
+            },
+            {
+              "text": "Acme Ltd.",
+              "source": "ocr",
+              "left": 203,
+              "top": 235,
+              "w": 72,
+              "h": 13
+            },
+            {
+              "text": "-$75.50",
+              "source": "ocr",
+              "left": 706,
+              "top": 234,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "INV-0087",
+              "source": "ocr",
+              "left": 44,
+              "top": 267,
+              "w": 64,
+              "h": 13
+            },
+            {
+              "text": "Birch & Co",
+              "source": "ocr",
+              "left": 202,
+              "top": 266,
+              "w": 80,
+              "h": 13
+            },
+            {
+              "text": "0",
+              "source": "ocr",
+              "left": 423,
+              "top": 267,
+              "w": 8,
+              "h": 13
+            },
+            {
+              "text": "$9.05",
+              "source": "ocr",
+              "left": 721,
+              "top": 267,
+              "w": 40,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      },
+      "crossCheck": true
+    },
+    {
+      "id": "tbl-grid",
+      "description": "Native data grid where each row also has a summary element",
+      "input": {
+        "uia": {
+          "cells": [
+            {
+              "text": "SKU",
+              "source": "uia",
+              "left": 20,
+              "top": 100,
+              "w": 200,
+              "h": 26,
+              "role": "HeaderItem"
+            },
+            {
+              "text": "Bin",
+              "source": "uia",
+              "left": 220,
+              "top": 100,
+              "w": 200,
+              "h": 26,
+              "role": "HeaderItem"
+            },
+            {
+              "text": "On hand",
+              "source": "uia",
+              "left": 420,
+              "top": 100,
+              "w": 200,
+              "h": 26,
+              "role": "HeaderItem"
+            },
+            {
+              "text": "A-0019 B -12",
+              "source": "uia",
+              "left": 20,
+              "top": 130,
+              "w": 600,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "A-0019",
+              "source": "uia",
+              "left": 20,
+              "top": 130,
+              "w": 200,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "B",
+              "source": "uia",
+              "left": 220,
+              "top": 130,
+              "w": 200,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "-12",
+              "source": "uia",
+              "left": 420,
+              "top": 130,
+              "w": 200,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "A-0020 C 1,480",
+              "source": "uia",
+              "left": 20,
+              "top": 160,
+              "w": 600,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "A-0020",
+              "source": "uia",
+              "left": 20,
+              "top": 160,
+              "w": 200,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "C",
+              "source": "uia",
+              "left": 220,
+              "top": 160,
+              "w": 200,
+              "h": 26,
+              "role": "DataItem"
+            },
+            {
+              "text": "1,480",
+              "source": "uia",
+              "left": 420,
+              "top": 160,
+              "w": 200,
+              "h": 26,
+              "role": "DataItem"
+            }
+          ],
+          "status": "complete"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "SKU",
+              "source": "ocr",
+              "left": 23,
+              "top": 107,
+              "w": 24,
+              "h": 13
+            },
+            {
+              "text": "Bin",
+              "source": "ocr",
+              "left": 220,
+              "top": 107,
+              "w": 24,
+              "h": 13
+            },
+            {
+              "text": "On hand",
+              "source": "ocr",
+              "left": 420,
+              "top": 108,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "A-0019",
+              "source": "ocr",
+              "left": 21,
+              "top": 137,
+              "w": 48,
+              "h": 13
+            },
+            {
+              "text": "B",
+              "source": "ocr",
+              "left": 222,
+              "top": 138,
+              "w": 8,
+              "h": 13
+            },
+            {
+              "text": "-12",
+              "source": "ocr",
+              "left": 423,
+              "top": 138,
+              "w": 24,
+              "h": 13
+            },
+            {
+              "text": "A-0020",
+              "source": "ocr",
+              "left": 21,
+              "top": 166,
+              "w": 48,
+              "h": 13
+            },
+            {
+              "text": "C",
+              "source": "ocr",
+              "left": 222,
+              "top": 167,
+              "w": 8,
+              "h": 13
+            },
+            {
+              "text": "1,480",
+              "source": "ocr",
+              "left": 423,
+              "top": 167,
+              "w": 40,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    }
+  ]
+}

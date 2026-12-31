@@ -1,0 +1,16 @@
+/* Distinct icon colors so bots can be told apart in the icon-only rail. */
+:root {
+  --bot-tint-0: #f59e5b;
+  --bot-tint-1: #a78bfa;
+  --bot-tint-2: #60a5fa;
+  --bot-tint-3: #f472a0;
+  --bot-tint-4: #e9b93a;
+  --bot-tint-5: #7cc46a;
+  --bot-tint-6: #ef6f6c;
+  --bot-tint-7: #8d9bb0;
+  --bot-tint-8: #d685e8;
+  --bot-face: #fffaf4;
+  --bot-ink: #2b2433;
+  --bot-blush: rgb(244 114 150 / 40%);
+  --bot-danger-on-glass: #b3261e;
+}

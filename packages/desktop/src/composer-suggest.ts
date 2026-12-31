@@ -73,14 +73,7 @@ export function applyToken(
   return { text: next, caret: token.start + insert.length };
 }
 
-/** VM mode must say so, or the factual path will keep the browser closed. This PC must not say "browser". */
-export function withComposerMode(prompt: string, surface: ComposerSurface): string {
-  const trimmed = prompt.trim();
-  if (!trimmed || surface === "chat") return trimmed;
-  if (surface === "host") {
-    if (/\b(this pc|my computer|my pc)\b/i.test(trimmed)) return trimmed;
-    return `On this PC, ${trimmed}`;
-  }
-  if (/\b(computer|browser|desktop)\b/i.test(trimmed)) return trimmed;
-  return `Use the computer browser to ${trimmed}`;
+/** Returns the user's text unchanged. The destination travels separately in routingOptions.surface. */
+export function withComposerMode(prompt: string, _surface: ComposerSurface): string {
+  return prompt;
 }

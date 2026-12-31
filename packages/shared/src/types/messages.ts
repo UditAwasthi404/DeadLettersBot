@@ -33,4 +33,9 @@ export interface ModelMessage {
   isSummary?: boolean;
   /** Latest screenshot for a vision-capable provider. Not stored in checkpoints. */
   images?: ModelImage[];
+  /**
+   * Prior thinking text. Qwen4 `preserve_thinking` expects this back as
+   * `reasoning_content` when reasoning effort is not off.
+   */
+  reasoningContent?: string;
 }

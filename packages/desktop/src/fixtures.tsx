@@ -6,7 +6,11 @@ import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
 import { ChatMessage, type ChatMessageData } from "./components/ChatMessage.tsx";
 import { ComposerSuggest } from "./components/ComposerSuggest.tsx";
 import { ComposerTray } from "./components/ComposerTray.tsx";
-import { DuoSidebar } from "./components/DuoSidebar.tsx";
+import { BotRail, type RailBot } from "./components/BotRail.tsx";
+import type { ConnectorItem } from "./features/app-runtime.tsx";
+import { ConnectorCatalog } from "./features/connectors/ConnectorCatalog.tsx";
+import { Bookmark, ListChecks, ShieldCheck } from "./design/icons/index.ts";
+import { WorkspaceSettings } from "./features/settings/WorkspaceSettings.tsx";
 import { FileCard } from "./components/FileCard.tsx";
 import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
 import { LiveActivity } from "./components/LiveActivity.tsx";
@@ -33,6 +37,11 @@ import "./design/composer-send.css";
 import "./design/onboarding.css";
 import "./design/product.css";
 import "./design/dlb-theme.css";
+import "./design/obsidian.css";
+import "./design/bot-rail.css";
+import "./design/connectors.css";
+import "./design/obsidian-soft.css";
+import "./design/obsidian-motion.css";
 
 const SCENES = [
   "empty",
@@ -45,6 +54,7 @@ const SCENES = [
   "attachments",
   "inspector",
   "sidebar",
+  "connectors",
   "send",
   "onboard",
 ] as const;
@@ -100,6 +110,88 @@ function isScene(value: string | null): value is Scene {
 }
 
 function noop() {}
+
+function SidebarFixture() {
+  const [selected, setSelected] = useState("bot");
+  const [bots, setBots] = useState<RailBot[]>([
+    { id: "bot", name: "DeadLetterBot", role: "agent", running: true, hostMaster: true },
+    { id: "bot-2", name: "Research", role: "agent", unread: true },
+    { id: "bot-3", name: "Inbox", role: "agent" },
+  ]);
+  const stamp = new Date().toISOString();
+  const add = () =>
+    setBots((rows) => [...rows, { id: `bot-${rows.length + 1}`, name: "New bot", role: "agent" }]);
+  const patch = (id: string, next: Partial<RailBot>) =>
+    setBots((rows) => rows.map((row) => (row.id === id ? { ...row, ...next } : row)));
+  const props = {
+    pages: [
+      { id: "memory", label: "Memory", hint: "Facts your bots remember", icon: <Bookmark className="glyph" />, onOpen: noop },
+      { id: "automation", label: "Automations", hint: "Skills and scheduled routines", icon: <ListChecks className="glyph" />, onOpen: noop },
+      { id: "security", label: "Security", hint: "Approval rules and permissions", icon: <ShieldCheck className="glyph" />, onOpen: noop },
+    ],
+    bots,
+    selectedBotId: selected,
+    canManageBots: true,
+    onSelectBot: setSelected,
+    onNewBot: add,
+    onRenameBot: (id: string, name: string) => patch(id, { name }),
+    onSetMaster: (id: string, hostMaster: boolean) => patch(id, { hostMaster }),
+    onDeleteBot: (id: string) => setBots((rows) => rows.filter((row) => row.id !== id)),
+    onTogglePin: (id: string) => patch(id, { pinned: !bots.find((row) => row.id === id)?.pinned }),
+    onReorder: noop,
+    onClearHistory: noop,
+    messages: [
+      { id: "m1", role: "assistant", content: "India are 142/3 after 28 overs.", createdAt: stamp },
+    ],
+    onOpenMessage: noop,
+    accountName: "You",
+    connected: true,
+    gatewayLabel: "127.0.0.1:8787",
+    connection: null,
+  };
+  return (
+    <div className="fixture-rail">
+      <BotRail
+        bots={bots}
+        selectedBotId={selected}
+        shortcutMod="Ctrl+"
+        canCreateBot
+        onSelectBot={setSelected}
+        onNewBot={add}
+        onOpenConnectors={noop}
+        onOpenSettings={noop}
+      />
+      <section className="messages memory-view settings-view dlb-settings-drawer has-workspace">
+        <WorkspaceSettings {...props} filter="" placement="top" />
+        <WorkspaceSettings {...props} filter="" placement="bottom" />
+      </section>
+    </div>
+  );
+}
+
+function ConnectorsFixture() {
+  const [items, setItems] = useState<ConnectorItem[]>([
+    { service: "github", scopes: [], expiresAt: null, connectedAt: "2026-12-30T10:00:00Z", account: "octo" },
+  ]);
+  const add = (service: string, account?: string) =>
+    setItems((rows) => [
+      ...rows,
+      { service, scopes: [], expiresAt: null, connectedAt: new Date().toISOString(), account },
+    ]);
+  return (
+    <section className="messages memory-view">
+      <ConnectorCatalog
+        items={items}
+        onConnect={async (service) => add(service)}
+        onConnectToken={async (service, credentials) => {
+          if (credentials.token === "bad") throw new Error("These credentials were rejected.");
+          add(service, "demo");
+        }}
+        onDisconnect={(service) => setItems((rows) => rows.filter((row) => row.service !== service))}
+      />
+    </section>
+  );
+}
 
 function Thread({ children }: { children: ReactNode }) {
   return <div className="messages fixture-stage">{children}</div>;
@@ -304,62 +396,8 @@ function SceneBody({ scene }: { scene: Scene }) {
       </div>
     );
   }
-  if (scene === "sidebar") {
-    const stamp = new Date().toISOString();
-    return (
-      <div className="fixture-sidebar">
-        <DuoSidebar
-          collapsed={false}
-          onToggleCollapsed={noop}
-          primaryNavItems={[
-            {
-              id: "chat",
-              label: "Chat",
-              tooltip: "Chat",
-              icon: <span aria-hidden="true">C</span>,
-              onClick: noop,
-            },
-          ]}
-          moreNavItems={[]}
-          activeNavId="chat"
-          shortcutMod="Ctrl+"
-          bots={[
-            { id: "bot", name: "DeadLetterBot", role: "agent", running: true },
-            { id: "bot-2", name: "Research", role: "agent" },
-          ]}
-          selectedBotId="bot"
-          botQuery="score"
-          onBotQueryChange={noop}
-          onSelectBot={noop}
-          onNewBot={noop}
-          canCreateBot={false}
-          conversations={[
-            {
-              id: "chat-1",
-              botId: "bot",
-              title: "Score IND vs SL today",
-              createdAt: stamp,
-              updatedAt: stamp,
-              preview: "India are 142/3 after 28 overs",
-            },
-          ]}
-          selectedConversationId=""
-          runningConversationId="chat-1"
-          unreadIds={["chat-1"]}
-          sectionLabel="Chat"
-          onNewChat={noop}
-          onRenameConversation={noop}
-          onDeleteConversation={noop}
-          accountName="You"
-          connected
-          gatewayLabel="127.0.0.1:8787"
-          connectOpen={false}
-          onConnectOpenChange={noop}
-          connectPanel={null}
-        />
-      </div>
-    );
-  }
+  if (scene === "sidebar") return <SidebarFixture />;
+  if (scene === "connectors") return <ConnectorsFixture />;
   if (scene === "inspector") {
     return (
       <div className="fixture-inspector">
@@ -533,6 +571,8 @@ const theme =
   new URLSearchParams(window.location.search).get("theme") === "light" ? "light" : "dark";
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
+document.documentElement.dataset.look =
+  new URLSearchParams(window.location.search).get("look") === "classic" ? "classic" : "obsidian";
 const palette = new URLSearchParams(window.location.search).get("palette") ?? "monochrome";
 document.documentElement.dataset.palette = palette;
 const monochrome = palette === "monochrome";

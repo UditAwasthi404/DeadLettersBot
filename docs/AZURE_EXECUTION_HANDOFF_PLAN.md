@@ -1,0 +1,56 @@
+# One bot across Azure, Local VM, Cloud VM and On My PC
+
+Part of the [master plan](PC_DRIVER_REALTIME_PLAN.md). Deliver in the order below. Target experience: select Local VM while using Windows normally, choose Continue in Cloud before shutting down, and see the same task and results on another device. Starting directly in Cloud VM must work even with no paired PC online.
+
+## 1. Separate the execution destination from the model
+
+Extend [execution.ts](../packages/shared/src/types/execution.ts), [protocol.ts](../packages/shared/src/types/protocol.ts), [destination.ts](../packages/desktop/src/features/host/destination.ts) and [ExecutionModeSwitch](../packages/desktop/src/features/host/ExecutionModeSwitch.tsx). Keep Chat and the existing sandbox/protected_pc policies. Add a versioned placement request (local_vm, cloud_vm, on_my_pc, auto) with optional device ID and explicit handoff policy. Persist requested and resolved placement on the run. Model selection, approval policy and Live mode remain independent.
+
+| Choice | Where effects happen | Offline behavior |
+|---|---|---|
+| Local VM | Isolated Linux desktop and Chromium on paired PC through Docker. No physical input, focus or shared clipboard by default. | Queue for this device, pause or transfer by policy. |
+| Cloud VM | Isolated Linux desktop and Chromium on Azure through Docker. Has its own storage and sign-ins. | Continues without the desktop client, subject to task limits and approvals. |
+| On My PC | Actual selected Windows desktop through existing opt-in host-session and native helper. | Wait for that exact interactive device. Never silently relocate. |
+| Auto | Choose only among compatible authorized destinations, preferring Local VM while online and Cloud VM for unattended work within budget. | Ask if moving data, increasing cost or requiring physical access exceeds policy. |
+
+Keep legacy chat, vm and host requests compatible. Map vm to the deployment's existing sandbox explicitly. Ambiguous legacy routes must prompt before moving work off-device. Never allow an older worker to ignore placement. Show availability, selected device, reason, privacy scope and expected cost before dispatch. Distinguish Chat from Auto. Revalidate on the server. Display the resolved destination in history, live view and pending approvals.
+
+## 2. Azure backend and local executor
+
+- Start with one dedicated Ubuntu Azure VM running the [Compose stack](../infra/docker/docker-compose.yml) and one isolated Docker workspace. Cloud VM is the bot's virtual desktop on that server. A second Azure machine is optional later. Benchmark 2 vCPU / 8 GiB with one active sandbox and no warm pool before scaling. No GPU required for hosted inference. Keep local-only deployment supported.
+- Add reproducible Bicep, example parameter files without secrets, cloud Compose override, backup/restore, health checks and rollback runbook. Validate template and cost estimate before provisioning. Verify actual credit program, expiry, region, quota, disk, IP, traffic, backup and separate provider costs. Alert at 25/50/75/90% of remaining credit allocation. Apply runtime, concurrency and spend caps independently of Azure alerts. Do not assume the credit renews.
+- Run gateway, authentication, routing, task scheduler, workers, conversation/memory, approval inbox, artifacts and notifications on Azure. Use durable PostgreSQL for runs, leases and history, object storage for versioned artifacts and Redis for delivery. Use a transactional outbox and reconcile pending work after restart. Preserve existing per-run deadlines, expose remaining budget and checkpoint long tasks into bounded segments. Closing a client detaches its view. Explicit Cancel must persist.
+- Use production auth, TLS, private service ports, restricted admin access, managed identity/Key Vault for credentials and encrypted persistent backups. Set BOT_AUTO_ALLOW_ALL=0. Avoid unrestricted Docker socket access for network-facing processes. Move provisioning into a narrowly scoped executor. Never mount the socket into task containers. Isolate users, block cloud metadata access from workloads, restrict egress and test account boundaries. Keep databases, Docker, VNC and CDP private. Rehearse restore and rotation before real accounts.
+- Split executor registration from [gateway.ts](../packages/box-host/src/gateway.ts) and route [scheduler.ts](../packages/box-host/src/scheduler.ts), [worker.ts](../packages/box-host/src/worker.ts) and [runner.ts](../packages/box-host/src/runner.ts) through a placement-aware [VM manager](../packages/vm-manager/src/interface.ts). Pair a local service with one-time user confirmation, scoped device credentials, outbound encrypted connection, heartbeats, capability versions, capacity and revocation. Do not expose a general command endpoint from local-daemon.ts. Keep physical input in the logged-in user session. Reconnect without reauthorizing old actions.
+- Migrate existing accounts explicitly. Back up local data, dry-run import of selected bots, conversations, schedules and artifacts, verify counts and checksums, reauthorize connectors, then switch endpoints. Keep only one active scheduler per bot. Disable the old scheduler before enabling cloud routines. Never upload an entire .env, browser profile or private desktop automatically. Retain a rollback snapshot.
+
+## 3. Handoff protocol in both directions
+
+Use the same logical task ID, conversation and result URL. Treat browser and desktop work as recoverable workflows. Do not promise migration of running process memory, unsaved UI, cookies, open sockets or device-bound logins.
+
+1. **Preflight.** Present Continue in Cloud, Continue Locally, Pause and Cancel with portability, transfer size, data scope and any sign-in requirements. Check destination readiness, compatible image, tool versions, budget, credentials and file permissions. Default to manual transfer. Auto transfer requires an explicit per-task policy. Offer this before planned shutdown and from the active task list. Do not depend on catching shutdown events.
+2. **Quiesce.** Persist transfer ID and requested destination. Stop scheduling new actions. Wait for in-flight effects to finish or mark them uncertain. Invalidate model proposals and approvals. Stop Live streams and release keys. Flush progress continuously at verified milestones while the source is online, including when no transfer was requested.
+3. **Checkpoint.** Persist schema version, account, task, source, revision, image digest, remaining work, verified results, artifact manifest with checksums, safe URLs, cursor, effect IDs, budget and policy references. Upload only approved encrypted deltas. Verify remote durability and checksums before acknowledging. No secrets, media, bearer tokens, clipboard dumps or unconstrained filesystem paths.
+4. **Transfer ownership.** In one database transaction compare current owner and epoch, fence the old executor, increment epoch and grant a renewable lease to the prepared destination. Validate account, task, epoch, revision and unexpired lease at every effect boundary. Disconnected executors must fail closed. Reject late replies and stale approvals. Use unique operation IDs and provider idempotency where available. Reconcile uncertain effects against the real destination or pause for review. Never blindly retry a send, purchase or submission.
+5. **Restore and acknowledge.** Restore into an isolated workspace, reauthenticate when required, reopen supported pages, verify the last durable result, acquire a fresh observation and resume the first unfinished unit. Show **Safe to shut down** only after the cloud worker owns the lease, validates restored state and acknowledges that it can continue without local dependencies. Report waiting for sign-in or approval explicitly.
+6. **Recover.** On pre-commit failure keep the original owner paused and offer retry or resume. After commit only the new epoch may run. If the PC loses power unexpectedly, use the last uploaded checkpoint after fencing and lease expiry, subject to prior transfer consent. Surface missing changes or uncertainty. Never claim unsynced work was saved. Switching back follows the identical protocol. Cancel wins over handoff and invalidates future dispatch.
+
+Example acceptance fixture: process 500 synthetic rows. Checkpoint 150 verified IDs locally, move to Azure, power off the test client, verify processing starts at 151 and all 500 unique rows are present. Repeat in reverse. Kill the source during upload, after an external effect but before its receipt, and during ownership commit. Verify zero duplicated effects and clear recovery states.
+
+## 4. Live, mobile and remote operation
+
+Bind each [Gemini Live](GEMINI_LIVE_PLAN.md) session to account, execution target and epoch. For VM viewing use the selected sandbox framebuffer and its transform. For On My PC use the masked host capture path. Webcam and microphone belong to the consenting connected client only. A PC powering off ends its media. Cloud jobs must progress without a call or attached viewer. No background camera, no inherited Live approval and no silent substitution of the physical screen. Reopen Guide explicitly after a transfer.
+
+Provide authenticated web/mobile submit, status, progress, artifact download, Stop, approvals and reconnect by event sequence. Reuse existing Slack/Teams adapters where configured. Add optional Telegram using explicit account pairing, sender checks and deduplicated updates. Default to minimal notifications and signed-in approval links. Keep sensitive content out of notifications. Do not send test messages to real recipients.
+
+## 5. Release tests and rollout
+
+| Stage | Evidence required |
+|---|---|
+| A. Contracts and baseline | Legacy clients, device isolation, migration dry run, strict model pins, permission denial, Live Guide tests and existing Windows gates. |
+| B. Cloud-only vertical slice | Submit to cloud, close client, restart gateway, lose Redis, restart worker, complete and retrieve the same result. Test scheduled work with no connected PC. Restore backup to a clean host. |
+| C. Local executor | Two devices, two accounts, revoked credentials, dropped connection, local VM never moves the person's cursor. Physical host cannot run under sandbox permission. |
+| D. Handoff | Both directions, concurrent requests, expired leases, delayed messages, corrupted files, sign-in, cancellation, quota and power loss at every phase. Assert one owner, no duplicate writes, no wrong-device dispatch and durable progress. |
+| E. UI and Live | Verify all selectors, desktop view, media teardown, synthetic camera and screen isolation, remote approvals and offline result delivery. Test real Windows separately from Linux VM tasks. |
+
+Track p50/p95 transfer time, uploaded bytes, lost work since checkpoint, verified completions, retries, duplicate effects, interruption time and cost per task. Separate offline simulation, two-node integration and actual Azure evidence. Gate Auto and unattended transfer independently. Roll back by disabling new placements, draining or pausing leased tasks and restoring the prior endpoint only after fencing the cloud scheduler. Keep read access to existing artifacts.

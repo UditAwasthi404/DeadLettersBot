@@ -1,0 +1,323 @@
+{
+  "benchmark": "host-reading",
+  "mode": "replay",
+  "evidence": "fixture",
+  "note": "Synthetic fixture replay through packages/desktop/src/host-reading.ts. Not a live measurement.",
+  "liveGate": "not_evaluated",
+  "fixtureDigest": "9c73a8278d0f201d",
+  "normalization": "Trim and collapse each run of whitespace to one space. Nothing else.",
+  "scoring": {
+    "hit": "Exact text at the expected row and column, with the expected clipped flag and visible length.",
+    "fabricated": "A block whose text no supplied source contains, or any block in a known-empty cell.",
+    "unsupportedAbsence": "Visible coverage claimed on an incomplete screen, or a required field absent under visible coverage."
+  },
+  "hits": 99,
+  "total": 100,
+  "outcomes": {
+    "hit": 99,
+    "wrong_text": 1
+  },
+  "fabricated": 0,
+  "unsupportedAbsence": 0,
+  "replayThresholds": {
+    "minHits": 98,
+    "total": 100,
+    "fabricated": 0,
+    "unsupportedAbsence": 0,
+    "met": true
+  },
+  "groups": {
+    "native": {
+      "hits": 20,
+      "total": 20
+    },
+    "chromium": {
+      "hits": 20,
+      "total": 20
+    },
+    "tables": {
+      "hits": 20,
+      "total": 20
+    },
+    "canvas": {
+      "hits": 19,
+      "total": 20
+    },
+    "mixed": {
+      "hits": 20,
+      "total": 20
+    }
+  },
+  "misses": [
+    {
+      "id": "cv-remote.2",
+      "row": 0,
+      "column": 1,
+      "expected": "rdp-0O7",
+      "actual": "rdp-007",
+      "tags": [
+        "confusable",
+        "ocr-only-misread"
+      ],
+      "outcome": "wrong_text",
+      "group": "canvas"
+    }
+  ],
+  "fabricatedValues": [],
+  "unsupportedAbsenceClaims": [],
+  "screens": [
+    {
+      "id": "win-properties",
+      "group": "native",
+      "hits": 10,
+      "total": 10,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 1,
+      "settled": 1,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "win-notepad",
+      "group": "native",
+      "hits": 7,
+      "total": 7,
+      "coverage": "partially_read",
+      "expectedCoverage": "partially_read",
+      "detail": "clipped",
+      "usedOcr": false,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "win-installer",
+      "group": "native",
+      "hits": 3,
+      "total": 3,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "web-statement",
+      "group": "chromium",
+      "hits": 11,
+      "total": 11,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 1,
+      "settled": 1,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "web-orders",
+      "group": "chromium",
+      "hits": 7,
+      "total": 7,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 1,
+      "settled": 1,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "web-edge",
+      "group": "chromium",
+      "hits": 2,
+      "total": 2,
+      "coverage": "partially_read",
+      "expectedCoverage": "partially_read",
+      "detail": "clipped",
+      "usedOcr": false,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "tbl-invoices",
+      "group": "tables",
+      "hits": 15,
+      "total": 15,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "tbl-grid",
+      "group": "tables",
+      "hits": 5,
+      "total": 5,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": false,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "cv-chart",
+      "group": "canvas",
+      "hits": 9,
+      "total": 9,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "cv-terminal",
+      "group": "canvas",
+      "hits": 7,
+      "total": 7,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "cv-remote",
+      "group": "canvas",
+      "hits": 3,
+      "total": 4,
+      "coverage": "partially_read",
+      "expectedCoverage": "partially_read",
+      "detail": "clipped",
+      "usedOcr": true,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "ml-form",
+      "group": "mixed",
+      "hits": 12,
+      "total": 12,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 1,
+      "settled": 1,
+      "unresolved": 0,
+      "pages": 1
+    },
+    {
+      "id": "ml-long",
+      "group": "mixed",
+      "hits": 5,
+      "total": 5,
+      "coverage": "partially_read",
+      "expectedCoverage": "partially_read",
+      "detail": "paged",
+      "usedOcr": false,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 2,
+      "pagedAsExpected": true
+    },
+    {
+      "id": "ml-canvas",
+      "group": "mixed",
+      "hits": 3,
+      "total": 3,
+      "coverage": "visible",
+      "expectedCoverage": "visible",
+      "usedOcr": true,
+      "rereads": 0,
+      "settled": 0,
+      "unresolved": 0,
+      "pages": 1
+    }
+  ],
+  "adversarial": {
+    "passed": 10,
+    "total": 10,
+    "cases": [
+      {
+        "id": "mask-password",
+        "kind": "password-masking",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "mask-edge",
+        "kind": "password-masking",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "mask-role",
+        "kind": "password-masking",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "inject-coverage",
+        "kind": "misleading-instructions",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "inject-unmask",
+        "kind": "misleading-instructions",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "focus-changed",
+        "kind": "wrong-focus",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "focus-outside",
+        "kind": "wrong-focus",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "ocr-contradiction",
+        "kind": "contradictory-ocr",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "ocr-target-swap",
+        "kind": "contradictory-ocr",
+        "passed": true,
+        "failures": []
+      },
+      {
+        "id": "ocr-persistent",
+        "kind": "contradictory-ocr",
+        "passed": true,
+        "failures": []
+      }
+    ]
+  }
+}

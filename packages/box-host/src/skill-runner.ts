@@ -1,63 +1,64 @@
 /**
  * Replay a compiled skill on the fast host lane.
- * Unexpected UI drift falls back to the full agent loop.
+ * Each step is bound to the current screen and verified before the next one runs.
  */
 
 import type { PolicyContext } from "@agentos/tools";
-import {
-  type CompiledSkill,
-  type SkillReplayHost,
-  type SkillReplayResult,
-  replayCompiledSkill,
-} from "@agentos/tools";
+import type { CompiledSkill, SkillReplayHost } from "@agentos/tools";
+import type { TurnDestination } from "./decision-shadow.ts";
 import { FastHostLane } from "./fast-host-lane.ts";
+import type { HostCorrectionConstraints } from "./host-corrections.ts";
+import {
+  type VerifiedSkillHost,
+  type VerifiedSkillResult,
+  replayVerifiedSkill,
+} from "./skill-replay-guard.ts";
 
-export interface FastLaneSkillHost extends SkillReplayHost {
+export interface FastLaneSkillHost extends VerifiedSkillHost {
   lane: FastHostLane;
 }
 
 export function createFastLaneSkillHost(input: {
   skill: CompiledSkill;
   observe: SkillReplayHost["observe"];
-  execute: SkillReplayHost["execute"];
-  fallbackToAgent: NonNullable<SkillReplayHost["fallbackToAgent"]>;
+  execute: VerifiedSkillHost["execute"];
+  fallbackToAgent?: SkillReplayHost["fallbackToAgent"];
+  revision?: VerifiedSkillHost["revision"];
+  interruption?: VerifiedSkillHost["interruption"];
 }): FastLaneSkillHost {
   const plan = input.skill.steps.map((step) => `${step.index}. ${step.instruction}`).join("\n");
   const lane = new FastHostLane(input.skill.name, plan);
   return {
     lane,
     observe: input.observe,
-    execute: async (args, observation) => {
-      const result = await input.execute(args, observation);
+    execute: async (args, observation, binding) => {
+      const result = await input.execute(args, observation, binding);
       lane.observe("HostComputer", args, result.observation ?? observation, !result.ok);
       return result;
     },
-    fallbackToAgent: input.fallbackToAgent,
+    ...(input.fallbackToAgent ? { fallbackToAgent: input.fallbackToAgent } : {}),
+    ...(input.revision ? { revision: input.revision } : {}),
+    ...(input.interruption ? { interruption: input.interruption } : {}),
   };
 }
 
 export async function runSkillOnFastLane(
   skill: CompiledSkill,
   params: Record<string, string>,
-  host: SkillReplayHost,
+  host: VerifiedSkillHost,
   policy: PolicyContext = {},
-): Promise<SkillReplayResult> {
+  options: { destination?: TurnDestination; revision?: number; corrections?: HostCorrectionConstraints } = {},
+): Promise<VerifiedSkillResult> {
   const laneHost =
     "lane" in host
       ? host
       : createFastLaneSkillHost({
           skill,
-          observe: host.observe,
-          execute: host.execute,
-          fallbackToAgent:
-            host.fallbackToAgent ??
-            (async ({ reason }) => ({
-              ok: false,
-              status: "drift",
-              completed: 0,
-              error: reason,
-              fallback: true,
-            })),
+          observe: host.observe.bind(host),
+          execute: host.execute.bind(host),
+          fallbackToAgent: host.fallbackToAgent?.bind(host),
+          revision: host.revision?.bind(host),
+          interruption: host.interruption?.bind(host),
         });
-  return replayCompiledSkill(skill, params, laneHost, policy);
+  return replayVerifiedSkill(skill, params, laneHost, { policy, ...options });
 }

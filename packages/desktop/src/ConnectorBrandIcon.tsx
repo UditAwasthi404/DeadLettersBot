@@ -1,4 +1,34 @@
-import { siGmail, siGooglecalendar, siGoogledrive, siSalesforce } from "simple-icons";
+import {
+  type SimpleIcon,
+  siAirtable,
+  siAsana,
+  siCalendly,
+  siClickup,
+  siConfluence,
+  siDiscord,
+  siFigma,
+  siGithub,
+  siGitlab,
+  siGmail,
+  siGooglecalendar,
+  siGoogledocs,
+  siGoogledrive,
+  siGooglesheets,
+  siGoogleslides,
+  siGoogletasks,
+  siHubspot,
+  siJira,
+  siLinear,
+  siNotion,
+  siSalesforce,
+  siSentry,
+  siSlack,
+  siTelegram,
+  siTodoist,
+  siTrello,
+  siVercel,
+  siYoutube,
+} from "simple-icons";
 
 type BrandMark = {
   path: string;
@@ -7,6 +37,11 @@ type BrandMark = {
   /** Multi-stop marks keep brand colors inside the SVG. */
   colored?: boolean;
 };
+
+/** Near-black brand colors are lifted or follow the text color so they read on dark surfaces. */
+function mark(icon: SimpleIcon, color = `#${icon.hex}`): BrandMark {
+  return { path: icon.path, color, label: icon.title };
+}
 
 /**
  * Brand marks for connectors.
@@ -34,6 +69,35 @@ const BRAND: Record<string, BrandMark> = {
     color: `#${siSalesforce.hex}`,
     label: "Salesforce",
   },
+  "google-contacts": {
+    path: "M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.4 0-10 2.2-10 5.5V22h20v-2.5c0-3.3-5.6-5.5-10-5.5z",
+    color: "#1A73E8",
+    label: "Google Contacts",
+  },
+  "google-docs": mark(siGoogledocs),
+  "google-sheets": mark(siGooglesheets),
+  "google-slides": mark(siGoogleslides),
+  "google-tasks": mark(siGoogletasks),
+  "youtube": mark(siYoutube),
+  "github": mark(siGithub, "currentColor"),
+  "gitlab": mark(siGitlab),
+  "slack": mark(siSlack, "#E01E5A"),
+  "discord": mark(siDiscord),
+  "telegram": mark(siTelegram),
+  "notion": mark(siNotion, "currentColor"),
+  "linear": mark(siLinear),
+  "jira": mark(siJira, "#2684FF"),
+  "confluence": mark(siConfluence, "#2684FF"),
+  "trello": mark(siTrello, "#2684FF"),
+  "asana": mark(siAsana),
+  "clickup": mark(siClickup),
+  "todoist": mark(siTodoist),
+  "airtable": mark(siAirtable),
+  "figma": mark(siFigma),
+  "hubspot": mark(siHubspot),
+  "sentry": mark(siSentry, "#8D7FD6"),
+  "vercel": mark(siVercel, "currentColor"),
+  "calendly": mark(siCalendly),
   // Fluent-style Microsoft product icons (official tile geometry).
   onedrive: {
     label: "OneDrive",

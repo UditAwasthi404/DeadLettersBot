@@ -1,0 +1,72 @@
+.composer,
+.composer-footer,
+.composer-permission {
+  overflow: visible;
+}
+
+.composer-permission {
+  position: relative;
+  flex: none;
+}
+
+.composer .composer-permission-trigger.composer-mode,
+html:root[data-look="obsidian"] .composer button.composer-permission-trigger,
+:root[data-look="frosted"] .composer .composer-permission-trigger.composer-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 180px;
+}
+
+.composer-permission-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-permission-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  width: min(280px, 72vw);
+  padding: 6px;
+  border: var(--hairline-width) solid var(--hairline-strong);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md, 0 10px 30px var(--hairline-strong));
+}
+
+.composer-permission-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-permission-menu button:hover,
+.composer-permission-menu button.is-selected {
+  background: var(--bg-base);
+}
+
+.composer-permission-menu strong,
+.composer-permission-menu small {
+  display: block;
+}
+
+.composer-permission-menu small {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 400;
+}

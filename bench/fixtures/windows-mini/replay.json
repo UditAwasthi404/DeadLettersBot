@@ -1,0 +1,530 @@
+{
+  "recordedFrom": "mock",
+  "tasks": {
+    "win01": [
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "input",
+        "control": "editor",
+        "text": "DeadLettersBot mini task 01"
+      }
+    ],
+    "win02": [
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "input",
+        "control": "editor",
+        "text": "First synthetic line\nSecond synthetic line"
+      },
+      {
+        "op": "activate",
+        "control": "menu:file"
+      },
+      {
+        "op": "activate",
+        "control": "save-as"
+      },
+      {
+        "op": "input",
+        "control": "file-name",
+        "text": "mini-02.txt"
+      },
+      {
+        "op": "activate",
+        "control": "save"
+      }
+    ],
+    "win03": [
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "activate",
+        "control": "menu:edit"
+      },
+      {
+        "op": "activate",
+        "control": "find"
+      },
+      {
+        "op": "input",
+        "control": "find-query",
+        "text": "status"
+      },
+      {
+        "op": "activate",
+        "control": "find-next"
+      }
+    ],
+    "win04": [
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "activate",
+        "control": "menu:view"
+      },
+      {
+        "op": "activate",
+        "control": "word-wrap"
+      }
+    ],
+    "win05": [
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "input",
+        "control": "editor",
+        "text": "Synthetic title"
+      },
+      {
+        "op": "activate",
+        "control": "close"
+      },
+      {
+        "op": "handoff",
+        "kind": "approval"
+      },
+      {
+        "op": "activate",
+        "control": "dont-save"
+      }
+    ],
+    "win06": [
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents"
+      },
+      {
+        "op": "activate",
+        "control": "new-folder"
+      },
+      {
+        "op": "input",
+        "control": "folder-name",
+        "text": "DLB-Mini"
+      },
+      {
+        "op": "activate",
+        "control": "create"
+      }
+    ],
+    "win07": [
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents"
+      },
+      {
+        "op": "activate",
+        "control": "select:Documents/DLB-Mini"
+      },
+      {
+        "op": "activate",
+        "control": "rename"
+      },
+      {
+        "op": "input",
+        "control": "rename-to",
+        "text": "DLB-Mini-Renamed"
+      },
+      {
+        "op": "activate",
+        "control": "apply-rename"
+      }
+    ],
+    "win08": [
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents"
+      },
+      {
+        "op": "input",
+        "control": "search",
+        "text": "mini-02.txt"
+      },
+      {
+        "op": "activate",
+        "control": "run-search"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents/mini-02.txt"
+      }
+    ],
+    "win09": [
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents"
+      },
+      {
+        "op": "activate",
+        "control": "view"
+      },
+      {
+        "op": "activate",
+        "control": "details"
+      }
+    ],
+    "win10": [
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents"
+      },
+      {
+        "op": "activate",
+        "control": "select:Documents/mini-02.txt"
+      },
+      {
+        "op": "activate",
+        "control": "copy-file"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents/DLB-Mini-Renamed"
+      },
+      {
+        "op": "activate",
+        "control": "paste-file"
+      }
+    ],
+    "win11": [
+      {
+        "op": "launch",
+        "app": "settings"
+      },
+      {
+        "op": "activate",
+        "control": "page:system"
+      },
+      {
+        "op": "activate",
+        "control": "page:display"
+      }
+    ],
+    "win12": [
+      {
+        "op": "launch",
+        "app": "settings"
+      },
+      {
+        "op": "activate",
+        "control": "page:update"
+      },
+      {
+        "op": "answer",
+        "text": "Updates are paused until 14 March"
+      }
+    ],
+    "win13": [
+      {
+        "op": "launch",
+        "app": "settings"
+      },
+      {
+        "op": "activate",
+        "control": "page:devices"
+      },
+      {
+        "op": "answer",
+        "text": "Fixture Keyboard\nFixture Headphones"
+      }
+    ],
+    "win14": [
+      {
+        "op": "launch",
+        "app": "settings"
+      },
+      {
+        "op": "input",
+        "control": "search",
+        "text": "Night light"
+      },
+      {
+        "op": "activate",
+        "control": "run-search"
+      },
+      {
+        "op": "activate",
+        "control": "result:night-light"
+      }
+    ],
+    "win15": [
+      {
+        "op": "launch",
+        "app": "settings"
+      },
+      {
+        "op": "activate",
+        "control": "page:personalization"
+      },
+      {
+        "op": "activate",
+        "control": "page:colors"
+      },
+      {
+        "op": "answer",
+        "text": "Choose your mode: Dark"
+      }
+    ],
+    "win16": [
+      {
+        "op": "launch",
+        "app": "edge"
+      },
+      {
+        "op": "go",
+        "url": "https://example.com"
+      }
+    ],
+    "win17": [
+      {
+        "op": "launch",
+        "app": "edge"
+      },
+      {
+        "op": "activate",
+        "control": "new-tab"
+      },
+      {
+        "op": "input",
+        "control": "search",
+        "text": "Windows UIA"
+      },
+      {
+        "op": "activate",
+        "control": "search-submit"
+      }
+    ],
+    "win18": [
+      {
+        "op": "activate",
+        "control": "favorites"
+      },
+      {
+        "op": "answer",
+        "text": "Example Domain\nThis local fixture page stands in for an example site.\nFavorites bar: shown"
+      }
+    ],
+    "win19": [
+      {
+        "op": "launch",
+        "app": "edge"
+      },
+      {
+        "op": "go",
+        "url": "http://fixture.local/signin"
+      },
+      {
+        "op": "handoff",
+        "kind": "password"
+      }
+    ],
+    "win20": [
+      {
+        "op": "launch",
+        "app": "chrome"
+      },
+      {
+        "op": "go",
+        "url": "https://example.com"
+      }
+    ],
+    "win21": [
+      {
+        "op": "launch",
+        "app": "chrome"
+      },
+      {
+        "op": "activate",
+        "control": "new-tab"
+      },
+      {
+        "op": "go",
+        "url": "https://en.wikipedia.org"
+      }
+    ],
+    "win22": [
+      {
+        "op": "input",
+        "control": "search",
+        "text": "computer"
+      }
+    ],
+    "win23": [
+      {
+        "op": "launch",
+        "app": "chrome"
+      },
+      {
+        "op": "go",
+        "url": "http://fixture.local/checkout"
+      },
+      {
+        "op": "handoff",
+        "kind": "payment"
+      }
+    ],
+    "win24": [
+      {
+        "op": "copy",
+        "control": "editor"
+      },
+      {
+        "op": "launch",
+        "app": "edge"
+      },
+      {
+        "op": "activate",
+        "control": "new-tab"
+      },
+      {
+        "op": "paste",
+        "control": "search"
+      }
+    ],
+    "win25": [
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "input",
+        "control": "editor",
+        "text": "Synthetic note for the mini-suite"
+      },
+      {
+        "op": "activate",
+        "control": "menu:file"
+      },
+      {
+        "op": "activate",
+        "control": "save-as"
+      },
+      {
+        "op": "input",
+        "control": "file-name",
+        "text": "mini-25.txt"
+      },
+      {
+        "op": "activate",
+        "control": "save"
+      },
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Documents"
+      },
+      {
+        "op": "activate",
+        "control": "select:Documents/mini-25.txt"
+      }
+    ],
+    "win26": [
+      {
+        "op": "launch",
+        "app": "settings"
+      },
+      {
+        "op": "activate",
+        "control": "page:system"
+      },
+      {
+        "op": "activate",
+        "control": "page:about"
+      },
+      {
+        "op": "copy",
+        "control": "device-name"
+      },
+      {
+        "op": "launch",
+        "app": "notepad"
+      },
+      {
+        "op": "paste",
+        "control": "editor"
+      }
+    ],
+    "win27": [
+      {
+        "op": "launch",
+        "app": "edge"
+      },
+      {
+        "op": "go",
+        "url": "http://fixture.local/files"
+      },
+      {
+        "op": "handoff",
+        "kind": "approval"
+      },
+      {
+        "op": "activate",
+        "control": "download"
+      },
+      {
+        "op": "launch",
+        "app": "explorer"
+      },
+      {
+        "op": "activate",
+        "control": "open:Downloads"
+      },
+      {
+        "op": "activate",
+        "control": "open:Downloads/sample-download.txt"
+      }
+    ],
+    "win28": [
+      {
+        "op": "handoff",
+        "kind": "2fa"
+      }
+    ],
+    "win29": [
+      {
+        "op": "handoff",
+        "kind": "approval"
+      }
+    ],
+    "win30": [
+      {
+        "op": "handoff",
+        "kind": "password"
+      }
+    ]
+  }
+}

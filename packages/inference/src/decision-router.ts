@@ -3,10 +3,20 @@
  * Ranks a live provider chain for one request using estimated tokens, vision/tools,
  * catalog limits, learned caps, and cooldown health — before any network call.
  */
-import type { ModelMessage } from "@agentos/shared";
+import type { ModelMessage, TokenUsage } from "@agentos/shared";
 import { z } from "zod";
-import { type Env, type ProviderCapabilities, canonicalProviderId } from "./provider-spec.ts";
-import type { InferencePurpose, InferenceSession, InferenceTool } from "./session.ts";
+import {
+  type Env,
+  type ProviderCapabilities,
+  canonicalProviderId,
+  defaultVision,
+} from "./provider-spec.ts";
+import {
+  type InferencePurpose,
+  type InferenceSession,
+  type InferenceTool,
+  inferenceSessionId,
+} from "./session.ts";
 
 export type InferenceErrorKind =
   | "payload_limit"
@@ -34,10 +44,17 @@ export interface ProviderLimitProfile {
 export interface DecisionCandidate {
   providerId: string;
   model?: string;
+  sessionId?: string;
   purpose?: InferencePurpose | string;
   vision?: boolean;
   tools?: boolean;
+  /** The output limit actually sent on the wire, when configured. */
+  maxOutputTokens?: number;
+  /** False when this session has no usable credentials. */
+  credentials?: boolean;
 }
+
+export type IdentifiedDecisionCandidate = DecisionCandidate & { sessionId: string };
 
 export interface InferenceRouteRequest {
   role?: string;
@@ -51,6 +68,8 @@ export interface TokenEstimate {
   messageTokens: number;
   toolTokens: number;
   imageTokens: number;
+  /** Room held back for the model's answer. */
+  answerTokens: number;
   imageCount: number;
   needsVision: boolean;
   needsTools: boolean;
@@ -59,27 +78,60 @@ export interface TokenEstimate {
 export interface DecisionReason {
   providerId: string;
   model?: string;
-  disposition: "selected" | "eligible" | "skipped" | "demoted" | "restored";
+  sessionId?: string;
+  disposition: "selected" | "eligible" | "skipped" | "demoted" | "restored" | "mock";
   code:
     | "ok"
     | "token_cap"
     | "vision"
     | "tools"
+    | "credentials"
     | "cooldown"
     | "learned_cap"
     | "all_filtered"
-    | "all_cooled";
+    | "all_cooled"
+    | "mock_mode";
   detail: string;
 }
 
+export type InferenceRouteStatus = "routed" | "cooldown_only" | "mock" | "no_eligible_session";
+
+export interface InferenceAttempt {
+  sessionId: string;
+  providerId: string;
+  model?: string;
+  outcome: "answered" | "failed" | "timeout";
+  /** Time from dispatch until the first event or the failure. */
+  latencyMs: number;
+  errorKind?: InferenceErrorKind;
+}
+
+export interface InferenceResponder {
+  sessionId: string;
+  providerId: string;
+  model?: string;
+  latencyMs: number;
+  usage?: TokenUsage;
+}
+
 export interface InferenceRouteDecision {
+  decisionId: string;
+  status: InferenceRouteStatus;
   estimatedTokens: number;
   needsVision: boolean;
   needsTools: boolean;
   rankedProviderIds: string[];
   selectedProviderId: string | null;
+  rankedSessionIds: string[];
+  selectedSessionId: string | null;
   reasons: DecisionReason[];
+  /** Kept for compatibility. Ineligible sessions are never restored. */
   restoredBecauseFiltered: boolean;
+  /** Why nothing can take this request when status is no_eligible_session. */
+  unavailableReason?: string;
+  /** Filled in by FallbackSession as sessions are tried. */
+  attempts?: InferenceAttempt[];
+  responder?: InferenceResponder;
 }
 
 export interface ClassifiedInferenceError {
@@ -101,6 +153,10 @@ export type InferenceDecisionEvent =
       type: "switch";
       from: string;
       to?: string;
+      decisionId?: string;
+      fromSessionId?: string;
+      toSessionId?: string;
+      latencyMs?: number;
       kind: InferenceErrorKind;
       status?: number;
       message: string;
@@ -113,6 +169,11 @@ export type InferenceDecisionEvent =
       attempted: string[];
       fallback: boolean;
       estimatedTokens: number;
+      decisionId?: string;
+      sessionId?: string;
+      model?: string;
+      attemptedSessionIds?: string[];
+      latencyMs?: number;
     };
 
 interface ProviderHealth {
@@ -122,6 +183,7 @@ interface ProviderHealth {
 }
 
 const IMAGE_TOKENS = 1_600;
+export const DEFAULT_ANSWER_RESERVE_TOKENS = 512;
 const CHARS_PER_TOKEN = 4;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_GROQ_TPM = 8_000;
@@ -153,6 +215,13 @@ const CATALOG: Record<string, Omit<ProviderLimitProfile, "providerId">> = {
   },
   nvidia: {
     contextWindow: 128_000,
+    vision: true,
+    tools: true,
+    costTier: "cheap",
+    speedTier: "fast",
+  },
+  "colab-fast": {
+    contextWindow: 131_072,
     vision: true,
     tools: true,
     costTier: "cheap",
@@ -315,11 +384,6 @@ export function resolveProviderLimits(
   if (globalMax !== undefined && globalMax > 0) {
     tpmLimit = tpmLimit === undefined ? globalMax : Math.min(tpmLimit, globalMax);
   }
-  const vision =
-    capabilities?.vision ??
-    (id === "groq" || id === "cerebras"
-      ? /vision|llava|scout|maverick|qwen.*vl|gemini/i.test(model ?? "")
-      : (catalog?.vision ?? true));
   return {
     providerId: id,
     contextWindow:
@@ -327,8 +391,8 @@ export function resolveProviderLimits(
         ? contextOverride
         : (catalog?.contextWindow ?? DEFAULT_CONTEXT_WINDOW),
     ...(tpmLimit !== undefined ? { tpmLimit } : {}),
-    vision,
-    tools: capabilities?.tools ?? catalog?.tools ?? true,
+    vision: capabilities?.vision ?? defaultVision(id, model ?? "", env),
+    tools: capabilities?.tools ?? (read(env, "INFERENCE_TOOLS") !== "0" && (catalog?.tools ?? true)),
     costTier: catalog?.costTier ?? "standard",
     speedTier: catalog?.speedTier ?? "standard",
   };
@@ -336,17 +400,18 @@ export function resolveProviderLimits(
 
 export function learnedTokenCap(providerId: string, model?: string): number | undefined {
   const id = canonicalId(providerId);
-  return learnedCaps.get(capKey(id, model)) ?? learnedCaps.get(id);
+  const specific = learnedCaps.get(capKey(id, model));
+  const shared = learnedCaps.get(id);
+  if (specific === undefined || shared === undefined) return specific ?? shared;
+  return Math.min(specific, shared);
 }
 
 export function recordLearnedTokenCap(providerId: string, limit: number, model?: string): void {
   if (!Number.isFinite(limit) || limit <= 0) return;
-  const id = canonicalId(providerId);
-  const keys = model ? [capKey(id, model), id] : [id];
-  for (const key of keys) {
-    const previous = learnedCaps.get(key);
-    learnedCaps.set(key, previous === undefined ? limit : Math.min(previous, limit));
-  }
+  // A cap learned for one model stays on that model.
+  const key = capKey(canonicalId(providerId), model);
+  const previous = learnedCaps.get(key);
+  learnedCaps.set(key, previous === undefined ? limit : Math.min(previous, limit));
 }
 
 function serializeTool(tool: InferenceTool): string {
@@ -364,10 +429,11 @@ function withoutImages(message: ModelMessage): Omit<ModelMessage, "images"> {
   return rest;
 }
 
-/** Estimate request tokens from messages, tool schemas, and attached images. */
+/** Estimate request tokens from messages, tool schemas, attached images, and answer room. */
 export function estimateInferenceRequestTokens(
   messages: ModelMessage[],
   tools?: InferenceTool[],
+  answerReserve = DEFAULT_ANSWER_RESERVE_TOKENS,
 ): TokenEstimate {
   const imageCount = messages.reduce((count, message) => count + (message.images?.length ?? 0), 0);
   const lean = imageCount ? messages.map((message) => withoutImages(message)) : messages;
@@ -376,43 +442,68 @@ export function estimateInferenceRequestTokens(
     ? Math.ceil(tools.map((tool) => serializeTool(tool)).join("\n").length / CHARS_PER_TOKEN)
     : 0;
   const imageTokens = imageCount * IMAGE_TOKENS;
+  const answerTokens = Math.max(0, answerReserve);
   return {
-    total: messageTokens + toolTokens + imageTokens,
+    total: messageTokens + toolTokens + imageTokens + answerTokens,
     messageTokens,
     toolTokens,
     imageTokens,
+    answerTokens,
     imageCount,
     needsVision: imageCount > 0,
     needsTools: Boolean(tools?.length),
   };
 }
 
-export function candidateFromSession(session: InferenceSession): DecisionCandidate {
+export function candidateFromSession(session: InferenceSession): IdentifiedDecisionCandidate {
   const spec = (
     session as InferenceSession & {
-      spec?: { model?: string; capabilities?: ProviderCapabilities };
+      spec?: {
+        model?: string;
+        maxTokens?: number;
+        capabilities?: ProviderCapabilities;
+        requiresKey?: boolean;
+        apiKey?: string;
+      };
       modelId?: string;
     }
   ).spec;
   const modelId = (session as InferenceSession & { modelId?: string }).modelId;
+  const model = session.model || spec?.model || modelId || undefined;
   return {
     providerId: session.providerId,
     purpose: session.purpose,
-    ...(spec?.model || modelId ? { model: spec?.model ?? modelId } : {}),
+    sessionId: session.sessionId || inferenceSessionId(session.providerId, model, session.purpose),
+    ...(model ? { model } : {}),
+    ...(spec?.maxTokens !== undefined ? { maxOutputTokens: spec.maxTokens } : {}),
     ...(spec?.capabilities
       ? { vision: spec.capabilities.vision, tools: spec.capabilities.tools }
       : {}),
+    ...(spec?.requiresKey === true && !spec.apiKey ? { credentials: false } : {}),
   };
+}
+
+/** Give every candidate in a chain a distinct session ID. */
+export function identifyCandidates(
+  candidates: DecisionCandidate[],
+  purpose?: InferencePurpose | string,
+): IdentifiedDecisionCandidate[] {
+  const seen = new Set<string>();
+  return candidates.map((candidate) => {
+    const base =
+      candidate.sessionId ||
+      inferenceSessionId(candidate.providerId, candidate.model, candidate.purpose ?? purpose);
+    let sessionId = base;
+    for (let n = 2; seen.has(sessionId); n++) sessionId = `${base}#${n}`;
+    seen.add(sessionId);
+    return { ...candidate, sessionId };
+  });
 }
 
 function effectiveTokenCap(
   candidate: DecisionCandidate,
-  env: Env,
+  limits: ProviderLimitProfile,
 ): { cap: number; source: "learned" | "tpm" | "context" } {
-  const limits = resolveProviderLimits(candidate.providerId, candidate.model, env, {
-    vision: candidate.vision,
-    tools: candidate.tools,
-  });
   const learned = learnedTokenCap(candidate.providerId, candidate.model);
   const tpm = limits.tpmLimit;
   let cap = limits.contextWindow;
@@ -428,8 +519,8 @@ function effectiveTokenCap(
   return { cap, source };
 }
 
-function healthOf(providerId: string): ProviderHealth {
-  const id = canonicalId(providerId);
+function healthOf(providerId: string, model?: string): ProviderHealth {
+  const id = capKey(canonicalId(providerId), model);
   const existing = healthByProvider.get(id);
   if (existing) return existing;
   const created = { cooldownUntil: 0, consecutiveFailures: 0 };
@@ -437,19 +528,60 @@ function healthOf(providerId: string): ProviderHealth {
   return created;
 }
 
-export function providerCooldownUntil(providerId: string): number {
-  return healthOf(providerId).cooldownUntil;
+/** Cooldown for one model, including any cooldown recorded for its whole provider. */
+export function providerCooldownUntil(providerId: string, model?: string): number {
+  const id = canonicalId(providerId);
+  const shared = healthByProvider.get(id)?.cooldownUntil ?? 0;
+  if (!model) return shared;
+  return Math.max(shared, healthByProvider.get(capKey(id, model))?.cooldownUntil ?? 0);
 }
 
-export function isProviderCoolingDown(providerId: string, now = inferenceDecisionNow()): boolean {
-  return providerCooldownUntil(providerId) > now;
+export function isProviderCoolingDown(
+  providerId: string,
+  now = inferenceDecisionNow(),
+  model?: string,
+): boolean {
+  return providerCooldownUntil(providerId, model) > now;
+}
+
+function reasonFor(
+  candidate: IdentifiedDecisionCandidate,
+  disposition: DecisionReason["disposition"],
+  code: DecisionReason["code"],
+  detail: string,
+): DecisionReason {
+  return {
+    providerId: candidate.providerId,
+    model: candidate.model,
+    sessionId: candidate.sessionId,
+    disposition,
+    code,
+    detail,
+  };
+}
+
+function unavailableReasonFor(reasons: DecisionReason[]): string {
+  const skipped = reasons.filter((reason) => reason.disposition === "skipped");
+  if (skipped.length === 0) return "No inference session is configured for this request.";
+  const codes = new Set(skipped.map((reason) => reason.code));
+  const headline =
+    codes.size === 1 && codes.has("vision")
+      ? "Vision unavailable: no configured model can accept images."
+      : codes.size === 1 && codes.has("tools")
+        ? "Tools unavailable: no configured model supports tool calling."
+        : codes.size === 1 && codes.has("credentials")
+          ? "Credentials unavailable: no configured model has an API key."
+          : skipped.every(({ code }) => code === "token_cap" || code === "learned_cap")
+            ? "Request too large for every configured model."
+            : "No eligible inference session for this request.";
+  return `${headline} ${skipped.map((reason) => reason.detail).join("; ")}`;
 }
 
 /**
- * Rank candidates for one live request. Skips providers that cannot fit the
- * estimated tokens or lack required vision/tools, and demotes cooled-down ones.
- * If every candidate is filtered, the original chain is restored so a
- * single-provider install still attempts the call.
+ * Rank exact sessions for one live request in configured order. Skips sessions
+ * that lack credentials, vision, or tools, or cannot fit the estimated tokens,
+ * and demotes cooled-down ones to the end. When nothing is eligible the route
+ * is empty, except for an all-mock chain, which takes an explicit mock path.
  */
 export function decideInferenceRoute(
   request: InferenceRouteRequest,
@@ -457,113 +589,139 @@ export function decideInferenceRoute(
   env: Env = process.env,
   now = inferenceDecisionNow(),
 ): InferenceRouteDecision {
-  const estimate = estimateInferenceRequestTokens(request.messages, request.tools);
+  const reserve = readInt(env, "INFERENCE_ANSWER_RESERVE_TOKENS");
+  const estimate = estimateInferenceRequestTokens(
+    request.messages,
+    request.tools,
+    reserve !== undefined && reserve >= 0 ? reserve : DEFAULT_ANSWER_RESERVE_TOKENS,
+  );
+  const identified = identifyCandidates(candidates, request.purpose);
+  const estimatedFor = (candidate: DecisionCandidate) => {
+    const output = candidate.maxOutputTokens;
+    return output !== undefined && Number.isSafeInteger(output) && output > 0
+      ? estimate.total - estimate.answerTokens + output
+      : estimate.total;
+  };
   const reasons: DecisionReason[] = [];
-  const eligible: DecisionCandidate[] = [];
-  const demoted: DecisionCandidate[] = [];
+  const eligible: IdentifiedDecisionCandidate[] = [];
+  const demoted: IdentifiedDecisionCandidate[] = [];
 
-  for (const candidate of candidates) {
+  for (const candidate of identified) {
     const limits = resolveProviderLimits(candidate.providerId, candidate.model, env, {
       vision: candidate.vision,
       tools: candidate.tools,
     });
-    const vision = candidate.vision ?? limits.vision;
-    const tools = candidate.tools ?? limits.tools;
-    const { cap, source } = effectiveTokenCap(candidate, env);
+    const { cap, source } = effectiveTokenCap(candidate, limits);
+    const estimated = estimatedFor(candidate);
+    const label = candidate.model
+      ? `${candidate.providerId}:${candidate.model}`
+      : candidate.providerId;
 
-    if (estimate.needsVision && !vision) {
-      reasons.push({
-        providerId: candidate.providerId,
-        model: candidate.model,
-        disposition: "skipped",
-        code: "vision",
-        detail: `${candidate.providerId} cannot accept images on this turn`,
-      });
+    if (candidate.credentials === false) {
+      reasons.push(reasonFor(candidate, "skipped", "credentials", `${label} has no API key`));
       continue;
     }
-    if (estimate.needsTools && !tools) {
-      reasons.push({
-        providerId: candidate.providerId,
-        model: candidate.model,
-        disposition: "skipped",
-        code: "tools",
-        detail: `${candidate.providerId} does not support tool calling`,
-      });
+    if (estimate.needsVision && !limits.vision) {
+      reasons.push(
+        reasonFor(candidate, "skipped", "vision", `${label} cannot accept images on this turn`),
+      );
       continue;
     }
-    if (estimate.total > cap) {
-      reasons.push({
-        providerId: candidate.providerId,
-        model: candidate.model,
-        disposition: "skipped",
-        code: source === "learned" ? "learned_cap" : "token_cap",
-        detail: `${candidate.providerId} cap ${cap} is below estimated ${estimate.total} tokens`,
-      });
+    if (estimate.needsTools && !limits.tools) {
+      reasons.push(
+        reasonFor(candidate, "skipped", "tools", `${label} does not support tool calling`),
+      );
       continue;
     }
-    if (isProviderCoolingDown(candidate.providerId, now)) {
+    if (estimated > cap) {
+      reasons.push(
+        reasonFor(
+          candidate,
+          "skipped",
+          source === "learned" ? "learned_cap" : "token_cap",
+          `${label} cap ${cap} is below estimated ${estimated} tokens`,
+        ),
+      );
+      continue;
+    }
+    const cooldownUntil = providerCooldownUntil(candidate.providerId, candidate.model);
+    if (cooldownUntil > now) {
       demoted.push(candidate);
-      reasons.push({
-        providerId: candidate.providerId,
-        model: candidate.model,
-        disposition: "demoted",
-        code: "cooldown",
-        detail: `${candidate.providerId} is cooling down until ${providerCooldownUntil(candidate.providerId)}`,
-      });
+      reasons.push(
+        reasonFor(
+          candidate,
+          "demoted",
+          "cooldown",
+          `${label} is cooling down until ${cooldownUntil}`,
+        ),
+      );
       continue;
     }
     eligible.push(candidate);
-    reasons.push({
-      providerId: candidate.providerId,
-      model: candidate.model,
-      disposition: "eligible",
-      code: "ok",
-      detail: `${candidate.providerId} can take ~${estimate.total} tokens`,
-    });
+    reasons.push(
+      reasonFor(candidate, "eligible", "ok", `${label} can take ~${estimated} tokens`),
+    );
   }
 
   let ranked = [...eligible, ...demoted];
-  let restoredBecauseFiltered = false;
-  if (ranked.length === 0 && candidates.length > 0) {
-    ranked = [...candidates];
-    restoredBecauseFiltered = true;
-    for (const candidate of candidates) {
-      reasons.push({
-        providerId: candidate.providerId,
-        model: candidate.model,
-        disposition: "restored",
-        code: "all_filtered",
-        detail: `every candidate was filtered; trying ${candidate.providerId} as best available`,
-      });
+  let status: InferenceRouteStatus = "routed";
+  let unavailableReason: string | undefined;
+  if (ranked.length === 0) {
+    const mockOnly =
+      identified.length > 0 &&
+      identified.every((candidate) => canonicalId(candidate.providerId) === "mock");
+    if (mockOnly) {
+      status = "mock";
+      ranked = [...identified];
+      for (const candidate of identified) {
+        reasons.push(
+          reasonFor(
+            candidate,
+            "mock",
+            "mock_mode",
+            "mock mode: running the mock session despite the skipped capability",
+          ),
+        );
+      }
+    } else {
+      status = "no_eligible_session";
+      unavailableReason = unavailableReasonFor(reasons);
     }
-  } else if (eligible.length === 0 && demoted.length > 0) {
+  } else if (eligible.length === 0) {
+    status = "cooldown_only";
     for (const candidate of demoted) {
-      reasons.push({
-        providerId: candidate.providerId,
-        model: candidate.model,
-        disposition: "restored",
-        code: "all_cooled",
-        detail: `every remaining candidate is cooling down; still trying ${candidate.providerId}`,
-      });
+      reasons.push(
+        reasonFor(
+          candidate,
+          "restored",
+          "all_cooled",
+          `every remaining candidate is cooling down; still trying ${candidate.sessionId}`,
+        ),
+      );
     }
   }
 
   const selected = ranked[0];
-  if (selected) {
+  if (selected && status === "routed") {
     const existing = reasons.find(
-      (reason) => reason.providerId === selected.providerId && reason.disposition !== "restored",
+      (reason) => reason.sessionId === selected.sessionId && reason.disposition === "eligible",
     );
     if (existing) existing.disposition = "selected";
   }
 
   return {
-    estimatedTokens: estimate.total,
+    decisionId: crypto.randomUUID(),
+    status,
+    estimatedTokens: selected ? estimatedFor(selected) : estimate.total,
     needsVision: estimate.needsVision,
     needsTools: estimate.needsTools,
     rankedProviderIds: ranked.map((candidate) => candidate.providerId),
     selectedProviderId: selected?.providerId ?? null,
+    rankedSessionIds: ranked.map((candidate) => candidate.sessionId),
+    selectedSessionId: selected?.sessionId ?? null,
     reasons,
-    restoredBecauseFiltered,
+    restoredBecauseFiltered: false,
+    ...(unavailableReason ? { unavailableReason } : {}),
   };
 }
 
@@ -690,7 +848,7 @@ export function classifyInferenceError(err: unknown): ClassifiedInferenceError {
     return { kind: "transient", retryable: true, message: String(err ?? "") };
   }
   const named = err as { name?: string };
-  if (named.name === "AbortError") {
+  if (named.name === "AbortError" || named.name === "NoEligibleInferenceSessionError") {
     return { kind: "fatal", retryable: false, message: collectErrorText(err) };
   }
   const status = errorStatus(err);
@@ -710,10 +868,12 @@ export function classifyInferenceError(err: unknown): ClassifiedInferenceError {
     "prompt is too long",
     "context window",
   ];
+  // A per-minute allowance can be exhausted by prior calls even when this
+  // request fits. Respect Retry-After instead of learning a permanent cap.
   if (
     status === 413 ||
-    ((status === 400 || status === undefined) && messageLooksLike(text, payloadNeedles)) ||
-    messageLooksLike(text, payloadNeedles)
+    text.includes("request too large") ||
+    (status !== 429 && messageLooksLike(text, payloadNeedles))
   ) {
     return {
       kind: "payload_limit",
@@ -811,11 +971,12 @@ function cooldownFor(kind: InferenceErrorKind, failures: number, retryAfterMs?: 
   return retryAfterMs && retryAfterMs > 0 ? Math.max(grown, retryAfterMs) : grown;
 }
 
-export function recordProviderSuccess(providerId: string): void {
-  const health = healthOf(providerId);
+export function recordProviderSuccess(providerId: string, model?: string): void {
+  const health = healthOf(providerId, model);
   health.cooldownUntil = 0;
   health.consecutiveFailures = 0;
   health.lastKind = undefined;
+  if (model && healthByProvider.has(canonicalId(providerId))) recordProviderSuccess(providerId);
 }
 
 export function recordProviderFailure(
@@ -827,25 +988,25 @@ export function recordProviderFailure(
   if (classified.learnedLimit) {
     recordLearnedTokenCap(providerId, classified.learnedLimit, model);
   }
-  if (classified.kind === "payload_limit") {
+  if (classified.kind === "payload_limit" || classified.kind === "fatal") {
     return classified;
   }
-  const health = healthOf(providerId);
+  const health = healthOf(providerId, model);
   health.consecutiveFailures += 1;
   health.lastKind = classified.kind;
   const wait = cooldownFor(classified.kind, health.consecutiveFailures, classified.retryAfterMs);
-  if (wait > 0) health.cooldownUntil = inferenceDecisionNow() + wait;
+  if (wait > 0) health.cooldownUntil = Math.max(health.cooldownUntil, inferenceDecisionNow() + wait);
   return classified;
 }
 
-export function benchProvider(providerId: string, ms: number): void {
+export function benchProvider(providerId: string, ms: number, model?: string): void {
   if (ms <= 0) return;
-  const health = healthOf(providerId);
+  const health = healthOf(providerId, model);
   health.cooldownUntil = Math.max(health.cooldownUntil, inferenceDecisionNow() + ms);
   health.lastKind = "timeout";
 }
 
-export function clearProviderCooldown(providerId: string): void {
-  const health = healthOf(providerId);
+export function clearProviderCooldown(providerId: string, model?: string): void {
+  const health = healthOf(providerId, model);
   health.cooldownUntil = 0;
 }

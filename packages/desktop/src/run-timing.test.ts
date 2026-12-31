@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { createRunRecorder, formatDuration, parseRunTimings } from "./run-timing.ts";
+import { buildDesktopTrace, exportDesktopTrace } from "./features/settings/export-trace.ts";
+import {
+  type ClientRunRecord,
+  createRunRecorder,
+  forgetLatestRun,
+  formatDuration,
+  parseRunTimings,
+  releaseSteps,
+} from "./run-timing.ts";
 
 describe("createRunRecorder", () => {
   test("measures ack, first token, tool time, and a second model call", () => {
@@ -90,5 +98,226 @@ describe("formatDuration", () => {
     expect(formatDuration(840)).toBe("840ms");
     expect(formatDuration(1500)).toBe("1.5s");
     expect(formatDuration(873_000)).toBe("14:33");
+  });
+});
+
+const serverTimings = {
+  totalMs: 900,
+  timeToFirstTokenMs: null,
+  modelCallCount: 1,
+  browserColdStartMs: null,
+  timingVersion: 2,
+  timingSource: "measured",
+  runId: "run-42",
+  startedAt: "2026-12-30T10:00:00.000Z",
+  steps: [
+    {
+      tool: "HostComputer",
+      durationMs: 300,
+      browserEnsureMs: null,
+      timingVersion: 2,
+      timingSource: "measured",
+      seq: 1,
+      stepIndex: 2,
+      kind: "tool",
+      action: "click",
+      outcome: "ok",
+      wallMs: 300,
+      exec_ms: 300,
+      roundTripMs: 300,
+      desktopMs: 300,
+      modelCalls: 0,
+      grounding: "cdp",
+      grounding_tier: 2,
+      cache_hit: false,
+      desktop: { version: 2, totalMs: 300, stages: { uia: 140, ocr: 180 }, mechanism: "cdp" },
+    },
+    {
+      tool: "HostComputer",
+      durationMs: 0,
+      browserEnsureMs: null,
+      timingVersion: 2,
+      timingSource: "measured",
+      seq: 2,
+      stepIndex: 5,
+      kind: "finish_probe",
+      outcome: "timeout",
+      wallMs: 0,
+      exec_ms: 0,
+      modelCalls: 1,
+      inferenceMs: 400,
+      firstUsableMs: 100,
+      ttft_ms: 90,
+      models: [
+        {
+          stage: "planning",
+          outcome: "ok",
+          streaming: true,
+          inferenceMs: 400,
+          ttftMs: 90,
+          firstUsableMs: 100,
+          providerId: "xai",
+          model: "grok-4.3",
+          sessionId: "xai:grok-4.3@main",
+        },
+      ],
+    },
+  ],
+  turn: {
+    wallMs: 900,
+    outcome: "ok",
+    modelCalls: 1,
+    inferenceMs: 400,
+    sessions: ["xai:grok-4.3@main"],
+    spans: [
+      {
+        seq: 1,
+        stage: "planning",
+        startMs: 0,
+        durationMs: 400,
+        outcome: "ok",
+        model: { streaming: true, inferenceMs: 400, ttftMs: 90, firstUsableMs: 100, providerId: "xai", sessionId: "xai:grok-4.3@main" },
+      },
+    ],
+  },
+};
+
+function finished(timings?: unknown, runId = "run-42"): ClientRunRecord {
+  let clock = 1_700_000_000_000;
+  const recorder = createRunRecorder(() => clock);
+  recorder.start("my private prompt");
+  clock += 20;
+  recorder.observe({ type: "toolStart", runId, toolName: "HostComputer" });
+  clock += 30;
+  recorder.observe({ type: "toolEnd", runId, toolName: "HostComputer" });
+  const done = recorder.observe({ type: "settled", runId, timings });
+  if (!done) throw new Error("run did not finish");
+  return done.record;
+}
+
+const base = {
+  waterfall: { capture_ms: 10, uia_ms: 20, ttft_ms: 30, exec_ms: 40 },
+  route: null,
+  grounding: null,
+  executionMode: "protected_pc" as const,
+  policyRules: [{ app: "Secret Bank App" }],
+};
+
+describe("v2 server timings", () => {
+  test("keeps measurements and turn spans", () => {
+    const record = finished(serverTimings);
+    expect(record.timingVersion).toBe(2);
+    expect(record.timingSource).toBe("measured");
+    expect(record.steps as unknown).toEqual(serverTimings.steps);
+    expect(record.turn as unknown).toEqual(serverTimings.turn);
+    expect(record.stages?.wall_ms).toEqual({ median: 150, p95: 300, count: 2 });
+    expect(releaseSteps(record)).toHaveLength(2);
+  });
+
+  test("drops invalid and content-bearing fields", () => {
+    const parsed = parseRunTimings({
+      ...serverTimings,
+      steps: [{ ...serverTimings.steps[0], roundTripMs: -1, reason: "free text here", screenText: "ocr" }],
+    });
+    const step = parsed?.steps[0] as Record<string, unknown>;
+    expect("roundTripMs" in step).toBe(false);
+    expect("reason" in step).toBe(false);
+    expect("screenText" in step).toBe(false);
+  });
+
+  test("durations use the monotonic clock while sentAt stays wall time", () => {
+    let mono = 5;
+    let wall = 1_700_000_000_000;
+    const recorder = createRunRecorder(() => wall, () => mono);
+    expect(recorder.start("x").sentAt).toBe(wall);
+    mono += 40;
+    wall -= 3_600_000;
+    expect(recorder.observe({ type: "activity", runId: "r" })?.record.ackMs).toBe(40);
+    mono += 60;
+    expect(recorder.observe({ type: "settled", runId: "r" })?.record.totalMs).toBe(100);
+  });
+});
+
+describe("desktop trace export", () => {
+  test("exports the actual run and step sequence", () => {
+    const run = finished(serverTimings);
+    const { manifest, steps } = buildDesktopTrace({ ...base, run });
+    expect(manifest.runId).toBe("run-42");
+    expect(manifest.startedAt).toBe("2026-12-30T10:00:00.000Z");
+    expect(manifest.endedAt).toBe("2026-12-30T10:00:00.900Z");
+    expect(manifest.timing).toMatchObject({ version: 2, source: "measured", totalMs: 900, modelCallCount: 1 });
+    expect(manifest.providerChain).toEqual(["xai"]);
+    expect(steps.map((s) => [s.index, s.measurement?.seq, s.measurement?.stepIndex])).toEqual([
+      [1, 1, 2],
+      [2, 2, 5],
+    ]);
+    expect(steps[0]?.measurement?.wallMs).toBe(300);
+    expect(steps[1]?.outcome).toEqual({ ok: false, status: "timeout" });
+    expect(steps[1]?.decisionRoute?.answeredSessionId).toBe("xai:grok-4.3@main");
+    expect(manifest.summary.stages.wall_ms?.p95).toBe(300);
+    expect(manifest.summary.stages.ttft_ms.count).toBe(1);
+    const text = JSON.stringify({ manifest, steps });
+    expect(text).not.toContain("my private prompt");
+    expect(text).not.toContain("Secret Bank App");
+  });
+
+  test("falls back to the latest finished run when none is passed", () => {
+    finished(serverTimings, "run-latest");
+    expect(buildDesktopTrace(base).manifest.runId).toBe("run-latest");
+  });
+
+  test("client and waterfall-only exports are synthetic; old server runs are legacy", () => {
+    const client = finished();
+    expect(releaseSteps(client)).toEqual([]);
+    const c = buildDesktopTrace({ ...base, run: client });
+    expect(c.manifest.runId).toBe("run-42");
+    expect(c.manifest.timing?.source).toBe("synthetic");
+    expect(c.steps[0]?.timingSource).toBe("synthetic");
+
+    const old = finished({ totalMs: 50, timeToFirstTokenMs: null, modelCallCount: 0, browserColdStartMs: null,
+      steps: [{ tool: "Computer", durationMs: 50, browserEnsureMs: null, exec_ms: 50 }] });
+    const o = buildDesktopTrace({ ...base, run: old });
+    expect(o.manifest.timing).toMatchObject({ version: 1, source: "legacy" });
+    expect(o.steps[0]?.timingVersion).toBe(1);
+
+    forgetLatestRun();
+    const s = buildDesktopTrace(base);
+    expect(s.manifest.runId).toBe("desktop-export");
+    expect(s.manifest.timing?.source).toBe("synthetic");
+    expect(s.steps[0]?.timingSource).toBe("synthetic");
+  });
+
+  test("a running or truncated export is partial", () => {
+    const run = finished(serverTimings);
+    expect(buildDesktopTrace({ ...base, run, maxSteps: 1 }).manifest.timing).toMatchObject({
+      partial: true,
+      droppedSteps: 1,
+    });
+    expect(buildDesktopTrace({ ...base, run: { ...run, status: "running" } }).manifest.timing?.partial).toBe(true);
+  });
+
+  test("secrets in stored records are removed before export", () => {
+    const run = finished(serverTimings);
+    const tampered = {
+      ...run,
+      steps: [{ ...run.steps[0], tool: "sk-abcdefghijklmnopqrstuvwx", reason: "password:hunter2" }],
+    } as ClientRunRecord;
+    const text = JSON.stringify(buildDesktopTrace({ ...base, run: tampered }).steps);
+    expect(text).not.toContain("sk-abc");
+    expect(text).not.toContain("hunter2");
+  });
+
+  test("exportDesktopTrace downloads a zip", () => {
+    const g = globalThis as Record<string, unknown>;
+    const previous = g.document;
+    let clicked = "";
+    const link = { href: "", download: "", click: () => { clicked = link.download; } };
+    g.document = { createElement: () => link };
+    try {
+      exportDesktopTrace({ ...base, run: finished(serverTimings) });
+    } finally {
+      g.document = previous;
+    }
+    expect(clicked).toBe("deadlettersbot.dlbtrace.zip");
   });
 });

@@ -28,9 +28,14 @@ import {
   filterSlash,
 } from "../../composer-suggest.ts";
 import { ArrowUp, LoaderCircle, Mic, Plus, Square } from "../../design/icons/index.ts";
+import { easeFieldHeight } from "../../design/motion.ts";
 import type { FileLibraryItem } from "../../file-library.ts";
 import { createUploadQueue } from "../../upload-queue.ts";
+import { DestinationPicker } from "../host/DestinationPicker.tsx";
 import { useVoiceDictation } from "../voice/useVoiceDictation.ts";
+import { ComposerFlow } from "./ComposerFlow.tsx";
+import { PermissionModePicker } from "./PermissionModePicker.tsx";
+import type { PermissionMode } from "./permission-mode.ts";
 import { uploadComposerFile } from "./upload-client.ts";
 
 export type ComposerHandle = {
@@ -47,7 +52,6 @@ export type ComposerHandle = {
 export type ComposerMention = { id: string; label: string; hint: string };
 
 type ComposerProps = {
-  conversationId: string;
   botId: string;
   botName: string;
   connected: boolean;
@@ -64,6 +68,21 @@ type ComposerProps = {
   voiceInterim: string;
   voiceLevels: number[];
   hostBanner?: { line: string; fixLabel: string; onFix: () => void } | null;
+  /** False marks This PC unavailable in the destination picker. */
+  hostReady?: boolean;
+  /** False marks VM unavailable in the destination picker. */
+  vmReady?: boolean;
+  hostUnavailableReason?: string;
+  vmUnavailableReason?: string;
+  cloudReady?: boolean;
+  cloudUnavailableReason?: string;
+  composerPlacement?: import("../host/destination.ts").PlacementChoice;
+  onPlacementChange?: (placement: import("../host/destination.ts").PlacementChoice) => void;
+  /** Labels new input "Update this task" while a run is active. */
+  updateTask?: boolean;
+  permissionMode?: PermissionMode;
+  permissionBusy?: boolean;
+  onPermissionMode?: (mode: PermissionMode) => void;
   onSurfaceChange: (surface: ComposerSurface) => void;
   onOpenModel: () => void;
   onOpenAutomation: () => void;
@@ -76,7 +95,31 @@ type ComposerProps = {
   onPause?: () => void;
   onVoiceText?: (text: string) => void;
   onError: (message: string) => void;
+  previewEnabled?: boolean;
+  preview?: boolean;
+  onPreviewChange?: (preview: boolean) => void;
+  liveEnabled?: boolean;
+  onOpenLive?: () => void;
 };
+
+function readDraft(botId: string): string {
+  if (!botId) return "";
+  try {
+    return localStorage.getItem(draftStorageKey(botId)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveDraft(botId: string, draft: string) {
+  if (!botId) return;
+  try {
+    if (draft) localStorage.setItem(draftStorageKey(botId), draft);
+    else localStorage.removeItem(draftStorageKey(botId));
+  } catch {
+    // ignore quota
+  }
+}
 
 function revokeChipUrls(chips: readonly ComposerChip[]) {
   for (const chip of chips) {
@@ -86,7 +129,6 @@ function revokeChipUrls(chips: readonly ComposerChip[]) {
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
   {
-    conversationId,
     botId,
     botName,
     connected,
@@ -103,6 +145,18 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     voiceInterim,
     voiceLevels,
     hostBanner,
+    hostReady,
+    vmReady,
+    hostUnavailableReason,
+    vmUnavailableReason,
+    cloudReady,
+    cloudUnavailableReason,
+    composerPlacement,
+    onPlacementChange,
+    updateTask,
+    permissionMode,
+    permissionBusy,
+    onPermissionMode,
     onSurfaceChange,
     onOpenModel,
     onOpenAutomation,
@@ -115,10 +169,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     onPause,
     onVoiceText,
     onError,
+    previewEnabled,
+    preview,
+    onPreviewChange,
+    liveEnabled,
+    onOpenLive,
   },
   ref,
 ) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => readDraft(botId));
   const [caret, setCaret] = useState(0);
   const [suggestIndex, setSuggestIndex] = useState(0);
   const [pendingFiles, setPendingFiles] = useState<ComposerChip[]>([]);
@@ -128,11 +187,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const retryFiles = useRef(new Map<string, File>());
   const pendingRef = useRef<ComposerChip[]>([]);
   const shiftHeld = useRef(false);
-  const draftOwner = useRef(conversationId);
-  const skipDraftSave = useRef(false);
+  const [draftOwner, setDraftOwner] = useState(botId);
   const uploadAuth = useRef({ botId, baseUrl, token });
   uploadAuth.current = { botId, baseUrl, token };
   const addDroppedFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
+  const stashedFiles = useRef(new Map<string, ComposerChip[]>());
   const uploadQueue = useRef<ReturnType<typeof createUploadQueue> | null>(null);
   if (!uploadQueue.current) {
     uploadQueue.current = createUploadQueue({
@@ -147,7 +206,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           onProgress,
         }),
       onChange: (event) => {
-        setPendingFiles((current) =>
+        const apply = (current: ComposerChip[]): ComposerChip[] =>
           current.map((item) => {
             if (item.id !== event.id) return item;
             if (event.status === "ready" && event.result) {
@@ -178,10 +237,25 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               status: "uploading",
               progress: event.total ? event.loaded / event.total : item.progress,
             };
-          }),
-        );
+          });
+        for (const [owner, files] of stashedFiles.current)
+          stashedFiles.current.set(owner, apply(files));
+        setPendingFiles(apply);
       },
     });
+  }
+  // Each bot keeps its own unsent draft and attachments.
+  if (draftOwner !== botId) {
+    setDraftOwner(botId);
+    setDraft(draftOwner || !draft ? readDraft(botId) : draft);
+    setCaret(0);
+    setMultiline(false);
+    if (draftOwner) {
+      // An approval can switch bots without warning, so keep attachments for the return.
+      if (pendingFiles.length) stashedFiles.current.set(draftOwner, pendingFiles);
+      else stashedFiles.current.delete(draftOwner);
+      setPendingFiles(stashedFiles.current.get(botId) ?? []);
+    }
   }
   const voice = useVoiceDictation({
     onFinal: (text) => {
@@ -219,41 +293,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }));
 
   useEffect(() => {
-    const previous = draftOwner.current;
-    if (previous === conversationId) return;
-    try {
-      if (previous) {
-        if (draft) localStorage.setItem(draftStorageKey(previous), draft);
-        else localStorage.removeItem(draftStorageKey(previous));
-      }
-      const saved = conversationId
-        ? (localStorage.getItem(draftStorageKey(conversationId)) ?? "")
-        : "";
-      skipDraftSave.current = true;
-      setDraft(saved);
-    } catch {
-      setDraft("");
-    }
-    draftOwner.current = conversationId;
-  }, [conversationId, draft]);
+    saveDraft(draftOwner, draft);
+  }, [draft, draftOwner]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: size a restored draft once per bot.
   useEffect(() => {
-    if (skipDraftSave.current) {
-      skipDraftSave.current = false;
+    const node = composerRef.current;
+    if (!node) return;
+    if (!draft) {
+      node.style.height = "";
       return;
     }
-    if (!conversationId || draftOwner.current !== conversationId) return;
-    try {
-      if (draft) localStorage.setItem(draftStorageKey(conversationId), draft);
-      else localStorage.removeItem(draftStorageKey(conversationId));
-    } catch {
-      // ignore quota
-    }
-  }, [draft, conversationId]);
+    const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
+    node.style.height = `${next}px`;
+    setMultiline(next > 48);
+  }, [draftOwner]);
 
   useEffect(() => {
     const node = composerRef.current;
-    if (node && !draft) node.style.height = "";
+    if (node && !draft && node.style.height)
+      easeFieldHeight(node, () => {
+        node.style.height = "";
+      });
   }, [draft]);
 
   useEffect(() => {
@@ -261,7 +322,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }, [pendingFiles]);
 
   useEffect(() => {
-    return () => revokeChipUrls(pendingRef.current);
+    const stashed = stashedFiles.current;
+    return () => {
+      revokeChipUrls(pendingRef.current);
+      for (const files of stashed.values()) revokeChipUrls(files);
+    };
   }, []);
 
   useEffect(() => {
@@ -469,6 +534,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }
 
   const idleStop = Boolean(activeRun) && !draft.trim() && pendingFiles.length === 0;
+  const updating = Boolean(updateTask && activeRun && botId);
 
   return (
     <div className="composer-dock">
@@ -480,6 +546,25 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           </button>
         </output>
       ) : null}
+      <div className="dlb-composer-context">
+        {updating ? (
+          <p className="dlb-composer-update" aria-hidden="true">
+            Update this task
+          </p>
+        ) : null}
+        <DestinationPicker
+          compact
+          value={composerPlacement ?? composerSurface}
+          onChange={onSurfaceChange}
+          onPlacementChange={onPlacementChange}
+          hostReady={hostReady}
+          vmReady={vmReady}
+          cloudReady={cloudReady ?? false}
+          hostUnavailableReason={hostUnavailableReason}
+          vmUnavailableReason={vmUnavailableReason}
+          cloudUnavailableReason={cloudUnavailableReason}
+        />
+      </div>
       <form
         className={[
           "composer",
@@ -548,19 +633,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         >
           <Plus size={18} aria-hidden="true" />
         </button>
+        <ComposerFlow value={draft}>
         <TextArea
           ref={composerRef}
-          aria-label={botId ? `Message ${botName}` : "Connect and choose a bot"}
+          aria-label={
+            updating
+              ? "Update this task"
+              : botId
+                ? `Message ${botName}`
+                : "Connect and choose a bot"
+          }
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
             setCaret(event.target.selectionStart ?? event.target.value.length);
             setSuggestIndex(0);
             const node = event.target;
-            node.style.height = "0px";
-            const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
-            node.style.height = `${next}px`;
-            setMultiline(next > 48);
+            easeFieldHeight(node, () => {
+              node.style.height = "0px";
+              const next = composerBoxHeight(node.scrollHeight, window.innerHeight);
+              node.style.height = `${next}px`;
+              setMultiline(next > 48);
+            });
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onPaste={(event) => {
@@ -581,7 +675,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             } else if (kind === "text-chip") addTextChip(plain);
             else if (kind === "link") addLinkChip(plain.trim());
           }}
-          placeholder="Ask DeadLettersBot"
+          placeholder={
+            updating ? "Update this task" : botId ? `Message ${botName}` : "Ask DeadLettersBot"
+          }
           disabled={!botId}
           rows={1}
           onKeyUp={(event) => {
@@ -625,6 +721,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           }}
           className="app-textarea"
         />
+        </ComposerFlow>
         <input
           ref={fileInputRef}
           type="file"
@@ -647,28 +744,39 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         />
         {voiceLine ? <p className="composer-interim">{voiceLine}</p> : null}
         <div className="composer-footer">
+          {permissionMode && onPermissionMode ? (
+            <PermissionModePicker
+              value={permissionMode}
+              disabled={!botId || !connected}
+              busy={permissionBusy}
+              onChange={onPermissionMode}
+            />
+          ) : null}
           <button type="button" className="composer-mode" onClick={onOpenModel}>
             {modelLabel}
           </button>
-          <button
-            type="button"
-            className={`composer-mode${composerSurface !== "chat" ? " is-on" : ""}`}
-            aria-pressed={composerSurface !== "chat"}
-            title="Where this message runs. This PC is the real computer. VM is the cloud browser."
-            onClick={() => {
-              onSurfaceChange(
-                composerSurface === "chat" ? "host" : composerSurface === "host" ? "vm" : "chat",
-              );
-            }}
-          >
-            {composerSurface === "host" ? "This PC" : composerSurface === "vm" ? "VM" : "Chat"}
-          </button>
+          {previewEnabled && onPreviewChange ? (
+            <button
+              type="button"
+              className="composer-mode"
+              aria-pressed={preview === true}
+              onClick={() => onPreviewChange(!preview)}
+            >
+              {preview ? "Preview on" : "Preview"}
+            </button>
+          ) : null}
+          {liveEnabled && onOpenLive ? (
+            <button type="button" className="composer-mode" onClick={onOpenLive}>
+              Live
+            </button>
+          ) : null}
           {voiceLive ? (
             <span className="composer-wave" aria-hidden="true">
               {(voiceLevels.length ? voiceLevels : [0.3, 0.7, 0.5, 0.8, 0.4]).map(
                 (level, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: fixed bar positions.
                   <i
-                    key={`voice-${index}-${level}`}
+                    key={index}
                     style={{ height: `${4 + Math.round(level * 12)}px` }}
                   />
                 ),
@@ -709,8 +817,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                   (!draft.trim() && pendingFiles.length === 0)
             }
             aria-busy={sendingPrompt}
-            aria-label={idleStop ? "Stop run" : sendingPrompt ? "Sending message" : "Send message"}
-            title="Send · Enter"
+            aria-label={
+              idleStop
+                ? "Stop run"
+                : sendingPrompt
+                  ? "Sending message"
+                  : updating
+                    ? "Send update to this task"
+                    : "Send message"
+            }
+            title={updating && !idleStop ? "Update this task · Enter" : "Send · Enter"}
             onClick={idleStop ? () => onStop() : undefined}
           >
             <span className="composer-send-glyph">

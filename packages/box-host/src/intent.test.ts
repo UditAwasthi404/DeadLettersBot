@@ -178,6 +178,21 @@ describe("interpretRequest", () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
+  test("a cancelled intent request aborts its transport and discards partial output", async () => {
+    const abort = new AbortController();
+    let transport: AbortSignal | undefined;
+    const result = await interpretRequest({
+      providerId: "fake", purpose: "summarization",
+      async *streamComplete(_messages, _tools, signal) {
+        transport = signal;
+        yield { type: "token", delta: FLIGHT };
+        abort.abort();
+      },
+    }, "find flights", { hostReady: true, signal: abort.signal });
+    expect(transport?.aborted).toBe(true);
+    expect(result).toBeNull();
+  });
+
   test("returns null when the provider fails", async () => {
     const failing: InferenceSession = {
       providerId: "fake",

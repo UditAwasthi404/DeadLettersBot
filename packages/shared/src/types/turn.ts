@@ -25,10 +25,22 @@ export interface TurnInput {
   subagentId?: string;
   stepBudget?: number;
   /** Composer target. "host" is this PC, "vm" is the cloud browser. Omitted means route from the prompt. */
-  surface?: "host" | "vm";
+  surface?: "host" | "vm" | "chat";
+  destination?: "host" | "vm" | "chat";
+  placement?: {
+    version: 1;
+    placement: "chat" | "local_vm" | "cloud_vm" | "on_my_pc" | "auto";
+    deviceId?: string;
+    handoffPolicy?: "manual" | "unattended";
+  };
+  resolvedPlacement?: "chat" | "local_vm" | "cloud_vm" | "on_my_pc";
+  /** One-turn Preview. Host requests may read, and every mutating action is refused. */
+  preview?: boolean;
   /** Last durable in-turn checkpoint, used to resume interrupted turns. */
   resumeCheckpointBlobId?: string;
   resumeStepIndex?: number;
+  /** External Slack/Teams thread. Kept out of the bot's personal conversation. */
+  channelThread?: string;
 }
 
 export interface TokenUsage {

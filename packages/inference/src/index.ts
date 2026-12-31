@@ -6,11 +6,13 @@ export {
 } from "./compaction.ts";
 export type { CompactionStyle } from "./compaction.ts";
 export {
+  DEFAULT_ANSWER_RESERVE_TOKENS,
   DecisionRouter,
   candidateFromSession,
   classifyInferenceError,
   decideInferenceRoute,
   estimateInferenceRequestTokens,
+  identifyCandidates,
   learnedTokenCap,
   parseLearnedTokenLimit,
   recordLearnedTokenCap,
@@ -22,10 +24,14 @@ export type {
   ClassifiedInferenceError,
   DecisionCandidate,
   DecisionReason,
+  IdentifiedDecisionCandidate,
+  InferenceAttempt,
   InferenceDecisionEvent,
   InferenceErrorKind,
+  InferenceResponder,
   InferenceRouteDecision,
   InferenceRouteRequest,
+  InferenceRouteStatus,
   ProviderLimitProfile,
   TokenEstimate,
 } from "./decision-router.ts";
@@ -33,7 +39,21 @@ export {
   createFallbackSession,
   createRoleFallbackSession,
   FallbackSession,
+  NoEligibleInferenceSessionError,
   isRetryableInferenceError,
+  HOST_DECISION_DEFAULTS,
+  HostDecisionCancelledError,
+  HostDecisionTimeoutError,
+  hostDecisionFailure,
+  withHostDecisionDeadline,
+} from "./fallback.ts";
+export type {
+  HostDecisionClock,
+  HostDecisionDeadlineOptions,
+  HostDecisionOutcome,
+  HostDecisionReport,
+  HostDecisionSession,
+  HostDecisionTimeoutReason,
 } from "./fallback.ts";
 export { anthropicProvider, AnthropicSession } from "./providers/anthropic.ts";
 export {
@@ -43,8 +63,27 @@ export {
   CompatibleSession,
 } from "./providers/compatible.ts";
 export { geminiProvider, googleProvider, GoogleSession } from "./providers/google.ts";
+export {
+  GEMINI_LIVE_MODEL,
+  GEMINI_LIVE_WS,
+  geminiLiveEnabled,
+  liveAudioAppend,
+  liveClientConfig,
+  liveCompleteEvent,
+  liveConnectEvent,
+  liveCreateBody,
+  liveGuideToolRefusal,
+  liveVideoAppend,
+} from "./providers/google-live.ts";
 export { mockProvider, MockSession } from "./providers/mock.ts";
 export { nvidiaProvider, NvidiaSession } from "./providers/nvidia.ts";
+export { colabFastProvider, ColabFastSession } from "./providers/colab-fast.ts";
+export {
+  createColabFastFetch,
+  prepareColabFastRequest,
+  rememberColabFastReasoning,
+  resetColabFastReasoning,
+} from "./providers/colab-fast-wire.ts";
 export { ollamaProvider, OllamaSession } from "./providers/ollama.ts";
 export { openaiProvider, OpenAISession } from "./providers/openai.ts";
 export { openrouterProvider, OpenRouterSession } from "./providers/openrouter.ts";
@@ -86,4 +125,4 @@ export type {
   InferenceTool,
   ProviderFactory,
 } from "./session.ts";
-export { observeInferenceStream } from "./session.ts";
+export { inferenceSessionId, observeInferenceStream } from "./session.ts";

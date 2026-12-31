@@ -10,6 +10,12 @@ export type SensitiveReason = "password" | "2fa" | "payment" | "destructive";
 
 export type LocalMachineAccess = "never" | "always_confirm" | "always_allow";
 
+/** Resolved destination for one task. "host" is this PC. */
+export type TaskDestinationKind = "chat" | "vm" | "host";
+
+/** Who currently owns input on a controlled surface. */
+export type ControlOwner = "bot" | "user" | "handoff" | "none";
+
 export interface PolicyRule {
   id?: string;
   effect: "allow" | "deny";
@@ -40,4 +46,8 @@ export function parseExecutionMode(
   fallback: ExecutionMode = DEFAULT_EXECUTION_MODE,
 ): ExecutionMode {
   return isExecutionMode(value) ? value : fallback;
+}
+
+export function isPolicyDecisionKind(value: unknown): value is PolicyDecisionKind {
+  return value === "allow" || value === "confirm" || value === "pause" || value === "deny";
 }

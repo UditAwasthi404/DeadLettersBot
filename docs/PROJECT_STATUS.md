@@ -1,7 +1,7 @@
 # Project Status
 
-**Updated:** 28 December 2026  
-**Tree:** `main` at `07a832a` (PR #28, File Library and uploads), plus the premium polish pass  
+**Updated:** 29 December 2026  
+**Tree:** `main` at `0c2e4f5`, plus uncommitted control-and-desktop work  
 **Product docs:** [PRD.md](./PRD.md) · [TRD.md](./TRD.md) · [UI_DESIGN_SPEC.md](./UI_DESIGN_SPEC.md) · [ONBOARDING_SPEC.md](./ONBOARDING_SPEC.md) · [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)
 
 This page is the December 2026 snapshot. The November 2026 phase diary that previously lived here described an earlier tree and is superseded by the documents above. Older design notes ([ARCHITECTURE.md](./ARCHITECTURE.md), [BUILD_PLAN.md](./BUILD_PLAN.md), [AGENTS.md](./AGENTS.md)) remain as history. Where they disagree with the PRD or the feature matrix, the matrix wins because it is tied to current file paths.
@@ -68,6 +68,21 @@ The guided tour in `packages/desktop/src/Onboarding.tsx` walks local or API mode
 - Visual language is the `--dlb-*` Raycast soft dark translucent tokens with Claude/Amie borderless cards.
 - Composer typing does not re-render ChatTimeline, Sidebar, LiveStage, or FileLibrary.
 - Command palette, crafted empty states, shimmer skeletons, and quiet toasts are part of the default chrome.
+
+---
+
+## Control and desktop
+
+Delivery order 1–6 from [CONTROL_AND_DESKTOP_PLAN.md](./CONTROL_AND_DESKTOP_PLAN.md) is in the working tree:
+
+- P0 host risks: foreground-tab CDP binding, capture reuse and masking, drag press at the source, explicit Resume, and Protected PC opt-in after a successful grant.
+- Decision API v2 records, exact inference session IDs, structured screen reading, and observation identity.
+- Invoice fixture demonstration, including the correction to INV-085 and the four safe-stop variants. The live Notepad trial was not run on this PC.
+- VM unique targets, document coverage, held dialogs, verified downloads, long-document reads, multi-monitor drag checks, skill replay, and reconnect that stays paused until Resume.
+- Night Mail as an opt-in preview for existing profiles, with Screen / Steps / Files inspector tabs and a labeled Chat / VM / This PC destination picker.
+- Windows mini-suite fixtures with independent app-state checks. Mock scores are not desktop reliability.
+- Platform gaps: [HOST_PLATFORM_CAPABILITIES.md](./HOST_PLATFORM_CAPABILITIES.md). macOS and Linux are not independently validated.
+- Phase 6 measurements kept configured-order ranking, digest-checked cache reuse, and full-display capture. See `bench/results/phase6-tune.md`.
 
 ---
 

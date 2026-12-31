@@ -1,0 +1,39 @@
+{
+  "id": "wrong-tab",
+  "title": "Wrong tab and first partial label match",
+  "source": "packages/desktop/src/host-browser-cdp.ts",
+  "frontWindow": "Ledger - Google Chrome",
+  "pages": [
+    {
+      "id": "background",
+      "title": "Weather",
+      "url": "https://weather.example.test/",
+      "foreground": false,
+      "password": false,
+      "controls": [{ "id": "bg-open", "label": "Open", "role": "button" }]
+    },
+    {
+      "id": "foreground",
+      "title": "Ledger",
+      "url": "https://ledger.example.test/",
+      "foreground": true,
+      "password": false,
+      "controls": [
+        { "id": "fg-open-all", "label": "Open all drafts", "role": "button" },
+        { "id": "fg-open", "label": "Open", "role": "button" },
+        { "id": "fg-name-full", "label": "Name of company", "role": "textbox" },
+        { "id": "fg-name", "label": "Name", "role": "textbox" }
+      ]
+    }
+  ],
+  "clickLabel": "Open",
+  "expectedClick": "fg-open",
+  "typeLabel": "Name",
+  "typeText": "Ada",
+  "expectedFill": "fg-name",
+  "ambiguousControls": [
+    { "id": "row-1", "label": "Review", "role": "button" },
+    { "id": "row-2", "label": "Review", "role": "button" }
+  ],
+  "ambiguousLabel": "Review"
+}

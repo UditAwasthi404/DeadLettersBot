@@ -7,7 +7,7 @@
  * and the rest of host control keeps working.
  */
 
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -187,56 +187,154 @@ for line in sys.stdin:
     if not line:
         continue
     req_id = None
+    capture_id = None
     try:
         message = json.loads(line)
         req_id = message.get("id")
-        sys.stdout.write(json.dumps({"id": req_id, "boxes": detect(message["path"], message.get("raw"))}) + "\n")
+        capture_id = message.get("captureId")
+        boxes = detect(message["path"], message.get("raw"))
+        sys.stdout.write(json.dumps({"id": req_id, "captureId": capture_id, "boxes": boxes}) + "\n")
     except Exception as error:
-        sys.stdout.write(json.dumps({"id": req_id, "boxes": [], "error": str(error)[:200]}) + "\n")
+        sys.stdout.write(json.dumps({"id": req_id, "captureId": capture_id, "boxes": [], "error": str(error)[:200]}) + "\n")
     sys.stdout.flush()
 `;
 
-function pythonWorks(command: string, args: string[]): boolean {
-  const probe = spawnSync(command, [...args, "-c", "import onnxruntime, PIL, numpy"], {
-    windowsHide: true,
-    timeout: 15_000,
-  });
-  return probe.status === 0;
+type SpawnFn = (command: string, args: string[]) => ChildProcessWithoutNullStreams;
+type PythonCommand = { command: string; args: string[] };
+
+export interface PythonProbeOptions {
+  signal?: AbortSignal;
+  spawn?: SpawnFn;
+  timeoutMs?: number;
 }
 
-function findPython(): { command: string; args: string[] } | null {
-  const candidates: Array<{ command: string; args: string[] }> = [
+function killQuietly(proc: ChildProcessWithoutNullStreams): void {
+  try {
+    if (!proc.killed) proc.kill();
+  } catch {
+    // Already gone.
+  }
+}
+
+export function pythonWorksAsync(
+  command: string,
+  args: string[],
+  timeoutMs = 4_000,
+  options: PythonProbeOptions = {},
+): Promise<boolean> {
+  const { signal } = options;
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    let probe: ChildProcessWithoutNullStreams | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
+      resolve(ok);
+    };
+    const cancel = () => {
+      if (probe) killQuietly(probe);
+      finish(false);
+    };
+    try {
+      const argv = [...args, "-c", "import onnxruntime, PIL, numpy"];
+      probe = options.spawn
+        ? options.spawn(command, argv)
+        : (spawn(command, argv, {
+            windowsHide: true,
+            stdio: "ignore",
+          }) as unknown as ChildProcessWithoutNullStreams);
+      timer = setTimeout(cancel, timeoutMs);
+      signal?.addEventListener("abort", cancel, { once: true });
+      probe.on("error", () => finish(false));
+      probe.on("exit", (code) => finish(code === 0));
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export async function findPythonAsync(
+  candidates: PythonCommand[] = [
     { command: "python", args: [] },
     { command: "py", args: ["-3"] },
-  ];
+  ],
+  options: PythonProbeOptions = {},
+): Promise<PythonCommand | null> {
   for (const candidate of candidates) {
-    if (pythonWorks(candidate.command, candidate.args)) return candidate;
+    if (options.signal?.aborted) return null;
+    if (await pythonWorksAsync(candidate.command, candidate.args, options.timeoutMs, options)) {
+      return options.signal?.aborted ? null : candidate;
+    }
   }
   return null;
 }
 
-export function createIconDetector(userData: string): {
-  /** `raw` marks the file as headerless BGRA pixels of that size. */
-  detect(imagePath: string, raw?: { width: number; height: number }): Promise<IconBox[]>;
+/** Test seams and limits for the detector. */
+export interface IconDetectorOptions {
+  findPython?: (signal: AbortSignal) => Promise<PythonCommand | null>;
+  ensureModel?: (signal: AbortSignal) => Promise<boolean>;
+  spawn?: SpawnFn;
+  startupTimeoutMs?: number;
+  /** A detection slower than this retires the worker. */
+  detectTimeoutMs?: number;
+  restartCooldownMs?: number;
+}
+
+interface IconWorker {
+  proc: ChildProcessWithoutNullStreams;
+  ready: boolean;
+  retired: boolean;
+  buffer: string;
+  waiters: Map<number, { captureId: string; settle: (boxes: IconBox[]) => void }>;
+  abandon: (error: Error) => void;
+}
+
+export function createIconDetector(
+  userData: string,
+  options: IconDetectorOptions = {},
+): {
+  /**
+   * `raw` marks the file as headerless BGRA pixels of that size. Boxes for a capture
+   * that a newer capture superseded come back empty.
+   */
+  detect(
+    imagePath: string,
+    raw?: { width: number; height: number },
+    captureId?: string | number,
+  ): Promise<IconBox[]>;
   warmup(): void;
   stop(): void;
   status(): string;
 } {
   const modelPath = join(userData, "models", "icon-detect.onnx");
   const scriptPath = join(userData, "host-helper", "host-icons.py");
-  let child: ChildProcessWithoutNullStreams | null = null;
-  let starting: Promise<void> | null = null;
-  let buffer = "";
+  const startupTimeoutMs = options.startupTimeoutMs ?? 45_000;
+  const detectTimeoutMs = options.detectTimeoutMs ?? 4_000;
+  const cooldownMs = options.restartCooldownMs ?? 5_000;
+  let worker: IconWorker | null = null;
+  let starting: { controller: AbortController; done: Promise<void> } | null = null;
   let nextId = 1;
+  let latestCapture = "";
   let note = "icon detector not started";
-  const waiters = new Map<number, (boxes: IconBox[]) => void>();
-  let python: { command: string; args: string[] } | null | undefined;
+  let python: PythonCommand | null | undefined;
+  let generation = 0;
+  let warmed = -1;
+  let retryAt = 0;
+  let failures = 0;
 
-  async function ensureModel(): Promise<boolean> {
+  async function ensureModel(signal: AbortSignal): Promise<boolean> {
+    if (options.ensureModel) return options.ensureModel(signal);
     if (existsSync(modelPath)) return true;
     mkdirSync(join(userData, "models"), { recursive: true });
     note = "downloading icon detector";
-    const response = await fetch(MODEL_URL);
+    const response = await fetch(MODEL_URL, { signal });
     if (!response.ok) {
       note = `icon detector download failed (${response.status})`;
       return false;
@@ -246,112 +344,208 @@ export function createIconDetector(userData: string): {
       note = "icon detector download was incomplete";
       return false;
     }
+    if (signal.aborted) return false;
     writeFileSync(modelPath, bytes);
     return true;
   }
 
-  function ensure(): Promise<void> {
-    if (child && !child.killed) return Promise.resolve();
-    if (starting) return starting;
-    starting = (async () => {
-      if (python === undefined) python = findPython();
+  function retire(target: IconWorker, reason: string): void {
+    if (target.retired) return;
+    target.retired = true;
+    target.ready = false;
+    if (worker === target) worker = null;
+    for (const waiter of [...target.waiters.values()]) waiter.settle([]);
+    target.waiters.clear();
+    target.abandon(new Error(reason));
+    killQuietly(target.proc);
+  }
+
+  function backOff(): void {
+    failures += 1;
+    retryAt = Date.now() + Math.min(cooldownMs * 2 ** Math.min(failures - 1, 5), 120_000);
+  }
+
+  function launch(command: PythonCommand): Promise<void> {
+    const argv = [...command.args, "-u", scriptPath, modelPath];
+    let proc: ChildProcessWithoutNullStreams;
+    if (options.spawn) proc = options.spawn(command.command, argv);
+    else {
+      mkdirSync(join(userData, "host-helper"), { recursive: true });
+      writeFileSync(scriptPath, WORKER, "utf8");
+      proc = spawn(command.command, argv, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    }
+    const own: IconWorker = {
+      proc,
+      ready: false,
+      retired: false,
+      buffer: "",
+      waiters: new Map(),
+      abandon: () => undefined,
+    };
+    worker = own;
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => retire(own, "icon detector did not start"),
+        startupTimeoutMs,
+      );
+      own.abandon = (error) => {
+        clearTimeout(timer);
+        own.abandon = () => undefined;
+        reject(error);
+      };
+      const gone = (reason: string) => {
+        if (own.retired) return;
+        if (own.ready) {
+          note = reason;
+          generation += 1;
+          backOff();
+        }
+        retire(own, reason);
+      };
+      proc.stdin.on("error", () => undefined);
+      proc.stderr?.on("data", () => undefined);
+      proc.stdout.setEncoding("utf8");
+      proc.stdout.on("data", (chunk: string) => {
+        if (own.retired) return;
+        own.buffer += chunk;
+        let newline = own.buffer.indexOf("\n");
+        while (newline >= 0) {
+          const line = own.buffer.slice(0, newline).trim();
+          own.buffer = own.buffer.slice(newline + 1);
+          newline = own.buffer.indexOf("\n");
+          if (!line) continue;
+          let message: {
+            ready?: boolean;
+            gpu?: string;
+            id?: number;
+            captureId?: unknown;
+            boxes?: IconBox[];
+          };
+          try {
+            message = JSON.parse(line);
+          } catch {
+            // Ignore a partial or non-JSON line.
+            continue;
+          }
+          if (!message || typeof message !== "object") continue;
+          if (message.ready) {
+            if (own.ready) continue;
+            clearTimeout(timer);
+            own.ready = true;
+            own.abandon = () => undefined;
+            note = message.gpu ? `icon detector ready (${message.gpu})` : "icon detector ready";
+            resolve();
+            continue;
+          }
+          if (typeof message.id !== "number") continue;
+          const waiter = own.waiters.get(message.id);
+          if (!waiter) continue;
+          failures = 0;
+          const current =
+            String(message.captureId ?? "") === waiter.captureId &&
+            waiter.captureId === latestCapture;
+          waiter.settle(current && Array.isArray(message.boxes) ? message.boxes : []);
+        }
+      });
+      proc.on("exit", () => gone("icon detector stopped"));
+      proc.on("error", (error) => gone(error.message));
+    });
+  }
+
+  function ensure(): void {
+    if (worker || starting) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const run = { controller, done: Promise.resolve() };
+    starting = run;
+    run.done = (async () => {
+      if (python === undefined) {
+        const found = options.findPython
+          ? await options.findPython(signal)
+          : await findPythonAsync(undefined, { signal });
+        // A cancelled probe says nothing about whether Python exists.
+        if (signal.aborted) return;
+        python = found;
+      }
       if (!python) {
         note = "icon detector needs Python with onnxruntime, pillow and numpy";
         return;
       }
-      if (!(await ensureModel())) return;
-      mkdirSync(join(userData, "host-helper"), { recursive: true });
-      writeFileSync(scriptPath, WORKER, "utf8");
-      const proc = spawn(python.command, [...python.args, "-u", scriptPath, modelPath], {
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-      });
-      child = proc;
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("icon detector did not start")), 45_000);
-        proc.stdout.setEncoding("utf8");
-        proc.stdout.on("data", (chunk: string) => {
-          buffer += chunk;
-          let newline = buffer.indexOf("\n");
-          while (newline >= 0) {
-            const line = buffer.slice(0, newline).trim();
-            buffer = buffer.slice(newline + 1);
-            newline = buffer.indexOf("\n");
-            if (!line) continue;
-            try {
-              const message = JSON.parse(line) as {
-                ready?: boolean;
-                gpu?: string;
-                id?: number;
-                boxes?: IconBox[];
-              };
-              if (message.ready) {
-                clearTimeout(timer);
-                note = message.gpu ? `icon detector ready (${message.gpu})` : "icon detector ready";
-                resolve();
-                continue;
-              }
-              if (typeof message.id === "number") {
-                const waiter = waiters.get(message.id);
-                waiters.delete(message.id);
-                waiter?.(Array.isArray(message.boxes) ? message.boxes : []);
-              }
-            } catch {
-              // Ignore a partial or non-JSON line.
-            }
-          }
-        });
-        proc.on("exit", () => {
-          child = null;
-          clearTimeout(timer);
-          for (const [, waiter] of waiters) waiter([]);
-          waiters.clear();
-          reject(new Error("icon detector stopped"));
-        });
-        proc.on("error", (error) => {
-          child = null;
-          clearTimeout(timer);
-          reject(error);
-        });
-      });
+      const haveModel = await ensureModel(signal);
+      if (signal.aborted) return;
+      if (!haveModel) {
+        backOff();
+        return;
+      }
+      await launch(python);
     })()
       .catch((error: unknown) => {
+        if (signal.aborted) return;
         note = error instanceof Error ? error.message : String(error);
-        child = null;
+        if (worker) retire(worker, note);
+        backOff();
       })
       .finally(() => {
-        starting = null;
+        if (starting === run) starting = null;
       });
-    return starting;
   }
 
   return {
     status: () => note,
     warmup: () => {
-      void ensure();
+      if (warmed === generation) return;
+      warmed = generation;
+      ensure();
     },
     stop: () => {
-      const proc = child;
-      child = null;
-      if (proc && !proc.killed) proc.kill();
+      generation += 1;
+      retryAt = 0;
+      failures = 0;
+      latestCapture = "";
+      const run = starting;
+      starting = null;
+      run?.controller.abort();
+      if (worker) retire(worker, "icon detector stopped");
     },
-    detect: async (imagePath, raw) => {
-      await ensure();
-      if (!child) return [];
+    detect: async (imagePath, raw, captureId) => {
+      const own = worker;
+      if (!own && !starting && python !== null && Date.now() >= retryAt) {
+        warmed = generation;
+        ensure();
+      }
+      if (!own?.ready) return [];
       const id = nextId;
       nextId += 1;
+      const capture = captureId === undefined ? `auto-${id}` : String(captureId);
+      latestCapture = capture;
+      for (const waiter of [...own.waiters.values()]) {
+        if (waiter.captureId !== capture) waiter.settle([]);
+      }
       return await new Promise<IconBox[]>((resolve) => {
         const timer = setTimeout(() => {
-          waiters.delete(id);
-          resolve([]);
-        }, 4_000);
-        waiters.set(id, (boxes) => {
+          note = "icon detector stalled";
+          generation += 1;
+          backOff();
+          retire(own, note);
+        }, detectTimeoutMs);
+        const settle = (boxes: IconBox[]) => {
           clearTimeout(timer);
+          own.waiters.delete(id);
           resolve(boxes);
-        });
-        child?.stdin.write(
-          `${JSON.stringify({ id, path: imagePath, ...(raw ? { raw: [raw.width, raw.height] } : {}) })}\n`,
-        );
+        };
+        own.waiters.set(id, { captureId: capture, settle });
+        try {
+          own.proc.stdin.write(
+            `${JSON.stringify({
+              id,
+              captureId: capture,
+              path: imagePath,
+              ...(raw ? { raw: [raw.width, raw.height] } : {}),
+            })}\n`,
+          );
+        } catch {
+          settle([]);
+        }
       });
     },
   };

@@ -185,10 +185,15 @@ export function groupTranscript<T extends TranscriptItem>(
 
     // Assistant: fold only explicit mid-turn narration (endTurn=false) or short
     // text that still has tools after it. Never fold just because activeRunId is set.
-    const rest = items.slice(index + 1);
-    const nextUser = rest.findIndex((row) => row.role === "user");
-    const untilUser = nextUser >= 0 ? rest.slice(0, nextUser) : rest;
-    const toolsAfter = untilUser.some((row) => row.role === "tool" && !row.approval);
+    let toolsAfter = false;
+    for (let cursor = index + 1; cursor < items.length; cursor += 1) {
+      const row = items[cursor];
+      if (!row || row.role === "user") break;
+      if (row.role === "tool" && !row.approval) {
+        toolsAfter = true;
+        break;
+      }
+    }
     const isFinal =
       item.endTurn === true ||
       (item.endTurn !== false &&
@@ -287,6 +292,7 @@ export function activityLabel(toolName: string | undefined, params: unknown): st
     if (action === "drag") return "Dragging on your computer";
     if (action === "move") return "Moving the pointer";
     if (action === "launch") return "Opening an app";
+    if (action === "run") return "Running a command";
     if (action === "windows" || action === "focus") return "Switching windows";
     return "Controlling this PC";
   }

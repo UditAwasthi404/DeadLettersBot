@@ -1,0 +1,21 @@
+{
+  "recordedAt": "2026-12-31T15:20:45.304Z",
+  "ok": true,
+  "unauthStatus": 401,
+  "createStatus": 200,
+  "model": "gemini-live-1",
+  "audio": true,
+  "transcriptChars": 78,
+  "transcriptHasMango": true,
+  "eventTypes": [
+    "interaction.status_update",
+    "output.transcript.start",
+    "output.transcript.delta",
+    "output.transcript.stop",
+    "output.audio.start",
+    "output.audio.append",
+    "output.audio.stop"
+  ],
+  "ms": 10331,
+  "mediaLogged": false
+}

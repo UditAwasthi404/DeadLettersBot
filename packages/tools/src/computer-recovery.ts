@@ -197,6 +197,56 @@ export function alternateTarget<T extends AlternateCandidate>(
   return best;
 }
 
+export type TargetProblem = "ambiguous" | "occluded" | "moved" | "stale";
+
+/** A target that cannot be acted on safely gets no input and a fresh observation. */
+export function targetRefusal(
+  action: string,
+  problem: TargetProblem,
+  detail: string,
+  candidates: ReadonlyArray<{ ref: string; role: string; name: string; context?: string }> = [],
+): Record<string, unknown> {
+  const code =
+    problem === "ambiguous"
+      ? "AMBIGUOUS_TARGET"
+      : problem === "occluded"
+        ? "OCCLUDED"
+        : problem === "moved"
+          ? "MOVED_TARGET"
+          : "STALE_REF";
+  const error = detail.startsWith(`${code}`) || detail.startsWith("STALE_REF") || detail.startsWith("OCCLUDED")
+    ? detail
+    : `${code}: ${detail}`;
+  return {
+    ok: false,
+    action,
+    error,
+    refused: true,
+    inputIssued: false,
+    verified: false,
+    reobserve: true,
+    failureClass:
+      problem === "ambiguous" ? "ambiguous_target" : problem === "occluded" ? "occluded" : "stale_ref",
+    ...(candidates.length
+      ? {
+          candidates: candidates.slice(0, 12).map((item) => ({
+            ref: item.ref,
+            role: item.role,
+            name: item.name,
+            ...(item.context ? { context: item.context.slice(0, 120) } : {}),
+          })),
+        }
+      : {}),
+    nextAction: { action: "snapshot" },
+    hint:
+      problem === "ambiguous"
+        ? "No input was sent. Pick one candidate ref from the new observation, or add role or scope."
+        : "No input was sent. Read the new observation and choose the target again.",
+    modality: "text",
+    modalityReason: problem === "occluded" ? "occluded" : problem === "stale" ? "stale ref" : problem,
+  };
+}
+
 export function zoomClip(
   x: number,
   y: number,

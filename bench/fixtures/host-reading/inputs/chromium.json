@@ -1,0 +1,485 @@
+{
+  "group": "chromium",
+  "screens": [
+    {
+      "id": "web-statement",
+      "description": "Bank statement page with UIA and OCR overlap",
+      "input": {
+        "dom": {
+          "cells": [
+            {
+              "text": "Account statement",
+              "source": "dom",
+              "left": 40,
+              "top": 150,
+              "w": 300,
+              "h": 30,
+              "role": "heading"
+            },
+            {
+              "text": "Opening balance",
+              "source": "dom",
+              "left": 40,
+              "top": 210,
+              "w": 120,
+              "h": 18
+            },
+            {
+              "text": "€12,004.90",
+              "source": "dom",
+              "left": 300,
+              "top": 210,
+              "w": 80,
+              "h": 18
+            },
+            {
+              "text": "Card payment",
+              "source": "dom",
+              "left": 40,
+              "top": 240,
+              "w": 96,
+              "h": 18
+            },
+            {
+              "text": "-€86.15",
+              "source": "dom",
+              "left": 300,
+              "top": 240,
+              "w": 56,
+              "h": 18
+            },
+            {
+              "text": "Fee reversal",
+              "source": "dom",
+              "left": 40,
+              "top": 270,
+              "w": 96,
+              "h": 18
+            },
+            {
+              "text": "(£4.00)",
+              "source": "dom",
+              "left": 300,
+              "top": 270,
+              "w": 56,
+              "h": 18
+            },
+            {
+              "text": "Reference",
+              "source": "dom",
+              "left": 40,
+              "top": 300,
+              "w": 72,
+              "h": 18
+            },
+            {
+              "text": "GB29-NWBK-0042",
+              "source": "dom",
+              "left": 300,
+              "top": 300,
+              "w": 112,
+              "h": 18
+            },
+            {
+              "text": "Sort code",
+              "source": "dom",
+              "left": 40,
+              "top": 330,
+              "w": 72,
+              "h": 18
+            },
+            {
+              "text": "04-00-04",
+              "source": "dom",
+              "left": 300,
+              "top": 330,
+              "w": 64,
+              "h": 18
+            }
+          ],
+          "status": "complete",
+          "viewport": {
+            "left": 0,
+            "top": 120,
+            "w": 1600,
+            "h": 900
+          }
+        },
+        "uia": {
+          "cells": [
+            {
+              "text": "Account statement",
+              "source": "uia",
+              "left": 39,
+              "top": 150,
+              "w": 304,
+              "h": 30,
+              "role": "Text"
+            },
+            {
+              "text": "Opening balance",
+              "source": "uia",
+              "left": 39,
+              "top": 210,
+              "w": 124,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "€12,004.90",
+              "source": "uia",
+              "left": 299,
+              "top": 210,
+              "w": 84,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Card payment",
+              "source": "uia",
+              "left": 39,
+              "top": 240,
+              "w": 100,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "-€86.15",
+              "source": "uia",
+              "left": 299,
+              "top": 240,
+              "w": 60,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Fee reversal",
+              "source": "uia",
+              "left": 39,
+              "top": 270,
+              "w": 100,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "(£4.00)",
+              "source": "uia",
+              "left": 299,
+              "top": 270,
+              "w": 60,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Reference",
+              "source": "uia",
+              "left": 39,
+              "top": 300,
+              "w": 76,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "GB29-NWBK-0042",
+              "source": "uia",
+              "left": 299,
+              "top": 300,
+              "w": 116,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Sort code",
+              "source": "uia",
+              "left": 39,
+              "top": 330,
+              "w": 76,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "04-00-04",
+              "source": "uia",
+              "left": 299,
+              "top": 330,
+              "w": 68,
+              "h": 18,
+              "role": "Text"
+            }
+          ],
+          "status": "complete"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Account statement",
+              "source": "ocr",
+              "left": 42,
+              "top": 159,
+              "w": 136,
+              "h": 13
+            },
+            {
+              "text": "Opening baIance",
+              "source": "ocr",
+              "left": 43,
+              "top": 213,
+              "w": 120,
+              "h": 13
+            },
+            {
+              "text": "€12,004.90",
+              "source": "ocr",
+              "left": 303,
+              "top": 213,
+              "w": 80,
+              "h": 13
+            },
+            {
+              "text": "Card payment",
+              "source": "ocr",
+              "left": 41,
+              "top": 243,
+              "w": 96,
+              "h": 13
+            },
+            {
+              "text": "-€86.16",
+              "source": "ocr",
+              "left": 302,
+              "top": 243,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "Fee reversal",
+              "source": "ocr",
+              "left": 41,
+              "top": 274,
+              "w": 96,
+              "h": 13
+            },
+            {
+              "text": "(£4.00)",
+              "source": "ocr",
+              "left": 302,
+              "top": 273,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "Reference",
+              "source": "ocr",
+              "left": 43,
+              "top": 303,
+              "w": 72,
+              "h": 13
+            },
+            {
+              "text": "GB29-NWBK-0042",
+              "source": "ocr",
+              "left": 302,
+              "top": 303,
+              "w": 112,
+              "h": 13
+            },
+            {
+              "text": "Sort code",
+              "source": "ocr",
+              "left": 41,
+              "top": 332,
+              "w": 72,
+              "h": 13
+            },
+            {
+              "text": "04-00-04",
+              "source": "ocr",
+              "left": 302,
+              "top": 333,
+              "w": 64,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      },
+      "crossCheck": true,
+      "reread": [
+        {
+          "text": "-€86.15",
+          "source": "ocr",
+          "left": 302,
+          "top": 243,
+          "w": 56,
+          "h": 13
+        }
+      ]
+    },
+    {
+      "id": "web-orders",
+      "description": "Order list with repeated actions and a long notice",
+      "input": {
+        "dom": {
+          "cells": [
+            {
+              "text": "Orders placed after 18:00 on 24 December will be dispatched on 29 December; items shipped by third-party sellers may take up to five additional working days, and refunds for cancelled orders are returned to the original payment method within 3–5 business days (ref. POL-2026/12).",
+              "source": "dom",
+              "left": 40,
+              "top": 140,
+              "w": 900,
+              "h": 60
+            },
+            {
+              "text": "#000731",
+              "source": "dom",
+              "left": 40,
+              "top": 230,
+              "w": 56,
+              "h": 18
+            },
+            {
+              "text": "Track",
+              "source": "dom",
+              "left": 300,
+              "top": 230,
+              "w": 40,
+              "h": 18,
+              "role": "link"
+            },
+            {
+              "text": "#000732",
+              "source": "dom",
+              "left": 40,
+              "top": 260,
+              "w": 56,
+              "h": 18
+            },
+            {
+              "text": "Track",
+              "source": "dom",
+              "left": 300,
+              "top": 260,
+              "w": 40,
+              "h": 18,
+              "role": "link"
+            },
+            {
+              "text": "★",
+              "source": "dom",
+              "left": 40,
+              "top": 300,
+              "w": 8,
+              "h": 18
+            },
+            {
+              "text": "Il1|O0",
+              "source": "dom",
+              "left": 300,
+              "top": 300,
+              "w": 48,
+              "h": 18
+            }
+          ],
+          "status": "complete",
+          "viewport": {
+            "left": 0,
+            "top": 120,
+            "w": 1600,
+            "h": 900
+          }
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Orders placed after 18:00 on 24 December will be dispatched on 29 December; items shipped by third-party selle",
+              "source": "ocr",
+              "left": 40,
+              "top": 143,
+              "w": 880,
+              "h": 13
+            },
+            {
+              "text": "#000731 Track",
+              "source": "ocr",
+              "left": 40,
+              "top": 232,
+              "w": 300,
+              "h": 13
+            },
+            {
+              "text": "#000732",
+              "source": "ocr",
+              "left": 42,
+              "top": 262,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "Track",
+              "source": "ocr",
+              "left": 303,
+              "top": 262,
+              "w": 40,
+              "h": 13
+            },
+            {
+              "text": "Il1|00",
+              "source": "ocr",
+              "left": 300,
+              "top": 304,
+              "w": 48,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      },
+      "crossCheck": true,
+      "reread": [
+        {
+          "text": "Il1|O0",
+          "source": "ocr",
+          "left": 302,
+          "top": 303,
+          "w": 48,
+          "h": 13
+        }
+      ]
+    },
+    {
+      "id": "web-edge",
+      "description": "Line cut by the bottom of the viewport",
+      "input": {
+        "dom": {
+          "cells": [
+            {
+              "text": "Shipping policy",
+              "source": "dom",
+              "left": 40,
+              "top": 960,
+              "w": 120,
+              "h": 18,
+              "role": "heading"
+            },
+            {
+              "text": "Parcels over 20 kg require",
+              "source": "dom",
+              "left": 40,
+              "top": 1000,
+              "w": 208,
+              "h": 18,
+              "clipped": true
+            }
+          ],
+          "status": "complete",
+          "viewport": {
+            "left": 0,
+            "top": 120,
+            "w": 1600,
+            "h": 900
+          }
+        }
+      }
+    }
+  ]
+}

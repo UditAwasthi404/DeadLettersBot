@@ -1,6 +1,11 @@
+import { LiveKitty } from "../../pet/LiveKitty.tsx";
+import type { PetMood } from "../../pet/types.ts";
 import { Mic, Pause, Play, Square } from "../../design/icons/index.ts";
+import "../../design/night-mail-companion.css";
+import { useCompanionNightMail } from "./companion-night-mail.ts";
 
 export type CompanionPillState = {
+  mood?: PetMood;
   narration: string;
   running: boolean;
   paused: boolean;
@@ -29,13 +34,20 @@ export function CompanionPill({
   onVoiceHoldStart,
   onVoiceHoldEnd,
 }: CompanionPillProps) {
+  const nightMail = useCompanionNightMail();
   const line = state.listening && state.interim ? state.interim : state.narration || "Ready";
   return (
     <div
       className={`dlb-companion-pill${state.running ? " is-live" : ""}${state.paused ? " is-paused" : ""}`}
       data-testid="companion-pill"
+      data-night-mail-swatch={nightMail ?? undefined}
     >
-      <span className={`dlb-live-dot${state.running && !state.paused ? "" : " is-idle"}`} />
+      <span className="companion-kitty">
+        <LiveKitty
+          size={65}
+          mood={state.listening ? "listening" : state.paused ? "attention" : state.mood ?? (state.running ? "working" : "idle")}
+        />
+      </span>
       <output className="dlb-companion-line" aria-live="polite">
         {line}
       </output>

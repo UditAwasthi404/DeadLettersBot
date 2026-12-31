@@ -1,0 +1,247 @@
+@import "../design/kitty-tokens.css";
+
+.kitty-ground-shadow { fill: color-mix(in srgb, var(--bg-base) 42%, transparent); }
+.kitty-body { transform-origin: 90px 125px; animation: kitty-breathe 3.2s ease-in-out infinite; }
+.kitty-tail { transform-origin: 143px 117px; animation: kitty-tail 3.6s ease-in-out infinite; }
+.kitty-ear-left { transform-origin: 54px 48px; animation: kitty-ear-twitch 6.8s ease-in-out infinite; }
+.kitty-ear-right { transform-origin: 124px 47px; }
+.kitty-head, .kitty-ear { transition: transform var(--d-fast) var(--ease-decel); }
+.kitty-pupil { transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px)); transition: transform 120ms var(--ease-standard); }
+.kitty-paw-left { transform-origin: 61px 139px; animation: kitty-paw-tap 3s ease-in-out infinite; }
+.kitty-paw-right { transform-origin: 119px 139px; animation: kitty-paw-tap 3s ease-in-out -1.5s infinite; }
+.nimbus-kitty--listening .kitty-ear { transform: translateY(-3px) rotate(0); }
+.nimbus-kitty--listening .kitty-head { transform: translateY(-2px); }
+.nimbus-kitty--hover .kitty-head { transform: translateY(-3px) scale(1.015); }
+.nimbus-kitty--hover .kitty-ear-right { transform: rotate(6deg); }
+.nimbus-kitty--thinking .kitty-cloud { transform-box: fill-box; transform-origin: center; animation: kitty-cloud-swirl 2.3s linear infinite; }
+.nimbus-kitty--thinking .kitty-thinking-dots circle { animation: kitty-dot 1.3s ease-in-out infinite; }
+.nimbus-kitty--thinking .kitty-thinking-dots circle:nth-child(2) { animation-delay: 200ms; }
+.nimbus-kitty--thinking .kitty-thinking-dots circle:nth-child(3) { animation-delay: 400ms; }
+.nimbus-kitty--working .kitty-body { animation-duration: 1s; }
+.nimbus-kitty--working .kitty-paw { animation: none; }
+.nimbus-kitty--working .kitty-progress-track { fill: none; stroke: color-mix(in srgb, var(--text-base) 22%, transparent); stroke-width: 3; }
+.nimbus-kitty--working .kitty-progress { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 56 132; transform-origin: 90px 137px; animation: kitty-progress 1.8s linear infinite; }
+.kitty-typing-paw { transform-origin: 73px 135px; animation: kitty-type 180ms ease-in-out infinite alternate; }
+.kitty-typing-paw-right { animation-delay: 90ms; }
+.nimbus-kitty--success .kitty-body { animation: kitty-celebrate 540ms var(--ease-spring) 2; }
+.nimbus-kitty--success .kitty-sparkles { animation: kitty-sparkle 900ms ease-in-out infinite alternate; }
+.nimbus-kitty--attention .kitty-paw-right { animation: kitty-wave 520ms ease-in-out infinite alternate; }
+.kitty-attention-badge { fill: var(--accent); transform-origin: 142px 44px; animation: kitty-badge-pulse 1.5s ease-in-out infinite; }
+.nimbus-kitty--error .kitty-ear-left { transform: rotate(-17deg) translateY(4px); }
+.nimbus-kitty--error .kitty-ear-right { transform: rotate(17deg) translateY(4px); }
+.kitty-sweat { animation: kitty-sweat 2.1s ease-in-out infinite; }
+.nimbus-kitty--sleeping .kitty-body { transform: rotate(-13deg) translate(1px, 7px); animation: kitty-sleep-breathe 4.2s ease-in-out infinite; }
+.nimbus-kitty--sleeping .kitty-head { transform: translate(-5px, 8px) scale(0.96); }
+.nimbus-kitty--sleeping .kitty-tail { transform: rotate(-15deg) translate(-7px, 4px); }
+.kitty-zzz { fill: var(--text-base); font: 700 15px var(--font-body); letter-spacing: 2px; animation: kitty-zzz 2.4s ease-in-out infinite; }
+.kitty-queue-badge circle { fill: var(--danger); stroke: var(--text-base); stroke-width: 2; }
+.kitty-queue-badge text { fill: var(--bg-base); font: 700 10px var(--font-body); }
+@keyframes kitty-breathe { 0%, 100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(-1.6px) scaleY(1.025); } }
+@keyframes kitty-sleep-breathe { 0%, 100% { transform: rotate(-13deg) translate(1px, 7px) scaleY(1); } 50% { transform: rotate(-13deg) translate(1px, 7px) scaleY(1.035); } }
+@keyframes kitty-tail { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(11deg); } 75% { transform: rotate(-5deg); } }
+@keyframes kitty-ear-twitch { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(7deg); } 96% { transform: rotate(-4deg); } }
+@keyframes kitty-paw-tap { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@keyframes kitty-cloud-swirl { to { transform: rotate(360deg); } }
+@keyframes kitty-dot { 0%, 100% { opacity: 0.2; transform: translateY(5px); } 55% { opacity: 1; transform: translateY(-4px); } }
+@keyframes kitty-progress { to { transform: rotate(360deg); } }
+@keyframes kitty-type { to { transform: translateY(-4px) rotate(-7deg); } }
+@keyframes kitty-celebrate { 0%, 100% { transform: translateY(0) scale(1); } 45% { transform: translateY(-9px) scale(1.04); } }
+@keyframes kitty-sparkle { from { opacity: 0.42; transform: scale(0.9); } to { opacity: 1; transform: scale(1.12); } }
+@keyframes kitty-wave { from { transform: rotate(0); } to { transform: rotate(-27deg) translateY(-5px); } }
+@keyframes kitty-badge-pulse { 0%, 100% { opacity: 0.7; transform: scale(0.86); } 50% { opacity: 1; transform: scale(1.14); } }
+@keyframes kitty-sweat { 0%, 100% { transform: translateY(0); opacity: 0.75; } 50% { transform: translateY(4px); opacity: 1; } }
+@keyframes kitty-zzz { 0%, 100% { opacity: 0.5; transform: translateY(4px); } 50% { opacity: 1; transform: translateY(-4px); } }
+
+.live-kitty {
+  pointer-events: none;
+  overflow: visible;
+  --accent: var(--nimbus-accent);
+  --bg-base: var(--nimbus-base);
+  --text-base: var(--nimbus-text);
+  --ease-spring: cubic-bezier(.2, .9, .32, 1.2);
+}
+
+/* Keep the dot footprint and center the drawing in the existing leading inset. */
+.agent-avatar:has(> .live-kitty) {
+  width: auto;
+  height: auto;
+  min-width: 57px;
+  min-height: 57px;
+  flex: none;
+  overflow: visible;
+  background: transparent !important;
+}
+.agent-avatar > .live-kitty {
+  display: block;
+  max-width: none;
+  max-height: none;
+}
+.sp-agent-identity:has(.live-kitty) {
+  min-height: 64px;
+}
+.sp-agent-identity .agent-avatar:has(> .live-kitty) {
+  min-width: 57px;
+  min-height: 57px;
+}
+.dlb-companion-root .dlb-companion-pill {
+  height: min(72px, 100vh);
+}
+.dlb-companion-pill .companion-kitty {
+  position: relative;
+  flex: 0 0 54px;
+  height: 6px;
+  pointer-events: none;
+}
+.companion-kitty .live-kitty {
+  max-height: 100vh;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.dlb-companion-pill:not([data-night-mail-swatch]) {
+  --dlb-surface: var(--nimbus-panel);
+  --dlb-text: var(--nimbus-text);
+  --dlb-text-secondary: var(--nimbus-secondary);
+  --dlb-hairline: rgba(180, 167, 245, .25);
+  --dlb-accent: var(--nimbus-accent);
+}
+.dlb-companion-pill.is-live:not([data-night-mail-swatch]) {
+  --dlb-hairline: var(--nimbus-accent);
+}
+
+.live-kitty .kitty-pose { transform-origin: 90px 145px; }
+.live-kitty .kitty-eye { transform-box: fill-box; transform-origin: center; }
+.live-kitty.nimbus-kitty--attention .kitty-attention-badge { fill: var(--nimbus-warning); }
+.live-kitty.nimbus-kitty--working .kitty-progress-track { fill: var(--accent); stroke: var(--nimbus-base); }
+.live-kitty.nimbus-kitty--working .kitty-progress { stroke: var(--nimbus-text); stroke-width: 5; }
+.live-kitty.nimbus-kitty--listening .kitty-pupil { transform-box: fill-box; transform-origin: center; transform: scale(1.35); }
+.live-kitty.nimbus-kitty--error .kitty-eyes { transform: translateY(6px); }
+.live-kitty.nimbus-kitty--error .kitty-ear { animation: none; }
+.live-kitty.nimbus-kitty--listening .kitty-eyes { transform: translateY(-3px); }
+.live-kitty.nimbus-kitty--thinking .kitty-eyes { transform: translate(4px, -5px); }
+.live-kitty.nimbus-kitty--working .kitty-eyes { transform: translateY(4px); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-kitty .kitty-eye { animation: nimbus-blink 7.7s ease-in-out infinite; }
+  .live-kitty.nimbus-kitty--idle .kitty-pupil { animation: nimbus-glance 9s ease-in-out infinite; }
+  .live-kitty.nimbus-kitty--idle .kitty-pose { animation: nimbus-curious 11s ease-in-out infinite; }
+  .live-kitty.nimbus-kitty--listening .kitty-pose { animation: nimbus-listen 1.6s ease-in-out infinite alternate; }
+  .live-kitty:not(.nimbus-kitty--thinking) .kitty-cloud { animation: nimbus-float 2.8s ease-in-out infinite alternate; }
+  :is(.chat-pill, .dlb-companion-pill):hover .live-kitty.nimbus-kitty--idle .kitty-paw-right {
+    animation: kitty-wave .42s ease-in-out 4 alternate;
+  }
+}
+@keyframes nimbus-blink {
+  0%, 26%, 29%, 73%, 76%, 78%, 81%, 100% { transform: scaleY(1); }
+  27.5%, 74.5%, 79.5% { transform: scaleY(.06); }
+}
+@keyframes nimbus-glance {
+  0%, 18%, 36%, 65%, 86%, 100% { transform: translate(0); }
+  21%, 33% { transform: translate(4px, -2px); }
+  68%, 83% { transform: translate(-4px, 2px); }
+}
+@keyframes nimbus-curious {
+  0%, 16%, 34%, 62%, 87%, 100% { transform: rotate(0); }
+  21%, 29% { transform: rotate(5deg) translateY(-4px); }
+  69%, 80% { transform: rotate(-4deg); }
+}
+@keyframes nimbus-listen { to { transform: rotate(-7deg) translateY(-4px); } }
+@keyframes nimbus-float { to { transform: translate(3px, -5px); } }
+@media (prefers-reduced-motion: reduce) {
+  .live-kitty * { animation: none !important; transition: none !important; }
+}
+
+.kitten-head { transform-origin: 90px 125px; }
+.kitten-left, .kitten-right { transform-origin: 49px 58px; }
+.kitten-lid { transform-origin: 0 0; }
+.kitten-mouth { transform-origin: 90px 115px; }
+.kitten .kitty-typing-paw-right { animation-delay: -165ms; }
+.kitten .kitty-typing-paw { animation-duration: 330ms; }
+.nimbus-kitty--working .kitten-gaze { transform: translateY(6px); }
+.nimbus-kitty--thinking .kitten-gaze { transform: translate(4px, -5px); }
+.nimbus-kitty--error .kitten-head { transform: translateY(7px); }
+.nimbus-kitty--error :is(.kitten-left, .kitten-right) { transform: rotate(26deg); }
+.nimbus-kitty--listening .kitten-gaze { transform: translateY(-5px); }
+.nimbus-kitty--attention .kitten-head { transform: rotate(-9deg); }
+.live-kitty .kitten .kitty-progress { stroke-dasharray: 48 40; stroke: var(--nimbus-accent); }
+.live-kitty .kitty-thinking-dots { fill: var(--nimbus-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .kitten-lid { animation: nimbus-blink 6.3s ease-in-out -1s infinite; }
+  .kitten-right { animation: kitten-flick 5.7s ease-in-out infinite; }
+  .kitten-left { animation: kitten-flick 8.1s ease-in-out -4s infinite; }
+  .kitten-cloud { animation: nimbus-float 1.8s ease-in-out infinite alternate; }
+  .nimbus-kitty--idle .kitten-gaze { animation: kitten-watch 7.4s ease-in-out infinite; }
+  .nimbus-kitty--idle .kitten-head { animation: kitten-rest 3.4s ease-in-out infinite alternate; }
+  .nimbus-kitty--working .kitten-head { animation: kitten-nod .68s ease-in-out infinite alternate; }
+  .nimbus-kitty--thinking .kitten-head { animation: kitten-tilt 2.4s ease-in-out infinite alternate; }
+  .nimbus-kitty--success .kitten { animation: kitty-celebrate .54s ease-in-out 3; transform-origin: 90px 150px; }
+  .nimbus-kitty--attention .kitten-head { animation: kitten-tilt 1.2s ease-in-out infinite alternate; }
+  :is(.agent-avatar, .dlb-companion-pill):hover .nimbus-kitty--idle .kitten-head { animation: kitten-tilt .6s ease-out forwards; }
+  :root[data-look="obsidian"] .live-activity-dot {
+    background: var(--obs-accent);
+    animation: kitten-wait 1.2s ease-in-out infinite;
+  }
+}
+@keyframes kitten-wait {
+  0%, 100% { transform: translateX(-3px); opacity: .55; }
+  50% { transform: translateX(3px); opacity: 1; }
+}
+@keyframes kitten-flick {
+  0%, 56%, 64%, 100% { transform: rotate(0); }
+  58%, 62% { transform: rotate(16deg); }
+  60% { transform: rotate(-6deg); }
+}
+@keyframes kitten-watch {
+  0%, 22%, 49%, 71%, 96%, 100% { transform: translate(0); }
+  25%, 45% { transform: translate(7px, -4px); }
+  74%, 92% { transform: translate(-6px, 3px); }
+}
+@keyframes kitten-rest { to { transform: translateY(4px) scaleY(.97); } }
+@keyframes kitten-nod { to { transform: translateY(6px) rotate(3deg); } }
+@keyframes kitten-tilt { to { transform: rotate(10deg) translateY(-4px); } }
+
+/* Compact Kitty artwork stays inside the existing rail and settings controls. */
+:is(.bot-rail, .ws-bot-open) .agent-avatar:has(> .live-kitty) {
+  min-width: 0;
+  min-height: 0;
+}
+.bot-rail .bot-rail-item .agent-avatar:has(> .live-kitty),
+.bot-rail .agent-avatar > .live-kitty {
+  width: var(--rail-item);
+  height: var(--rail-item);
+}
+.chat-identity .chat-pill .agent-avatar:has(> .live-kitty) {
+  display: inline-grid !important;
+  width: 57px;
+  height: 57px;
+  visibility: visible;
+  opacity: 1;
+}
+.kitty-color-picker, .kitty-color-picker label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.kitty-color-picker input[type="color"] {
+  width: 44px;
+  height: 32px;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.kitty-edit-button {
+  margin-left: auto;
+  flex: none;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 10px;
+}
+.kitty-edit-button:hover { background: var(--accent-soft); }
+.kitty-edit-form { display: grid; gap: 12px; padding: 12px 4px; }
+.kitty-edit-form .app-field { width: 100%; min-width: 0; }
+.kitty-edit-form .kitty-color-picker { gap: 8px; }
+.kitty-edit-form button { padding: 6px 10px; border-radius: 10px; }
+.kitty-edit-form button[type="submit"] { background: var(--accent); color: var(--accent-contrast); }

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { PetMood } from "../types.ts";
 
 /** Kitty skin — the previous Nimbus drawing, class names unchanged. */
@@ -9,27 +10,28 @@ export function KittySkin({
   queuedCount: number;
   dragging?: boolean;
 }) {
+  const prefix = useId();
   return (
     <>
       <defs>
-        <radialGradient id="nimbus-fur" cx="35%" cy="25%" r="80%">
+        <radialGradient id={`${prefix}-fur`} cx="35%" cy="25%" r="80%">
           <stop offset="0" stopColor="#d9d1ff" />
           <stop offset=".48" stopColor="#b4a7f5" />
           <stop offset="1" stopColor="#8a7be0" />
         </radialGradient>
-        <linearGradient id="nimbus-ear" x1="0" x2="1" y1="0" y2="1">
+        <linearGradient id={`${prefix}-ear`} x1="0" x2="1" y1="0" y2="1">
           <stop stopColor="#c9c0ff" />
           <stop offset="1" stopColor="#8a7be0" />
         </linearGradient>
-        <radialGradient id="nimbus-eye" cx="35%" cy="27%" r="80%">
+        <radialGradient id={`${prefix}-eye`} cx="35%" cy="27%" r="80%">
           <stop stopColor="#635aa6" />
           <stop offset=".58" stopColor="#342e5b" />
           <stop offset="1" stopColor="#211e38" />
         </radialGradient>
-        <filter id="nimbus-shadow" x="-30%" y="-30%" width="160%" height="180%">
+        <filter id={`${prefix}-shadow`} x="-30%" y="-30%" width="160%" height="180%">
           <feDropShadow dx="0" dy="5" stdDeviation="5" floodColor="#423a80" floodOpacity=".28" />
         </filter>
-        <filter id="nimbus-glow" x="-80%" y="-80%" width="260%" height="260%">
+        <filter id={`${prefix}-glow`} x="-80%" y="-80%" width="260%" height="260%">
           <feGaussianBlur stdDeviation="3" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
@@ -38,7 +40,7 @@ export function KittySkin({
         </filter>
       </defs>
       <ellipse className="kitty-ground-shadow" cx="90" cy="160" rx="45" ry="8" />
-      <g className="kitty-tail" filter="url(#nimbus-shadow)">
+      <g className="kitty-tail" filter={`url(#${prefix}-shadow)`}>
         <path
           d="M126 130c19 4 30-4 31-17 1-7-3-13-9-15-7-2-13 4-10 10 2 4 7 4 9 2"
           fill="none"
@@ -55,23 +57,23 @@ export function KittySkin({
           opacity=".72"
         />
       </g>
-      <g className="kitty-body" filter="url(#nimbus-shadow)">
-        <ellipse cx="90" cy="126" rx="43" ry="34" fill="url(#nimbus-fur)" />
+      <g className="kitty-body" filter={`url(#${prefix}-shadow)`}>
+        <ellipse cx="90" cy="126" rx="43" ry="34" fill={`url(#${prefix}-fur)`} />
         <ellipse cx="90" cy="132" rx="26" ry="23" fill="#fff2e8" />
         <ellipse cx="60" cy="151" rx="18" ry="10" fill="#b4a7f5" />
         <ellipse cx="120" cy="151" rx="18" ry="10" fill="#b4a7f5" />
       </g>
-      <g className="kitty-ears" filter="url(#nimbus-shadow)">
-        <path className="kitty-ear kitty-ear-left" d="M45 62 43 24c0-5 5-8 9-4l28 28z" fill="url(#nimbus-ear)" />
+      <g className="kitty-ears" filter={`url(#${prefix}-shadow)`}>
+        <path className="kitty-ear kitty-ear-left" d="M45 62 43 24c0-5 5-8 9-4l28 28z" fill={`url(#${prefix}-ear)`} />
         <path className="kitty-ear-inner" d="m51 50-1-18 15 15z" fill="#f2a5bc" opacity=".8" />
-        <path className="kitty-ear kitty-ear-right" d="m105 48 27-28c4-4 10-1 9 5l-5 38z" fill="url(#nimbus-ear)" />
+        <path className="kitty-ear kitty-ear-right" d="m105 48 27-28c4-4 10-1 9 5l-5 38z" fill={`url(#${prefix}-ear)`} />
         <path className="kitty-ear-inner" d="m119 47 14-15-2 20z" fill="#f2a5bc" opacity=".8" />
       </g>
-      <g className="kitty-head" filter="url(#nimbus-shadow)">
-        <ellipse cx="90" cy="81" rx="55" ry="49" fill="url(#nimbus-fur)" />
+      <g className="kitty-head" filter={`url(#${prefix}-shadow)`}>
+        <ellipse cx="90" cy="81" rx="55" ry="49" fill={`url(#${prefix}-fur)`} />
         <ellipse cx="61" cy="48" rx="16" ry="9" fill="#fff" opacity=".13" transform="rotate(-23 61 48)" />
       </g>
-      <g className="kitty-cloud" filter="url(#nimbus-glow)">
+      <g className="kitty-cloud" filter={`url(#${prefix}-glow)`}>
         <circle cx="81" cy="25" r="10" fill="#fff" />
         <circle cx="94" cy="19" r="13" fill="#fff" />
         <circle cx="107" cy="25" r="9" fill="#fff" />
@@ -91,12 +93,12 @@ export function KittySkin({
         ) : (
           <>
             <g className="kitty-eye kitty-eye-left">
-              <ellipse cx="66" cy="78" rx="12" ry="15" fill="url(#nimbus-eye)" />
+              <ellipse cx="66" cy="78" rx="12" ry="15" fill={`url(#${prefix}-eye)`} />
               <ellipse className="kitty-pupil" cx="66" cy="80" rx="5.8" ry="9" fill="#17152b" />
               <ellipse cx="61" cy="72" rx="4.2" ry="5" fill="#fff" />
             </g>
             <g className="kitty-eye kitty-eye-right">
-              <ellipse cx="114" cy="78" rx="12" ry="15" fill="url(#nimbus-eye)" />
+              <ellipse cx="114" cy="78" rx="12" ry="15" fill={`url(#${prefix}-eye)`} />
               <ellipse className="kitty-pupil" cx="114" cy="80" rx="5.8" ry="9" fill="#17152b" />
               <ellipse cx="109" cy="72" rx="4.2" ry="5" fill="#fff" />
             </g>
@@ -112,10 +114,10 @@ export function KittySkin({
           <path className="kitty-sweat" d="M143 60c-7 8-6 13 0 14 6-1 7-6 0-14z" fill="#9ee6f2" />
         )}
       </g>
-      <g className="kitty-paw kitty-paw-left" filter="url(#nimbus-shadow)">
+      <g className="kitty-paw kitty-paw-left" filter={`url(#${prefix}-shadow)`}>
         <ellipse cx="61" cy="139" rx="13" ry="9" fill="#d9d1ff" />
       </g>
-      <g className="kitty-paw kitty-paw-right" filter="url(#nimbus-shadow)">
+      <g className="kitty-paw kitty-paw-right" filter={`url(#${prefix}-shadow)`}>
         <ellipse cx="119" cy="139" rx="13" ry="9" fill="#d9d1ff" />
       </g>
       {mood === "working" && (

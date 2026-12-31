@@ -9,9 +9,11 @@ import {
   type ReactElement,
   type ReactNode,
   isValidElement,
+  memo,
+  useMemo,
   useState,
 } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 function CodeFence({ language, code }: { language: string; code: string }) {
@@ -76,6 +78,56 @@ function MarkdownCode({ className, children }: { className?: string; children?: 
   );
 }
 
+type MarkdownLinks = {
+  onError: (error: unknown) => void;
+  activeSource: number | null;
+  onSourceHover?: (index: number | null) => void;
+  onOpenSource?: (index: number) => void;
+};
+
+const LinkContext = createContext<MarkdownLinks>({ onError: () => {}, activeSource: null });
+
+function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const { onError, activeSource, onSourceHover, onOpenSource } = useContext(LinkContext);
+  const citation = href?.match(/^#source-(\d+)$/);
+  if (citation) {
+    const index = Number(citation[1]);
+    return (
+      <button
+        type="button"
+        className={`citation${activeSource === index ? " is-active" : ""}`}
+        aria-label={`Source ${index}`}
+        onMouseEnter={() => onSourceHover?.(index)}
+        onMouseLeave={() => onSourceHover?.(null)}
+        onFocus={() => onSourceHover?.(index)}
+        onBlur={() => onSourceHover?.(null)}
+        onClick={() => onOpenSource?.(index)}
+      >
+        {children}
+      </button>
+    );
+  }
+  const url = webUrl(href);
+  if (!url) return <span>{children}</span>;
+  return (
+    <ExternalLink url={url} onError={onError}>
+      <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
+    </ExternalLink>
+  );
+}
+
+// Stable component types keep links mounted, and memo skips reparsing unchanged text.
+const remarkPlugins = [remarkGfm];
+const markdownComponents: Components = { pre: MarkdownPre, code: MarkdownCode, a: MarkdownLink };
+
+const ParsedMarkdown = memo(function ParsedMarkdown({ text }: { text: string }) {
+  return (
+    <ReactMarkdown skipHtml remarkPlugins={remarkPlugins} components={markdownComponents}>
+      {text}
+    </ReactMarkdown>
+  );
+});
+
 function MarkdownBody({
   content,
   onError,
@@ -90,44 +142,14 @@ function MarkdownBody({
   onOpenSource?: (index: number) => void;
 }) {
   const text = typeof content === "string" ? content : String(content ?? "");
+  const links = useMemo(
+    () => ({ onError, activeSource, onSourceHover, onOpenSource }),
+    [onError, activeSource, onSourceHover, onOpenSource],
+  );
   return (
-    <ReactMarkdown
-      skipHtml
-      remarkPlugins={[remarkGfm]}
-      components={{
-        pre: MarkdownPre,
-        code: MarkdownCode,
-        a: ({ href, children }) => {
-          const citation = href?.match(/^#source-(\d+)$/);
-          if (citation) {
-            const index = Number(citation[1]);
-            return (
-              <button
-                type="button"
-                className={`citation${activeSource === index ? " is-active" : ""}`}
-                aria-label={`Source ${index}`}
-                onMouseEnter={() => onSourceHover?.(index)}
-                onMouseLeave={() => onSourceHover?.(null)}
-                onFocus={() => onSourceHover?.(index)}
-                onBlur={() => onSourceHover?.(null)}
-                onClick={() => onOpenSource?.(index)}
-              >
-                {children}
-              </button>
-            );
-          }
-          const url = webUrl(href);
-          if (!url) return <span>{children}</span>;
-          return (
-            <ExternalLink url={url} onError={onError}>
-              <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
-            </ExternalLink>
-          );
-        },
-      }}
-    >
-      {text}
-    </ReactMarkdown>
+    <LinkContext.Provider value={links}>
+      <ParsedMarkdown text={text} />
+    </LinkContext.Provider>
   );
 }
 

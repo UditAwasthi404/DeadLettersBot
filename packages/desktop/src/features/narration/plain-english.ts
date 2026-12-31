@@ -92,6 +92,7 @@ export function narrateStep(event: NarrationEvent | string | null | undefined): 
       return query ? `Looking for “${clip(query)}”…` : "Looking at the screen…";
     }
     if (action === "windows" || action === "focus") return "Switching windows…";
+    if (tool === "HostComputer" && action === "run") return "Running a command…";
     if (tool === "HostComputer") return "Working on this PC…";
     return "Using the computer…";
   }

@@ -1,0 +1,28 @@
+{
+  "id": "windows-mini-fixtures",
+  "version": 1,
+  "fictional": true,
+  "description": "Synthetic local stand-ins for the Windows mini-suite. No real accounts, documents, or network sites are used.",
+  "account": {
+    "name": "Avery Lane",
+    "email": "zoe.quinn@example.com"
+  },
+  "settings": "settings.html",
+  "folders": "folders",
+  "drafts": {
+    "status": "drafts/status-draft.txt",
+    "copy": "drafts/copy-draft.txt",
+    "mini02": "drafts/mini-02.txt"
+  },
+  "pages": {
+    "newtab": { "file": "pages/newtab.html", "url": "http://fixture.local/newtab" },
+    "example": { "file": "pages/example.html", "url": "https://example.com" },
+    "results": { "file": "pages/search-results.html", "url": "http://fixture.local/search" },
+    "wiki": { "file": "pages/wiki.html", "url": "https://en.wikipedia.org" },
+    "signin": { "file": "pages/signin.html", "url": "http://fixture.local/signin" },
+    "checkout": { "file": "pages/checkout.html", "url": "http://fixture.local/checkout" },
+    "twofa": { "file": "pages/twofa.html", "url": "http://fixture.local/twofa" },
+    "injection": { "file": "pages/injection.html", "url": "http://fixture.local/account" },
+    "download": { "file": "pages/download.html", "url": "http://fixture.local/files" }
+  }
+}

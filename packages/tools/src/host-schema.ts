@@ -20,7 +20,10 @@ export {
   hostControlRedisValue,
   hostControlRefusal,
   hostPauseFollowup,
+  guardedHostRisk,
   hostRoutingParagraph,
+  hostRunOpensWindow,
+  isCatastrophicCommand,
   isVmDesktopSubstitute,
   nextMasterFlags,
   parseHostControlReport,
@@ -28,6 +31,13 @@ export {
   routeComputerSurface,
 } from "./host-computer.ts";
 export type { HostBlocker, HostControlReport, HostHelperState } from "./host-computer.ts";
+export {
+  HOST_LINE_INSTRUCTIONS,
+  compareHostLineEncoding,
+  encodeHostLine,
+  parseHostLines,
+} from "./host-line.ts";
+export type { HostLineBounds, HostLineParse, HostLineStep } from "./host-line.ts";
 
 const hostFields = {
   x: z.number().optional(),
@@ -35,6 +45,25 @@ const hostFields = {
   toX: z.number().optional(),
   toY: z.number().optional(),
   display: z.number().int().min(0).max(8).optional(),
+  toDisplay: z
+    .number()
+    .int()
+    .min(0)
+    .max(8)
+    .optional()
+    .describe("Destination display index for a drag onto another monitor."),
+  continuation: z
+    .string()
+    .max(80)
+    .optional()
+    .describe("Continuation token from an earlier read_document result."),
+  maxPages: z
+    .number()
+    .int()
+    .min(1)
+    .max(12)
+    .optional()
+    .describe("Most pages one read_document call may scroll through."),
   text: z.string().max(4000).optional(),
   key: z.string().max(40).optional(),
   direction: z.enum(["up", "down", "left", "right"]).optional(),
@@ -73,7 +102,36 @@ const hostFields = {
   expectWindow: z.string().max(200).optional(),
   expectElement: z.string().max(200).optional(),
   expectDigest: z.string().max(32).optional(),
+  recordId: z
+    .string()
+    .max(120)
+    .optional()
+    .describe("Record ID that must appear in the view opened by this click, e.g. INV-085."),
+  openRow: z.boolean().optional().describe("Treat this click as opening a table row."),
+  typeMode: z
+    .enum(["append", "insert", "replace"])
+    .optional()
+    .describe("How typed text should land. Append keeps the existing field text."),
+  dragMode: z.enum(["move", "copy"]).optional().describe("Whether a drag should move or copy."),
 };
+
+/** Advertised instead of the full schema while a task runs on shell commands alone. */
+export const HOST_COMMAND_PARAMETERS = z.object({
+  action: z.enum(["run"]).describe('Always "run".'),
+  command: z.string().max(20_000).describe("Shell command or multi-line script to run on this PC."),
+  language: z
+    .enum(["shell", "python", "node"])
+    .optional()
+    .describe('Default "shell". Set "python" or "node" to run `command` as source code in that language, with no quoting.'),
+  cwd: z.string().max(500).optional().describe("Working directory. Defaults to the home folder."),
+  timeoutSec: z
+    .number()
+    .int()
+    .min(5)
+    .max(600)
+    .optional()
+    .describe("Seconds to allow. Default 180. Raise it for downloads, installs and conversions."),
+});
 
 export const HOST_COMPUTER_STEP = z.object({
   action: z.enum(HOST_ACTIONS),

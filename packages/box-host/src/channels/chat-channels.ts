@@ -4,11 +4,11 @@ import {
   type RedisClient,
   type ServerFrame,
   bots,
-  conversations,
   turns,
 } from "@agentos/shared";
 import { and, desc, eq, ne } from "drizzle-orm";
 import type { Hono } from "hono";
+import { channelThreadId } from "../bot-transcript.ts";
 import { loggedError, logger } from "../logger.ts";
 import { enqueue } from "../scheduler.ts";
 import { currentTraceParent } from "../telemetry.ts";
@@ -182,36 +182,6 @@ async function resolveChannelBot(
   return fallback ?? null;
 }
 
-async function ensureThreadConversation(
-  db: Database,
-  redis: RedisClient,
-  botId: string,
-  threadKey: string,
-  title: string,
-): Promise<string> {
-  const redisKey = `channel-conv:${botId}:${threadKey}`;
-  const cachedId = await redis.get(redisKey);
-  if (cachedId) {
-    const [existing] = await db
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(and(eq(conversations.id, cachedId), eq(conversations.botId, botId)))
-      .limit(1);
-    if (existing) return existing.id;
-  }
-  const [created] = await db
-    .insert(conversations)
-    .values({
-      botId,
-      title: title.slice(0, 60) || "Channel thread",
-      titleSource: "user",
-    })
-    .returning({ id: conversations.id });
-  if (!created) throw new Error("failed to create channel conversation");
-  await redis.set(redisKey, created.id, "EX", 86_400 * 30);
-  return created.id;
-}
-
 export async function processQueuedChannelTurn(
   deps: ChannelAdapterDeps,
   item: QueuedChannelTurn,
@@ -224,20 +194,21 @@ export async function processQueuedChannelTurn(
     );
     return;
   }
-  const conversationId = await ensureThreadConversation(
-    deps.db,
-    deps.redis,
-    bot.id,
-    item.threadKey,
-    item.threadTitle,
-  );
+  const channelThread = channelThreadId(item.provider, item.threadKey);
 
-  // If the bot already has an active run on this thread/account, steer it live; otherwise start a new turn.
+  // Steer a live run on this same thread; otherwise queue a new turn.
   const activeRunId = await deps.redis.get(`agent:${bot.id}:activeRun`);
   if (activeRunId && (await deps.redis.get(`run:${activeRunId}:state`)) === "running") {
-    await deps.redis.rpush(`run:${activeRunId}:steer`, item.prompt.slice(0, 2_000));
-    await deps.redis.expire(`run:${activeRunId}:steer`, 3600);
-    return;
+    const [active] = await deps.db
+      .select({ input: turns.input })
+      .from(turns)
+      .where(and(eq(turns.runId, activeRunId), eq(turns.state, "running")))
+      .limit(1);
+    if (active?.input.channelThread === channelThread) {
+      await deps.redis.rpush(`run:${activeRunId}:steer`, item.prompt.slice(0, 2_000));
+      await deps.redis.expire(`run:${activeRunId}:steer`, 3600);
+      return;
+    }
   }
 
   const turnId = crypto.randomUUID();
@@ -245,21 +216,16 @@ export async function processQueuedChannelTurn(
   await deps.db.insert(turns).values({
     id: turnId,
     botId: bot.id,
-    conversationId,
     runId,
     type: "user",
     input: {
       prompt: item.prompt,
       attachments: [],
       nonce: `${item.provider}:${item.eventId}`,
+      channelThread,
     },
     state: "pending",
   });
-  await deps.db
-    .update(conversations)
-    .set({ updatedAt: new Date() })
-    .where(eq(conversations.id, conversationId));
-
   await deps.redis.set(`channel-reply:${runId}`, JSON.stringify(item.replyTarget), "EX", 3_600);
 
   await enqueue(deps.redis, bot.id, "user", {

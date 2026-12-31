@@ -3,7 +3,7 @@ import { compileRunToSkill } from "@agentos/tools";
 import { runSkillOnFastLane } from "./skill-runner.ts";
 
 describe("runSkillOnFastLane", () => {
-  test("replays substituted steps and falls back when the Go button disappears", async () => {
+  test("replays substituted steps and stops when the Go button disappears", async () => {
     const skill = compileRunToSkill(
       {
         outcome: "pass",
@@ -38,7 +38,7 @@ describe("runSkillOnFastLane", () => {
           step += 1;
           return {
             windowTitle: "Notes",
-            screenText: step === 1 ? "Search Go" : "Search",
+            screenText: step === 1 ? "Search Go" : `Search ${typed}`,
             controls: step === 1 ? [{ name: "Search" }, { name: "Go" }] : [{ name: "Search" }],
           };
         },
@@ -61,7 +61,9 @@ describe("runSkillOnFastLane", () => {
       },
     );
     expect(typed).toBe("budget 2027");
-    expect(result.fallback).toBe(true);
-    expect(result.ok).toBe(true);
+    expect(result.fallback).toBeUndefined();
+    expect(result.ok).toBe(false);
+    expect(result.completed).toBe(1);
+    expect(result.stop?.kind).toBe("changed_target");
   });
 });

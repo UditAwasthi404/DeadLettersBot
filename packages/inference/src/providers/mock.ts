@@ -8,10 +8,16 @@ import type {
   InferenceTool,
   ProviderFactory,
 } from "../session.ts";
+import { inferenceSessionId } from "../session.ts";
 
 export class MockSession implements InferenceSession {
   readonly providerId = "mock";
   readonly purpose: InferencePurpose;
+  readonly model = "mock";
+
+  get sessionId(): string {
+    return inferenceSessionId(this.providerId, this.model, this.purpose);
+  }
 
   constructor(purpose: InferencePurpose) {
     this.purpose = purpose;

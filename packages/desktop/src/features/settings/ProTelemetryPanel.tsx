@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { RunPerfPanel } from "../../components/RunPerfPanel.tsx";
 import type { ClientRunRecord } from "../../run-timing.ts";
 
@@ -22,6 +23,7 @@ export type GroundingTelemetry = {
 };
 
 type ProTelemetryPanelProps = {
+  ref?: Ref<HTMLDivElement>;
   route: RouteTelemetry | null;
   waterfall: StepWaterfall | null;
   grounding: GroundingTelemetry | null;
@@ -36,6 +38,7 @@ function ms(value: number | undefined): string {
 }
 
 export function ProTelemetryPanel({
+  ref,
   route,
   waterfall,
   grounding,
@@ -46,7 +49,7 @@ export function ProTelemetryPanel({
 }: ProTelemetryPanelProps) {
   const rules = Array.isArray(policyRules) ? policyRules : [];
   return (
-    <div className="dlb-pro-panel" data-testid="pro-telemetry">
+    <div ref={ref} className="dlb-pro-panel" data-testid="pro-telemetry">
       <article className="dlb-settings-group">
         <h3>Decision Router</h3>
         <p className="dlb-settings-hint">Last selected provider and why others were skipped.</p>

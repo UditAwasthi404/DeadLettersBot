@@ -10,6 +10,7 @@ import type {
   InferenceTool,
   ProviderFactory,
 } from "../session.ts";
+import { inferenceSessionId } from "../session.ts";
 import { streamProvider } from "./complete.ts";
 
 export class OpenRouterSession implements InferenceSession {
@@ -17,6 +18,14 @@ export class OpenRouterSession implements InferenceSession {
   readonly purpose: InferencePurpose;
   readonly spec: ProviderSpec;
   private readonly options?: InferenceSessionOptions;
+
+  get model(): string {
+    return this.spec.model;
+  }
+
+  get sessionId(): string {
+    return inferenceSessionId(this.providerId, this.spec.model, this.purpose);
+  }
 
   constructor(purpose: InferencePurpose, spec: ProviderSpec, options?: InferenceSessionOptions) {
     this.purpose = purpose;

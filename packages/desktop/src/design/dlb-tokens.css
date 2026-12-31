@@ -37,27 +37,9 @@
   --dlb-blur-strong: 40px;
   --dlb-saturate: 1.15;
 
-  --dlb-radius-sm: 10px;
-  --dlb-radius-md: 14px;
-  --dlb-radius-lg: 16px;
-  --dlb-radius-xl: 18px;
-  --dlb-radius-pill: 999px;
-
   --dlb-shadow-card: 0 8px 28px rgba(0, 0, 0, 0.28);
   --dlb-shadow-float: 0 18px 48px rgba(0, 0, 0, 0.42);
   --dlb-shadow-composer: 0 12px 40px rgba(0, 0, 0, 0.36);
-
-  --dlb-space-1: 4px;
-  --dlb-space-2: 8px;
-  --dlb-space-3: 12px;
-  --dlb-space-4: 16px;
-  --dlb-space-5: 24px;
-  --dlb-space-6: 32px;
-  --dlb-space-7: 48px;
-
-  --dlb-composer-max: 768px;
-  --dlb-sidebar: 280px;
-  --dlb-inspector: 320px;
 }
 
 :root[data-theme="light"] {
@@ -87,7 +69,26 @@
   --dlb-shadow-composer: 0 12px 40px rgba(17, 17, 17, 0.1);
 }
 
+/* Shared geometry and type for both light and dark. */
 :root {
+  --dlb-radius-sm: 10px;
+  --dlb-radius-md: 14px;
+  --dlb-radius-lg: 16px;
+  --dlb-radius-xl: 18px;
+  --dlb-radius-pill: 999px;
+
+  --dlb-space-1: 4px;
+  --dlb-space-2: 8px;
+  --dlb-space-3: 12px;
+  --dlb-space-4: 16px;
+  --dlb-space-5: 24px;
+  --dlb-space-6: 32px;
+  --dlb-space-7: 48px;
+
+  --dlb-composer-max: 768px;
+  --dlb-sidebar: 280px;
+  --dlb-inspector: 320px;
+
   --dlb-font: "Figtree Variable", Figtree, "Segoe UI", sans-serif;
   --dlb-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
   --dlb-type-caption: 12px;

@@ -39,13 +39,17 @@ export async function enqueue(
 export async function dequeue(
   redis: RedisClient,
   agentId: string,
-): Promise<{ lane: SchedulerLane; payload: QueuePayload } | null> {
+): Promise<{ lane: SchedulerLane; payload: QueuePayload; enqueuedAt?: number } | null> {
   for (const lane of ["user", "agent", "background"] as const) {
     const popped = await redis.zpopmin(queueKey(agentId, lane), 1);
     if (popped.length >= 2) {
       const member = popped[0];
       if (member === undefined) continue;
-      return { lane, payload: JSON.parse(member) as QueuePayload };
+      const payload = JSON.parse(member) as QueuePayload;
+      const score = Number(popped[1]);
+      const enqueuedAt = lane === "agent" && payload.priority ? score + PRIORITY_OFFSET : score;
+      // Scores that are not plausible enqueue times stay unknown.
+      return enqueuedAt > 1.5e12 ? { lane, payload, enqueuedAt } : { lane, payload };
     }
   }
   return null;

@@ -51,7 +51,12 @@ describe("SQLite action cache", () => {
       expect(reopened.get(key, "digest-c")?.payload.element).toBe("Save");
       reopened.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch (error) {
+        // Windows can keep the SQLite file locked briefly after close.
+        if ((error as NodeJS.ErrnoException | null)?.code !== "EBUSY") throw error;
+      }
     }
   });
 

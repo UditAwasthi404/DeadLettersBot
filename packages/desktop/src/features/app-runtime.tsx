@@ -1,6 +1,7 @@
 import { Select } from "@radix-ui/themes";
 import * as React from "react";
 import type { ComposerChip } from "../components/ComposerTray.tsx";
+import { findConnector } from "./connectors/catalog.ts";
 
 export function agentAccent(name: string): string {
   let hash = 2166136261;
@@ -242,22 +243,17 @@ export const PROVIDER_LABELS: Record<string, string> = {
   mistral: "Mistral",
   ollama: "Ollama",
   local: "Local",
+  nvidia: "NVIDIA",
+  xai: "xAI",
+  "colab-fast": "Colab Fast",
 };
 
 export function providerLabel(id: string): string {
   return PROVIDER_LABELS[id] ?? id.replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
-const CONNECTOR_LABELS: Record<string, string> = {
-  gmail: "Gmail",
-  "google-calendar": "Google Calendar",
-  "google-drive": "Google Drive",
-  microsoft: "Microsoft",
-  salesforce: "Salesforce",
-};
-
 export function connectorServiceLabel(service: string): string {
-  return CONNECTOR_LABELS[service] ?? providerLabel(service);
+  return findConnector(service)?.label ?? providerLabel(service);
 }
 
 export type ConnectorEventTrigger = Extract<RoutineItem["trigger"], { type: "connector_event" }>;
@@ -363,22 +359,13 @@ export function cronPreview(expression: string): string {
   return "Five-field cron schedule.";
 }
 
-export const CONNECTOR_CARDS = [
-  { id: "gmail", label: "Gmail", oauth: "gmail" },
-  { id: "google-calendar", label: "Google Calendar", oauth: "google-calendar" },
-  { id: "google-drive", label: "Google Drive", oauth: "google-drive" },
-  { id: "onedrive", label: "OneDrive", oauth: "microsoft" },
-  { id: "outlook-mail", label: "Outlook Mail", oauth: "microsoft" },
-  { id: "outlook-calendar", label: "Outlook Calendar", oauth: "microsoft" },
-  { id: "teams", label: "Teams", oauth: "microsoft" },
-  { id: "sharepoint", label: "SharePoint", oauth: "microsoft" },
-  { id: "salesforce", label: "Salesforce", oauth: "salesforce" },
-] as const;
 export interface ConnectorItem {
   service: string;
   scopes: string[];
   expiresAt: string | null;
   connectedAt: string;
+  /** Who a pasted token belongs to. */
+  account?: string;
 }
 export interface McpServerItem {
   id: string;
@@ -429,7 +416,11 @@ export interface ChatItem {
   runId?: string;
   agentId?: string;
   toolName?: string;
-  approval?: { actionId: string; permissionLevel: number };
+  approval?: {
+    actionId: string;
+    permissionLevel: number;
+    prompt?: { title: string; detail: string; scope: string };
+  };
   /** Base64 JPEG from the computer action, already size-capped by the runner. */
   thumbnail?: string;
   modality?: "text" | "screenshot";
@@ -446,7 +437,6 @@ export interface ChatItem {
   };
 }
 
-export type ConversationCacheEntry = { items: ChatItem[]; scrollTop: number };
 export interface ConfirmationDialogState {
   title: string;
   description: string;
@@ -469,6 +459,8 @@ export interface Frame {
   actionId?: string;
   actionDescription?: string;
   permissionLevel?: number;
+  decision?: string;
+  local?: boolean;
   code?: string;
   message?: string;
   step?: number;
@@ -476,6 +468,8 @@ export interface Frame {
   label?: string;
   plan?: string;
   checklist?: Array<{ title: string; state: string }>;
+  timeToFirstTokenMs?: number;
+  tokensPerSecond?: number;
   thumbnail?: string;
   modality?: string;
   timings?: unknown;

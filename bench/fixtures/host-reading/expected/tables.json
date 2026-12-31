@@ -1,0 +1,263 @@
+{
+  "group": "tables",
+  "screens": [
+    {
+      "id": "tbl-invoices",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "tbl-invoices.1",
+          "row": 0,
+          "column": 0,
+          "text": "Invoice",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.2",
+          "row": 0,
+          "column": 1,
+          "text": "Customer",
+          "visibleRange": {
+            "start": 0,
+            "end": 8,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.3",
+          "row": 0,
+          "column": 2,
+          "text": "Memo",
+          "visibleRange": {
+            "start": 0,
+            "end": 4,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.4",
+          "row": 0,
+          "column": 3,
+          "text": "Amount",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.5",
+          "row": 1,
+          "column": 0,
+          "text": "INV-0085",
+          "visibleRange": {
+            "start": 0,
+            "end": 8,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.6",
+          "row": 1,
+          "column": 1,
+          "text": "Acme Ltd.",
+          "visibleRange": {
+            "start": 0,
+            "end": 9,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "tbl-invoices.7",
+          "row": 1,
+          "column": 2,
+          "text": "Net 30",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.8",
+          "row": 1,
+          "column": 3,
+          "text": "$1,250.00",
+          "visibleRange": {
+            "start": 0,
+            "end": 9,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.9",
+          "row": 2,
+          "column": 0,
+          "text": "INV-0086",
+          "visibleRange": {
+            "start": 0,
+            "end": 8,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.10",
+          "row": 2,
+          "column": 1,
+          "text": "Acme Ltd.",
+          "visibleRange": {
+            "start": 0,
+            "end": 9,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "tbl-invoices.11",
+          "row": 2,
+          "column": 3,
+          "text": "-$75.50",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["negative-currency"]
+        },
+        {
+          "id": "tbl-invoices.12",
+          "row": 3,
+          "column": 0,
+          "text": "INV-0087",
+          "visibleRange": {
+            "start": 0,
+            "end": 8,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.13",
+          "row": 3,
+          "column": 1,
+          "text": "Birch & Co",
+          "visibleRange": {
+            "start": 0,
+            "end": 10,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-invoices.14",
+          "row": 3,
+          "column": 2,
+          "text": "0",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "tbl-invoices.15",
+          "row": 3,
+          "column": 3,
+          "text": "$9.05",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": []
+        }
+      ],
+      "empty": [
+        {
+          "row": 2,
+          "column": 2
+        }
+      ]
+    },
+    {
+      "id": "tbl-grid",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "tbl-grid.1",
+          "row": 0,
+          "column": 2,
+          "text": "On hand",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "tbl-grid.2",
+          "row": 1,
+          "column": 0,
+          "text": "A-0019",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": ["leading-zero"]
+        },
+        {
+          "id": "tbl-grid.3",
+          "row": 1,
+          "column": 1,
+          "text": "B",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "tbl-grid.4",
+          "row": 1,
+          "column": 2,
+          "text": "-12",
+          "visibleRange": {
+            "start": 0,
+            "end": 3,
+            "clipped": false
+          },
+          "tags": ["sign"]
+        },
+        {
+          "id": "tbl-grid.5",
+          "row": 2,
+          "column": 2,
+          "text": "1,480",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": []
+        }
+      ]
+    }
+  ]
+}

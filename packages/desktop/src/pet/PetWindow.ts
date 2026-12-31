@@ -84,7 +84,7 @@ function readPositions(path: string): PetPositionFile {
 }
 
 const PILL_WIDTH = 440;
-const PILL_HEIGHT = 56;
+const PILL_HEIGHT = 80;
 
 function clampPosition(
   position: PetPosition,

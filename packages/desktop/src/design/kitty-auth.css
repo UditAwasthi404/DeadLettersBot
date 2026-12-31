@@ -1,0 +1,73 @@
+/* Keep the native drag strip and caption buttons accessible during authentication. */
+html:root .app-shell > .window-titlebar.is-auth {
+  z-index: 31;
+  background: transparent !important;
+  border: 0;
+}
+.window-titlebar.is-auth :is(.titlebar-leading, .titlebar-search) {
+  visibility: hidden;
+  pointer-events: none;
+}
+html:root[data-titlebar="overlay"] .window-titlebar .titlebar-controls {
+  display: none !important;
+}
+html:root .auth-gate.kitty-auth {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 54px 18px 24px;
+  background: radial-gradient(ellipse at 50% 25%, rgba(165, 141, 255, .16), transparent 62%),
+    var(--obs-bg, var(--bg));
+  -webkit-app-region: no-drag;
+}
+.auth-gate.kitty-auth::before, .auth-gate.kitty-auth::after { content: none !important; }
+.kitty-auth .auth-stage {
+  display: block;
+  width: min(434px, 100%);
+  margin: auto;
+  min-width: 0;
+}
+.kitty-auth-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 20px;
+  color: var(--obs-text, var(--text));
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -.045em;
+}
+html:root .kitty-auth .auth-stage .auth-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 24px;
+  background: var(--obs-surface, var(--bg-raised));
+  box-shadow: 0 20px 66px rgba(0, 0, 0, .18);
+  color: var(--obs-text, var(--text));
+  overflow-wrap: anywhere;
+}
+.kitty-auth .auth-card > h1 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -.045em;
+}
+.kitty-auth .auth-card > p {
+  margin: -6px 0 2px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.kitty-auth .auth-card label { gap: 7px; font-size: 13px; min-width: 0; }
+.kitty-auth .auth-card .app-field { min-height: 44px; border-radius: 12px; }
+.kitty-auth .auth-card .app-field:focus-within { outline: 2px solid var(--accent); }
+.kitty-auth .auth-card button.primary { min-height: 44px; margin: 4px 0 0; border-radius: 12px; }
+.kitty-auth .auth-card button.auth-switch { margin: 0; color: var(--accent); }
+@media (max-height: 740px), (max-width: 550px) {
+  .kitty-auth .kitty-auth-brand { flex-direction: row; justify-content: center; margin-bottom: 10px; }
+  .kitty-auth-brand .live-kitty { width: 46px; height: 46px; }
+  html:root .kitty-auth .auth-stage .auth-card { gap: 12px; padding: 20px; }
+}

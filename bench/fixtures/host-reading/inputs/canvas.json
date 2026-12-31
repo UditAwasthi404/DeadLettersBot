@@ -1,0 +1,253 @@
+{
+  "group": "canvas",
+  "screens": [
+    {
+      "id": "cv-chart",
+      "description": "Canvas chart inside a DOM page",
+      "input": {
+        "dom": {
+          "cells": [
+            {
+              "text": "Revenue by region",
+              "source": "dom",
+              "left": 100,
+              "top": 150,
+              "w": 280,
+              "h": 28,
+              "role": "heading"
+            }
+          ],
+          "status": "complete",
+          "viewport": {
+            "left": 0,
+            "top": 120,
+            "w": 1600,
+            "h": 900
+          },
+          "uncovered": [
+            {
+              "left": 100,
+              "top": 200,
+              "w": 900,
+              "h": 500
+            }
+          ]
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Q2",
+              "source": "ocr",
+              "left": 700,
+              "top": 652,
+              "w": 16,
+              "h": 14
+            },
+            {
+              "text": "Q1",
+              "source": "ocr",
+              "left": 400,
+              "top": 651,
+              "w": 16,
+              "h": 14
+            },
+            {
+              "text": "0",
+              "source": "ocr",
+              "left": 130,
+              "top": 649,
+              "w": 8,
+              "h": 11
+            },
+            {
+              "text": "-3.2%",
+              "source": "ocr",
+              "left": 700,
+              "top": 400,
+              "w": 40,
+              "h": 14
+            },
+            {
+              "text": "+12.5%",
+              "source": "ocr",
+              "left": 400,
+              "top": 402,
+              "w": 48,
+              "h": 14
+            },
+            {
+              "text": "$20k",
+              "source": "ocr",
+              "left": 110,
+              "top": 401,
+              "w": 32,
+              "h": 14
+            },
+            {
+              "text": "South",
+              "source": "ocr",
+              "left": 700,
+              "top": 219,
+              "w": 40,
+              "h": 14
+            },
+            {
+              "text": "North",
+              "source": "ocr",
+              "left": 400,
+              "top": 222,
+              "w": 40,
+              "h": 14
+            },
+            {
+              "text": "$40k",
+              "source": "ocr",
+              "left": 110,
+              "top": 220,
+              "w": 32,
+              "h": 14
+            },
+            {
+              "text": "Revenue by region",
+              "source": "ocr",
+              "left": 104,
+              "top": 159,
+              "w": 136,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    },
+    {
+      "id": "cv-terminal",
+      "description": "GPU terminal with no accessibility tree",
+      "input": {
+        "uia": {
+          "cells": [],
+          "status": "empty"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "$ git log --oneline -3",
+              "source": "ocr",
+              "left": 12,
+              "top": 40,
+              "w": 176,
+              "h": 14
+            },
+            {
+              "text": "a0f1c9e fix: handle rn/m and 0O1lI",
+              "source": "ocr",
+              "left": 12,
+              "top": 60,
+              "w": 272,
+              "h": 14
+            },
+            {
+              "text": "exit code: 0",
+              "source": "ocr",
+              "left": 12,
+              "top": 80,
+              "w": 96,
+              "h": 14
+            },
+            {
+              "text": "~",
+              "source": "ocr",
+              "left": 12,
+              "top": 105,
+              "w": 8,
+              "h": 5
+            },
+            {
+              "text": "delta −₹2,450.75",
+              "source": "ocr",
+              "left": 12,
+              "top": 120,
+              "w": 128,
+              "h": 14
+            },
+            {
+              "text": "ok",
+              "source": "ocr",
+              "left": 12,
+              "top": 140,
+              "w": 16,
+              "h": 14
+            },
+            {
+              "text": "ok",
+              "source": "ocr",
+              "left": 12,
+              "top": 160,
+              "w": 16,
+              "h": 14
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    },
+    {
+      "id": "cv-remote",
+      "description": "Remote desktop canvas; OCR misreads one confusable identifier and one clipped line",
+      "input": {
+        "uia": {
+          "cells": [
+            {
+              "text": "Remote Desktop",
+              "source": "uia",
+              "left": 0,
+              "top": 0,
+              "w": 1200,
+              "h": 800,
+              "role": "Pane"
+            }
+          ],
+          "status": "complete"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "Session host",
+              "source": "ocr",
+              "left": 50,
+              "top": 60,
+              "w": 96,
+              "h": 14
+            },
+            {
+              "text": "rdp-007",
+              "source": "ocr",
+              "left": 250,
+              "top": 61,
+              "w": 56,
+              "h": 14
+            },
+            {
+              "text": "Status: connected",
+              "source": "ocr",
+              "left": 50,
+              "top": 100,
+              "w": 136,
+              "h": 14
+            },
+            {
+              "text": "Last error: 0x8007",
+              "source": "ocr",
+              "left": 50,
+              "top": 140,
+              "w": 144,
+              "h": 14,
+              "clipped": true
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    }
+  ]
+}

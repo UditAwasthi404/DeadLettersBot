@@ -9,8 +9,11 @@ import {
   type InferenceSession,
   MissingApiKeyError,
   type ProviderFactory,
+  createFallbackSession,
   createRoleFallbackSession,
 } from "@agentos/inference";
+import { loadColabFastSettings } from "./colab-fast-settings.ts";
+import { colabFastChain } from "./providers.ts";
 import {
   BUCKETS,
   type BlobStore,
@@ -35,13 +38,17 @@ import {
   subagents,
   turns,
 } from "@agentos/shared";
-import { callMcpTool, discoverMcpTools, redactSecrets } from "@agentos/tools";
+import { callMcpTool, discoverMcpTools, redactSecrets, resolveExecutionMode } from "@agentos/tools";
+import { classifyHostControl, parseHostControlReport } from "@agentos/tools/host";
+import { releaseHostTiming, startHostTiming } from "./host-timing.ts";
+import { defersVmStartup } from "./host-turn-policy.ts";
+import { quickHostCandidate } from "./quick-host.ts";
 import { NoopVMManager, type VMManager } from "@agentos/vm-manager";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { AccountFrameTransport } from "./account-frames.ts";
 import { isSubagentReadOnlyConnectorAction } from "./connector-availability.ts";
 import { accessTokenForConnection } from "./connector-token.ts";
-import { conversationTranscriptScope } from "./conversation-fork.ts";
+import { transcriptKey } from "./bot-transcript.ts";
 import { loggedError, logger } from "./logger.ts";
 import { peerHopBudgetExceeded } from "./peer-hops.ts";
 import { queueRoutine } from "./routine-queue.ts";
@@ -83,6 +90,8 @@ function rowToBot(row: typeof bots.$inferSelect): Bot {
     hostMaster: row.hostMaster,
     memorySettings: row.memorySettings,
     approvalSettings: row.approvalSettings,
+    localMachineAccess: row.localMachineAccess,
+    inferenceSettings: row.inferenceSettings,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -392,23 +401,10 @@ export async function processMemoryExtractionJobs(
           ]);
           if (!bot || !turn || turn.state !== "settled")
             throw new Error("memory extraction source turn or bot is unavailable");
-          const blobKey = deps.blob.conversationKey(
-            job.accountId,
-            job.botId,
-            conversationTranscriptScope(turn.conversationId),
-            "messages.json",
+          const raw = await deps.blob.get(
+            BUCKETS.conversationBlobs,
+            transcriptKey(deps.blob, job.accountId, job.botId, turn.input.channelThread),
           );
-          const legacyKey = deps.blob.conversationKey(
-            job.accountId,
-            job.botId,
-            "conversation",
-            "messages.json",
-          );
-          const raw =
-            (await deps.blob.get(BUCKETS.conversationBlobs, blobKey)) ??
-            (blobKey === legacyKey
-              ? null
-              : await deps.blob.get(BUCKETS.conversationBlobs, legacyKey));
           if (!raw) throw new Error("settled conversation blob is missing");
           const messages = JSON.parse(new TextDecoder().decode(raw)) as ModelMessage[];
           if (!Array.isArray(messages)) throw new Error("settled conversation blob is invalid");
@@ -1023,6 +1019,7 @@ export async function drainAgent(
   draining.add(agentId);
   let lastVmId: string | null = null;
   let activeRunId: string | null = null;
+  let timedRunId: string | null = null;
   let lease: WorkerLease | null = null;
   try {
     lease = await acquireWorkerLease(deps.redis, agentId, () => {
@@ -1039,6 +1036,9 @@ export async function drainAgent(
       const item = await dequeue(deps.redis, agentId);
       if (!item) break;
       activeRunId = item.payload.runId;
+      if (timedRunId) releaseHostTiming(timedRunId);
+      timedRunId = item.payload.runId;
+      const timing = startHostTiming(timedRunId, { register: true, enqueuedAt: item.enqueuedAt });
       const accountSend = deps.accountFrames
         ? (frame: ServerFrame) => deps.accountFrames?.publish(item.payload.accountId, frame)
         : send;
@@ -1074,20 +1074,54 @@ export async function drainAgent(
           .set({ status: "running", startedAt: new Date(), lastProgressAt: new Date() })
           .where(and(eq(subagents.id, turnRow.input.subagentId), eq(subagents.status, "queued")));
 
-      let vmId = deps.accountVms.get(item.payload.accountId) ?? null;
-      if (vmId === null && !(deps.vm instanceof NoopVMManager)) {
-        const info = await deps.vm.provisionVM(item.payload.accountId);
-        vmId = info.vmId;
-        deps.accountVms.set(item.payload.accountId, vmId);
-      } else if (vmId !== null && !(deps.vm instanceof NoopVMManager)) {
-        let info = await deps.vm.getVMStatus(vmId);
-        if (info.status !== "running") info = await deps.vm.provisionVM(item.payload.accountId);
-        if (info.status !== "running")
-          throw new Error(`VM did not reach running state for account ${item.payload.accountId}`);
-        vmId = info.vmId;
-        deps.accountVms.set(item.payload.accountId, vmId);
+      if (item.enqueuedAt === undefined) timing.noteEnqueuedAt(turnRow.createdAt);
+
+      // Model startup is omitted only when the entire turn is a supported PC command.
+      // VM startup is also deferred for any fresh turn that explicitly targets this PC.
+      // The runner independently checks the live grant again before any tool dispatch.
+      let quickStart = false;
+      let needsVm = true;
+      const quick = Boolean(quickHostCandidate(turnRow));
+      if (botRow.hostMaster && botRow.role !== "subagent" && (quick || defersVmStartup(turnRow))) {
+        const report = parseHostControlReport(await deps.redis.get("host-control:" + item.payload.accountId));
+        const granted = classifyHostControl({
+          role: botRow.role, hostMaster: true, report, now: Date.now(),
+        }) === "ready" && resolveExecutionMode({
+          explicit: report?.executionMode, env: process.env, hostControlEnabled: true,
+          localMachineAccess: botRow.localMachineAccess,
+        }) === "protected_pc";
+        quickStart = quick && granted;
+        needsVm = !granted;
       }
+      const accountId = item.payload.accountId;
+      let vmId = deps.accountVms.get(accountId) ?? null;
+      const startVm = async (): Promise<string> => {
+        const known = deps.accountVms.get(accountId) ?? null;
+        let info = known === null ? await deps.vm.provisionVM(accountId) : await deps.vm.getVMStatus(known);
+        if (known !== null) {
+          if (info.status !== "running") info = await deps.vm.provisionVM(accountId);
+          if (info.status !== "running")
+            throw new Error(`VM did not reach running state for account ${accountId}`);
+        }
+        deps.accountVms.set(accountId, info.vmId);
+        lastVmId = info.vmId;
+        return info.vmId;
+      };
+      const vmManaged = !(deps.vm instanceof NoopVMManager);
+      if (needsVm && vmManaged) vmId = await startVm();
       lastVmId = vmId;
+      let lazyVm: Promise<string> | undefined;
+      const ensureVm =
+        !needsVm && vmManaged
+          ? () => {
+              lazyVm ??= startVm().catch((err) => {
+                lazyVm = undefined;
+                throw err;
+              });
+              return lazyVm;
+            }
+          : undefined;
+      if (ensureVm) vmId = null;
 
       const inferenceSettings = botRow.inferenceSettings ?? {};
       const orderedProviders = inferenceSettings.providerId
@@ -1102,37 +1136,86 @@ export async function drainAgent(
           .digest("hex")
           .slice(0, 32);
       const loopCacheKey = cacheKeyFor("loop");
-      let session: InferenceSession;
-      let executorSession: InferenceSession | undefined;
-      try {
+      const prepareSessions = async () => {
+        let session: InferenceSession;
+        let executorSession: InferenceSession | undefined;
+        if (inferenceSettings.providerId === "colab-fast") {
+          await loadColabFastSettings(deps.db, item.payload.accountId);
+        }
         const pin = {
           pinnedProviderId: inferenceSettings.providerId,
           pinnedModel: inferenceSettings.model,
         };
-        session = createRoleFallbackSession(
-          "main",
-          orderedProviders,
-          {
-            promptCacheKey: loopCacheKey,
-            cacheTtl: "1h",
-          },
-          // A bot that pins a provider should hear about a missing key, not silently switch.
-          !inferenceSettings.providerId,
-          pin,
-        );
-        try {
-          executorSession = createRoleFallbackSession(
-            "executor",
+        if (inferenceSettings.providerId === "colab-fast") {
+          const chain = colabFastChain(deps.providers, inferenceSettings.fallbackProviderId);
+          const models = {
+            "colab-fast": inferenceSettings.model || process.env.COLAB_FAST_MODEL || "RadixArk/Qwen4-35B-A3B-NVFP4",
+          };
+          session = createFallbackSession(
+            "main",
+            chain,
+            models,
+            { promptCacheKey: loopCacheKey, cacheTtl: "1h" },
+            false,
+          );
+          try {
+            executorSession = createFallbackSession(
+              "executor",
+              chain,
+              models,
+              { promptCacheKey: loopCacheKey, cacheTtl: "5m" },
+              false,
+            );
+          } catch {
+            executorSession = undefined;
+          }
+        } else {
+          session = createRoleFallbackSession(
+            "main",
             orderedProviders,
             {
               promptCacheKey: loopCacheKey,
-              cacheTtl: "5m",
+              cacheTtl: "1h",
             },
+            // A bot that pins a provider should hear about a missing key, not silently switch.
             !inferenceSettings.providerId,
             pin,
           );
-        } catch {
-          executorSession = undefined;
+          try {
+            executorSession = createRoleFallbackSession(
+              "executor",
+              orderedProviders,
+              {
+                promptCacheKey: loopCacheKey,
+                cacheTtl: "5m",
+              },
+              !inferenceSettings.providerId,
+              pin,
+            );
+          } catch {
+            executorSession = undefined;
+          }
+        }
+        return { session, executorSession };
+      };
+      let session: InferenceSession;
+      let executorSession: InferenceSession | undefined;
+      try {
+        if (quickStart) {
+          // A later correction can still require normal inference. Preserve all configured
+          // pins and surface any configuration error only if the model is actually used.
+          let deferred: ReturnType<typeof prepareSessions> | undefined;
+          session = {
+            purpose: "main",
+            providerId: "deferred",
+            async *streamComplete(messages, tools, signal) {
+              if (signal?.aborted) return;
+              const active = await (deferred ??= prepareSessions());
+              if (!signal?.aborted) yield* active.session.streamComplete(messages, tools, signal);
+            },
+          };
+        } else {
+          ({ session, executorSession } = await prepareSessions());
         }
       } catch (err) {
         // Retrying cannot help until the provider is configured, so end the turn visibly.
@@ -1169,7 +1252,7 @@ export async function drainAgent(
         blob: deps.blob,
         session,
         executorSession,
-        summarizationSession: createRoleFallbackSession(
+        summarizationSession: quickStart ? undefined : createRoleFallbackSession(
           "summarization",
           deps.providers,
           { promptCacheKey: cacheKeyFor("summary"), cacheTtl: "5m" },
@@ -1179,7 +1262,7 @@ export async function drainAgent(
             pinnedModel: inferenceSettings.model,
           },
         ),
-        intentSession: createRoleFallbackSession(
+        intentSession: quickStart ? undefined : createRoleFallbackSession(
           "intent",
           deps.providers,
           {
@@ -1192,7 +1275,7 @@ export async function drainAgent(
             pinnedModel: inferenceSettings.model,
           },
         ),
-        verifierSession: createRoleFallbackSession(
+        verifierSession: quickStart ? undefined : createRoleFallbackSession(
           "verifier",
           orderedProviders,
           {
@@ -1208,6 +1291,7 @@ export async function drainAgent(
         send: accountSend,
         vm: deps.vm,
         vmId,
+        ...(ensureVm ? { ensureVm } : {}),
         browser: null,
         runGeneration: Date.now(),
         traceParent: item.payload.traceParent,
@@ -1721,6 +1805,8 @@ export async function drainAgent(
         },
       });
       activeRunId = null;
+      releaseHostTiming(timedRunId);
+      timedRunId = null;
       if (turnRow.input.subagentId)
         await completeSubagent(deps, turnRow.input.subagentId, accountSend);
     }
@@ -1728,6 +1814,7 @@ export async function drainAgent(
     logger.error({ ...loggedError(err), botId: agentId }, "bot queue drain failed");
     retryQueuedDrain(agentId, deps, send);
   } finally {
+    if (timedRunId) releaseHostTiming(timedRunId);
     draining.delete(agentId);
     if (lease) {
       await lease

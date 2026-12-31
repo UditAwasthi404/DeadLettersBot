@@ -29,6 +29,10 @@ export interface RoleRoute {
   tier: RoleTier;
   providerIds: string[];
   models: Partial<Record<string, string>>;
+  /** Strict bot pin: the chain contains only the requested provider and model. */
+  exclusive?: boolean;
+  requestedProviderId?: string;
+  requestedModel?: string;
 }
 
 export interface RoleRouteOptions {
@@ -146,19 +150,21 @@ function explicitProvider(role: InferenceRole, env: Env): string {
   return raw ? (canonicalProviderId(raw) ?? raw) : "";
 }
 
-function explicitModel(role: InferenceRole, env: Env, providerId: string): string {
+function explicitModel(role: InferenceRole, env: Env, providerId: string, primary: boolean): string {
   const prefix = envRolePrefix(role);
   const names = [`AGENTOS_${prefix}_MODEL`];
   if (role === "summarization") names.push("AGENTOS_SUMMARY_MODEL");
   if (role === "verifier") names.push("AGENTOS_VERIFY_MODEL");
-  if (role === "planner" || role === "main" || role === "verifier") {
-    names.push("AGENTOS_FRONTIER_MODEL");
+  // A role's model name belongs to its preferred provider. Sending that same
+  // name to a different API makes an otherwise viable fallback fail.
+  const roleModel = primary ? firstEnv(env, names) : "";
+  if (roleModel) return roleModel;
+  const tier = roleTier(role) === "frontier" ? "FRONTIER" : "CHEAP";
+  const owner = read(env, `AGENTOS_${tier}_PROVIDER`);
+  if (owner ? (canonicalProviderId(owner) ?? owner) === providerId : primary) {
+    const tierModel = read(env, `AGENTOS_${tier}_MODEL`);
+    if (tierModel) return tierModel;
   }
-  if (role === "intent" || role === "summarization" || role === "executor") {
-    names.push("AGENTOS_CHEAP_MODEL");
-  }
-  const shared = firstEnv(env, names);
-  if (shared) return shared;
   if (providerId === "xai") {
     if (role === "intent") return read(env, "AGENTOS_INTENT_XAI_MODEL");
     if (role === "summarization") return read(env, "XAI_SUMMARY_MODEL");
@@ -236,10 +242,17 @@ export function resolveRoleRoute(
   const pinned = options?.pinnedProviderId
     ? (canonicalProviderId(options.pinnedProviderId) ?? options.pinnedProviderId)
     : "";
+  const pinnedModel = options?.pinnedModel?.trim() ?? "";
+  const actionRole = role === "main" || role === "executor" || role === "planner" || role === "verifier";
+  // A saved provider+model pair is a strict pin for computer-control decisions.
+  // Auxiliary roles keep their own cheap/frontier settings.
+  const strictPin = Boolean(pinned && pinnedModel && actionRole);
   const overrideProvider = explicitProvider(role, env);
 
   let providerIds = orderForRole(role, available, env);
-  if (overrideProvider) {
+  if (strictPin) {
+    providerIds = [pinned];
+  } else if (overrideProvider) {
     providerIds = unique([
       overrideProvider,
       ...providerIds.filter((id) => id !== overrideProvider),
@@ -251,18 +264,35 @@ export function resolveRoleRoute(
   if (providerIds.length === 0 && pinned) providerIds = [pinned];
   if (providerIds.length === 0) providerIds = unique(resolvedProviderNames(env));
 
+  const configured = configuredProviderNames(env)[0];
+  const firstProvider = configured && canonicalProviderId(configured);
+  const fallbackEnv = purpose === "executor" && env.INFERENCE_EXECUTOR_MODEL
+    ? { ...env, INFERENCE_EXECUTOR_MODEL: undefined }
+    : env;
   const models: Partial<Record<string, string>> = {};
   for (const id of providerIds) {
-    const override = explicitModel(role, env, id);
-    const pinnedModel =
-      pinned && id === pinned && options?.pinnedModel?.trim() && tier === "frontier"
-        ? options.pinnedModel.trim()
+    const primary = id === providerIds[0];
+    const override = explicitModel(role, env, id, primary);
+    const pinnedForRole =
+      pinned && id === pinned && pinnedModel && (strictPin || tier === "frontier")
+        ? pinnedModel
         : "";
-    const model = override || pinnedModel || defaultModelForRole(role, id, env);
+    const configuredModel = id === firstProvider && purpose === "main" ? read(env, "INFERENCE_MODEL") : "";
+    const model =
+      pinnedForRole || override || configuredModel || defaultModelForRole(role, id, primary ? env : fallbackEnv);
     if (model) models[id] = model;
   }
 
-  return { role, purpose, tier, providerIds, models };
+  return {
+    role,
+    purpose,
+    tier,
+    providerIds,
+    models,
+    ...(strictPin
+      ? { exclusive: true, requestedProviderId: pinned, requestedModel: pinnedModel }
+      : {}),
+  };
 }
 
 /** Reorder factories to match a role route, keeping unknown extras at the end. */
@@ -284,8 +314,10 @@ export function providersForRole(
     ordered.push(provider);
     used.add(provider);
   }
-  for (const provider of providers) {
-    if (!used.has(provider)) ordered.push(provider);
+  if (!route.exclusive) {
+    for (const provider of providers) {
+      if (!used.has(provider)) ordered.push(provider);
+    }
   }
   return ordered;
 }

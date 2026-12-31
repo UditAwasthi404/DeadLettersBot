@@ -1,0 +1,460 @@
+{
+  "label": "p0-baseline",
+  "phase": 1,
+  "capturedAt": "2026-12-29T14:17:08.507Z",
+  "platform": "win32",
+  "scoring": "Each step checks the desired behavior. fail means the current bug was reproduced.",
+  "reports": {
+    "dry": {
+      "mode": "dry",
+      "startedAt": "2026-12-29T14:17:08.238Z",
+      "finishedAt": "2026-12-29T14:17:08.239Z",
+      "durationMs": 1.18,
+      "note": "Fixtures validated. No behavior was executed and no outcome is claimed.",
+      "cases": [],
+      "fixtures": ["wrong-tab", "early-drag", "stale-mark", "masked-thumbnail", "interrupted-write"]
+    },
+    "mock": {
+      "mode": "mock",
+      "startedAt": "2026-12-29T14:17:08.239Z",
+      "finishedAt": "2026-12-29T14:17:08.506Z",
+      "durationMs": 266.89,
+      "note": "Real code run against fake browsers, actuators and images. Not a live Windows measurement.",
+      "cases": [
+        {
+          "id": "wrong-tab",
+          "title": "Wrong tab and first partial label match",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.240Z",
+          "finishedAt": "2026-12-29T14:17:08.466Z",
+          "durationMs": 226.42,
+          "steps": [
+            {
+              "name": "inspection reads the foreground tab",
+              "outcome": "fail",
+              "expected": true,
+              "observed": false,
+              "durationMs": 225.3
+            },
+            {
+              "name": "click acts on the foreground tab",
+              "outcome": "fail",
+              "expected": "foreground",
+              "observed": "background",
+              "durationMs": 0.61
+            },
+            {
+              "name": "click picks the exact label",
+              "outcome": "fail",
+              "expected": ["fg-open"],
+              "observed": ["fg-open-all"],
+              "durationMs": 0.15
+            },
+            {
+              "name": "type fills the exact field",
+              "outcome": "fail",
+              "expected": ["fg-name"],
+              "observed": ["fg-name-full"],
+              "durationMs": 0.17
+            },
+            {
+              "name": "ambiguous label is not clicked",
+              "outcome": "fail",
+              "expected": [],
+              "observed": ["row-1"],
+              "durationMs": 0.07
+            }
+          ]
+        },
+        {
+          "id": "early-drag",
+          "title": "Early drag press",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.466Z",
+          "finishedAt": "2026-12-29T14:17:08.474Z",
+          "durationMs": 8.12,
+          "steps": [
+            {
+              "name": "fast drag presses at the source",
+              "outcome": "fail",
+              "expected": {
+                "x": 640,
+                "y": 360
+              },
+              "observed": {
+                "x": 190,
+                "y": 120
+              },
+              "durationMs": 7.62
+            },
+            {
+              "name": "visible drag presses at the source",
+              "outcome": "fail",
+              "expected": {
+                "x": 640,
+                "y": 360
+              },
+              "observed": {
+                "x": 90,
+                "y": 67
+              },
+              "durationMs": 0.15
+            }
+          ]
+        },
+        {
+          "id": "stale-mark",
+          "title": "Stale mark and capture reuse",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.474Z",
+          "finishedAt": "2026-12-29T14:17:08.494Z",
+          "durationMs": 19.71,
+          "steps": [
+            {
+              "name": "marks and text follow the new front window",
+              "outcome": "fail",
+              "expected": {
+                "frontWindow": "Files",
+                "mark": "Close folder",
+                "screenText": "Files list"
+              },
+              "observed": {
+                "frontWindow": "Notes",
+                "mark": "Open note",
+                "screenText": "Notes list"
+              },
+              "durationMs": 0.05
+            },
+            {
+              "name": "raw elements follow the new front window",
+              "outcome": "fail",
+              "expected": "Close folder",
+              "observed": "Open note",
+              "durationMs": 0.01
+            },
+            {
+              "name": "marks follow refreshed perception in the same window",
+              "outcome": "fail",
+              "expected": {
+                "frontWindow": "Notes",
+                "mark": "Close folder",
+                "screenText": "Files list"
+              },
+              "observed": {
+                "frontWindow": "Notes",
+                "mark": "Open note",
+                "screenText": "Notes list"
+              },
+              "durationMs": 0.04
+            }
+          ]
+        },
+        {
+          "id": "masked-thumbnail",
+          "title": "Masked-field thumbnail",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.494Z",
+          "finishedAt": "2026-12-29T14:17:08.503Z",
+          "durationMs": 9.1,
+          "steps": [
+            {
+              "name": "full screenshot masks the password field",
+              "outcome": "pass",
+              "expected": [18, 18, 18, 255],
+              "observed": [18, 18, 18, 255],
+              "durationMs": 0.02
+            },
+            {
+              "name": "thumbnail masks the password field",
+              "outcome": "fail",
+              "expected": [18, 18, 18, 255],
+              "observed": [200, 120, 60, 255],
+              "durationMs": 0.01
+            }
+          ]
+        },
+        {
+          "id": "interrupted-write",
+          "title": "Interrupted write reported as verified",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.503Z",
+          "finishedAt": "2026-12-29T14:17:08.506Z",
+          "durationMs": 2.66,
+          "steps": [
+            {
+              "name": "type-pixel-change is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 1.45
+            },
+            {
+              "name": "type-window-change is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0.24
+            },
+            {
+              "name": "type-control-change is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0.25
+            },
+            {
+              "name": "drag-no-effect is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0.1
+            },
+            {
+              "name": "focus-no-effect is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0.13
+            },
+            {
+              "name": "run-no-window is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0.38
+            }
+          ]
+        }
+      ]
+    },
+    "replay": {
+      "mode": "replay",
+      "startedAt": "2026-12-29T14:17:08.506Z",
+      "finishedAt": "2026-12-29T14:17:08.507Z",
+      "durationMs": 0.98,
+      "note": "Re-scored observations recorded from an earlier mock run.",
+      "cases": [
+        {
+          "id": "wrong-tab",
+          "title": "Wrong tab and first partial label match",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.507Z",
+          "finishedAt": "2026-12-29T14:17:08.507Z",
+          "durationMs": 0.2,
+          "steps": [
+            {
+              "name": "inspection reads the foreground tab",
+              "outcome": "fail",
+              "expected": true,
+              "observed": false,
+              "durationMs": 0.05
+            },
+            {
+              "name": "click acts on the foreground tab",
+              "outcome": "fail",
+              "expected": "foreground",
+              "observed": "background",
+              "durationMs": 0
+            },
+            {
+              "name": "click picks the exact label",
+              "outcome": "fail",
+              "expected": ["fg-open"],
+              "observed": ["fg-open-all"],
+              "durationMs": 0
+            },
+            {
+              "name": "type fills the exact field",
+              "outcome": "fail",
+              "expected": ["fg-name"],
+              "observed": ["fg-name-full"],
+              "durationMs": 0
+            },
+            {
+              "name": "ambiguous label is not clicked",
+              "outcome": "fail",
+              "expected": [],
+              "observed": ["row-1"],
+              "durationMs": 0
+            }
+          ]
+        },
+        {
+          "id": "early-drag",
+          "title": "Early drag press",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.507Z",
+          "finishedAt": "2026-12-29T14:17:08.507Z",
+          "durationMs": 0.02,
+          "steps": [
+            {
+              "name": "fast drag presses at the source",
+              "outcome": "fail",
+              "expected": {
+                "x": 640,
+                "y": 360
+              },
+              "observed": {
+                "x": 190,
+                "y": 120
+              },
+              "durationMs": 0
+            },
+            {
+              "name": "visible drag presses at the source",
+              "outcome": "fail",
+              "expected": {
+                "x": 640,
+                "y": 360
+              },
+              "observed": {
+                "x": 90,
+                "y": 67
+              },
+              "durationMs": 0
+            }
+          ]
+        },
+        {
+          "id": "stale-mark",
+          "title": "Stale mark and capture reuse",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.507Z",
+          "finishedAt": "2026-12-29T14:17:08.507Z",
+          "durationMs": 0.01,
+          "steps": [
+            {
+              "name": "marks and text follow the new front window",
+              "outcome": "fail",
+              "expected": {
+                "frontWindow": "Files",
+                "mark": "Close folder",
+                "screenText": "Files list"
+              },
+              "observed": {
+                "frontWindow": "Notes",
+                "mark": "Open note",
+                "screenText": "Notes list"
+              },
+              "durationMs": 0
+            },
+            {
+              "name": "raw elements follow the new front window",
+              "outcome": "fail",
+              "expected": "Close folder",
+              "observed": "Open note",
+              "durationMs": 0
+            },
+            {
+              "name": "marks follow refreshed perception in the same window",
+              "outcome": "fail",
+              "expected": {
+                "frontWindow": "Notes",
+                "mark": "Close folder",
+                "screenText": "Files list"
+              },
+              "observed": {
+                "frontWindow": "Notes",
+                "mark": "Open note",
+                "screenText": "Notes list"
+              },
+              "durationMs": 0
+            }
+          ]
+        },
+        {
+          "id": "masked-thumbnail",
+          "title": "Masked-field thumbnail",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.507Z",
+          "finishedAt": "2026-12-29T14:17:08.507Z",
+          "durationMs": 0.01,
+          "steps": [
+            {
+              "name": "full screenshot masks the password field",
+              "outcome": "pass",
+              "expected": [18, 18, 18, 255],
+              "observed": [18, 18, 18, 255],
+              "durationMs": 0
+            },
+            {
+              "name": "thumbnail masks the password field",
+              "outcome": "fail",
+              "expected": [18, 18, 18, 255],
+              "observed": [200, 120, 60, 255],
+              "durationMs": 0
+            }
+          ]
+        },
+        {
+          "id": "interrupted-write",
+          "title": "Interrupted write reported as verified",
+          "outcome": "fail",
+          "bugReproduced": true,
+          "startedAt": "2026-12-29T14:17:08.507Z",
+          "finishedAt": "2026-12-29T14:17:08.507Z",
+          "durationMs": 0.03,
+          "steps": [
+            {
+              "name": "type-pixel-change is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0
+            },
+            {
+              "name": "type-window-change is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0
+            },
+            {
+              "name": "type-control-change is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0.01
+            },
+            {
+              "name": "drag-no-effect is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0
+            },
+            {
+              "name": "focus-no-effect is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0
+            },
+            {
+              "name": "run-no-window is not reported verified",
+              "outcome": "fail",
+              "expected": false,
+              "observed": true,
+              "durationMs": 0
+            }
+          ]
+        }
+      ]
+    },
+    "live": {
+      "mode": "live",
+      "status": "not_run",
+      "note": "Live mode is opt-in and was not run. No live Windows outcome is claimed.",
+      "cases": []
+    }
+  }
+}

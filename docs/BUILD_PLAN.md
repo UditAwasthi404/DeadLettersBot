@@ -1,6 +1,12 @@
 # Build Plan
 ## AgentOS — Grok Bot Clone
 
+> Appearance checkpoint — Restored Nimbus Kitty colors and animated the existing chat avatar and companion status slot with reduced-motion support.
+
+> Planning checkpoint, 30 December 2026 — The [PC driver implementation plan](./PC_DRIVER_IMPLEMENTATION_PLAN.md) documents current failure paths, prioritized fixes and the Windows evidence required before rollout.
+
+> PC control checkpoint, 30 December 2026 — Added direct screen reads and navigation, capture reuse, bounded model waits and offline turn checks with `pnpm eval:host-fast`.
+
 **Version:** 1.0  
 **Date:** October 2026  
 **Companion:** PRD.md, TRD.md, ARCHITECTURE.md, AGENTS.md
@@ -121,7 +127,7 @@ agentOS/
 
 #### Week 2
 - [x] **VM provisioning interface** (`packages/vm-manager`) — define `VMManager`: `provisionVM(accountId)`, `wakeVM(vmId)`, `suspendVM(vmId)`, `terminateVM(vmId)`, `getVMStatus(vmId)`.
-- [ ] **Docker-based VM (dev)** — per-account Docker containers and dedicated per-account bridge networks now use Ubuntu 22.04, Node.js 22/npm 10, Xvfb, x11vnc, and a Chromium build installed by pinned Playwright 1.64.1. Browser profiles persist per bot; `/tmp/.X11-unix` is world-accessible and sticky for unprivileged Xvfb. The fresh Ubuntu image build and full container acceptance remain unverified because Docker is unavailable in the current environment.
+- [ ] **Docker-based VM (dev)** — per-account Docker containers and dedicated per-account bridge networks now use Ubuntu 22.04, Node.js 22/npm 10, Xvfb, x11vnc, and a Chromium build installed by pinned Playwright 1.64.1. Browser profiles persist per bot; `/tmp/.X11-unix` is world-accessible and sticky for unprivileged Xvfb. A 29 December 2026 smoke started a disposable VM, rendered a page, and served VNC. A fresh Ubuntu image rebuild and full container acceptance remain unverified, so this box stays open.
 
 #### Week 3
 - [x] **Per-bot Xvfb screens** — on-demand Xvfb/Chromium instances use a stable bot-ID mapping, separate display, CDP port, and persistent profile. Per-bot startup locks prevent concurrent browser/recording setup from launching duplicate Chromium processes, VNC setup has its own per-bot lock, Xvfb readiness waits for its display socket, and a mapped CDP port is accepted only when Chromium's `/json/version` endpoint responds; a disposable cached-image container returned its CDP port under dropped capabilities and disabled networking. Multi-bot persistence/isolation acceptance remains.
@@ -144,7 +150,7 @@ agentOS/
 - [x] Host crash mid-turn → restart → turn resumes from last checkpoint
 - [x] Turn settles with conversation blob written to object storage
 - [x] Transcript mirror committed to PostgreSQL
-- [ ] End-to-end latency P95 < 10s for a 3-step task
+- [ ] End-to-end latency P95 < 10s for a 3-step task — 29 December 2026 mock harness P95 was 164 ms; historical live 3-step P95 was 71 s. The live target is unmet.
 - [x] All unit tests passing for: context assembly, tool routing, checkpoint chain, stop conditions
 
 > Checkpoint: Core host, inference, checkpointing, Docker VM, and basic tools are implemented. Per-bot Xvfb routing and the execution daemon/window router are implemented; Phase 1 still needs a fresh VM image/runtime acceptance, the latency target, and a verified end-to-end deployment.
@@ -328,6 +334,8 @@ agentOS/
 
 ### Track A: Desktop App (Weeks 18–21)
 
+- [x] **Control and desktop planning** — The [Decision API, computer control and Night Mail plan](./CONTROL_AND_DESKTOP_PLAN.md) defines proposed changes, delivery order and release tests. Source implementation of delivery order 1–6 landed on 29 December 2026. Live invoice trials, live Windows mini-suite scoring, and publication remain open. Platform gaps are in [HOST_PLATFORM_CAPABILITIES.md](./HOST_PLATFORM_CAPABILITIES.md).
+
 #### Week 18 — Core Shell
 - [x] **Electron app scaffold** (`packages/desktop`) — Electron, React 19, and Vite with renderer / preload / main separation. Styling stays in `style.css`.
 - [x] **Gateway client** — WebSocket client in Electron Main. Reconnect uses exponential backoff capped at 30 seconds and stops on user disconnect or quit. The gateway URL and bearer token are restored from the Electron session.
@@ -448,9 +456,9 @@ agentOS/
 - [ ] Eval suite: ≥ 80% task completion rate
 - [x] Docker Compose self-host: isolated fresh-project acceptance started the full stack with mock inference, bootstrapped an account, created a bot, and completed a WebSocket prompt through `accepted` → `message` → `settled` in under five minutes. The existing project account was not modified.
 - [ ] Helm chart deploys successfully to a fresh Kubernetes cluster
-- [ ] P95 turn latency < 10s (measured under load test)
-- [ ] Security audit findings resolved (no critical/high open)
-- [ ] README quickstart verified by a fresh tester with no prior knowledge
+- [ ] P95 turn latency < 10s (measured under load test) — a 29 December 2026 substitute harness measured P95 7.7 s at 100 concurrent three-step turns with 0 errors. k6 was not installed, live history is slower, and this box stays open until a release load test is accepted.
+- [ ] Security audit findings resolved (no critical/high open) — remaining route, desktop, mock-auth, and MCP loopback findings are recorded in `bench/results/build-plan-phase5.md`.
+- [ ] README quickstart verified by a fresh tester with no prior knowledge — `.env.example` still omits `NODE_ENV`, so the documented setup can fail production config validation.
 
 ---
 

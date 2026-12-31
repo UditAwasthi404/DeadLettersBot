@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useState } from "react";
 import {
   type ActivityStatus,
   type TranscriptItem,
@@ -6,6 +6,7 @@ import {
   summarizeToolContent,
 } from "../chat-transcript.ts";
 import { ChevronRight } from "../design/icons/index.ts";
+import { useDisclosure, useHeightTween } from "../design/motion.ts";
 import { messageLinks, stepLink } from "../links.ts";
 import { LinkedText, OpenLinkButton } from "./ExternalLink.tsx";
 
@@ -29,6 +30,8 @@ function ActivityGroupView({
 }: ActivityGroupProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(showRaw);
+  const body = useDisclosure(open);
+  const list = useHeightTween<HTMLOListElement>(raw);
   const summary = activitySummaryLabel(steps, status === "live" ? "done" : status, durationMs);
 
   if (status === "live") return null;
@@ -46,9 +49,9 @@ function ActivityGroupView({
         <span className="activity-title">{summary}</span>
         <ChevronRight size={14} aria-hidden="true" className={open ? "is-open" : ""} />
       </button>
-      {open && (
-        <div className="activity-body">
-          <ol>
+      {body.mounted && (
+        <div className="activity-body" ref={body.ref}>
+          <ol ref={list.ref}>
             {steps.map((step) => {
               const link =
                 step.role === "assistant"
@@ -90,8 +93,15 @@ function ActivityGroupView({
               );
             })}
           </ol>
-          <button type="button" className="activity-raw" onClick={() => setRaw((value) => !value)}>
-            {raw ? "Hide details" : "Details"}
+          <button
+            type="button"
+            className="activity-raw"
+            onClick={() => {
+              list.capture();
+              setRaw((value) => !value);
+            }}
+          >
+            {raw ? "Hide technical details" : "Technical details"}
           </button>
         </div>
       )}
@@ -99,19 +109,15 @@ function ActivityGroupView({
   );
 }
 
-export const ActivityGroup = memo(ActivityGroupView);
-
-/** Hook helper for exit animation timing (fade ~180ms). */
-export function useActivityExit(visible: boolean, onGone?: () => void): boolean {
-  const [exiting, setExiting] = useState(false);
-  useEffect(() => {
-    if (visible) {
-      setExiting(false);
-      return;
-    }
-    setExiting(true);
-    const timer = window.setTimeout(() => onGone?.(), 180);
-    return () => window.clearTimeout(timer);
-  }, [visible, onGone]);
-  return exiting;
+function sameActivity(prev: ActivityGroupProps, next: ActivityGroupProps): boolean {
+  const { steps: before, ...prevRest } = prev;
+  const { steps: after, ...nextRest } = next;
+  if (before.length !== after.length || before.some((step, i) => step !== after[i])) return false;
+  const keys = new Set([...Object.keys(prevRest), ...Object.keys(nextRest)]) as Set<
+    keyof typeof prevRest
+  >;
+  for (const key of keys) if (prevRest[key] !== nextRest[key]) return false;
+  return true;
 }
+
+export const ActivityGroup = memo(ActivityGroupView, sameActivity);

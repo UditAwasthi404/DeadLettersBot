@@ -40,6 +40,14 @@ export interface Bot {
   retainData?: boolean;
   memorySettings: BotMemorySettings;
   approvalSettings: ApprovalPolicy;
+  /** Saved provider and model. A provider plus model is a strict action pin. */
+  inferenceSettings?: {
+    providerId?: string;
+    model?: string;
+    cheapProviderId?: string;
+    cheapModel?: string;
+    fallbackProviderId?: string;
+  };
   createdAt: Date;
   updatedAt: Date;
 }

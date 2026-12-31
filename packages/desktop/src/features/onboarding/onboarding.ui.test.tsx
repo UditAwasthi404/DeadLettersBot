@@ -4,7 +4,11 @@ import { Onboarding } from "../../Onboarding.tsx";
 
 afterEach(() => {
   cleanup();
-  localStorage.clear();
+  try {
+    localStorage.clear();
+  } catch {
+    // jsdom may omit localStorage unless a memory mock is installed.
+  }
 });
 
 describe("3-step onboarding", () => {

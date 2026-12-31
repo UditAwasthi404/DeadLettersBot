@@ -43,26 +43,12 @@ describe("composer typing isolation", () => {
       return (
         <div>
           <Sidebar
-            collapsed={false}
-            onToggleCollapsed={() => {}}
-            primaryNavItems={[]}
-            moreNavItems={[]}
-            activeNavId="chat"
             shortcutMod="Ctrl"
             bots={[]}
             selectedBotId=""
-            botQuery=""
-            onBotQueryChange={() => {}}
             onSelectBot={() => {}}
             onNewBot={() => {}}
             canCreateBot={false}
-            conversations={[]}
-            accountName="You"
-            connected
-            gatewayLabel="127.0.0.1"
-            connectOpen={false}
-            onConnectOpenChange={() => {}}
-            connectPanel={null}
           />
           <div ref={scrollRef}>
             <ChatTimeline
@@ -87,7 +73,6 @@ describe("composer typing isolation", () => {
             onAttach={() => {}}
           />
           <Composer
-            conversationId="c1"
             botId="bot-1"
             botName="Agent"
             connected

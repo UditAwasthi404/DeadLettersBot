@@ -1,0 +1,25 @@
+/* Nimbus Kitty, restored from 987da43. Also used by the standalone companion. */
+:root {
+  --nimbus-accent: #b4a7f5;
+  --nimbus-base: #000;
+  --nimbus-text: #fff;
+  --nimbus-panel: #121212;
+  --nimbus-secondary: #b3b3b3;
+  --nimbus-warning: #ffa42b;
+}
+
+:root[data-look="classic"][data-brand-theme="kitty"][data-palette="monochrome"]:not([data-theme="light"]) {
+  --bg-base: var(--nimbus-base);
+  --bg-panel: var(--nimbus-panel);
+  --bg-card: #181818;
+  --bg-elevated: #1f1f1f;
+  --bg-card-hover: #282828;
+  --text-base: var(--nimbus-text);
+  --text-subdued: var(--nimbus-secondary);
+  --text-muted: #a7a7a7;
+  --mono-accent: var(--nimbus-accent);
+  --mono-accent-hover: #c7bdf8;
+  --accent-press: #9d8cf0;
+  --accent-subtle: rgba(180, 167, 245, .14);
+  --focus-ring-color: var(--mono-accent-hover);
+}

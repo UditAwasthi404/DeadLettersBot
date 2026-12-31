@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Settings</title>
+  <style>body{font:16px/24px "Segoe UI",Arial,sans-serif;color:#181d27;background:#fffefa;margin:0}
+main{max-width:720px;margin:48px auto;padding:0 24px}
+label{display:block;margin:16px 0 4px}
+input{width:100%;box-sizing:border-box;padding:8px;font:inherit}
+button{margin-top:16px;padding:8px 16px;font:inherit}
+.notice{padding:12px;border:1px solid #c9a227;background:#fff8e1}</style>
+</head>
+<body>
+  <main>
+    <h1>Settings</h1>
+    <nav>
+      <button type="button" data-control="system">System</button>
+      <button type="button" data-control="devices">Bluetooth &amp; devices</button>
+      <button type="button" data-control="personalization">Personalization</button>
+      <button type="button" data-control="update">Windows Update</button>
+    </nav>
+    <label for="search">Find a setting</label>
+    <input id="search" name="search" type="search" autocomplete="off" aria-label="Find a setting">
+    <section data-page="about">
+      <p data-field="device-name">FIXTURE-PC-07</p>
+    </section>
+    <section data-page="update">
+      <p data-field="update-status">Updates are paused until 14 March</p>
+    </section>
+    <section data-page="devices">
+      <p data-field="device">Fixture Keyboard</p>
+      <p data-field="device">Fixture Headphones</p>
+    </section>
+    <section data-page="colors">
+      <form data-form="colors">
+        <label for="color-mode">Choose your mode</label>
+        <select id="color-mode" name="color-mode" data-field="color-mode">
+          <option value="Light">Light</option>
+          <option value="Dark" selected>Dark</option>
+        </select>
+      </form>
+    </section>
+    <section data-page="night-light">
+      <form data-form="night-light">
+        <label for="night-light">Night light</label>
+        <input id="night-light" name="night-light" type="checkbox">
+      </form>
+    </section>
+  </main>
+</body>
+</html>

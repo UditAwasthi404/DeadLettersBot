@@ -1,0 +1,136 @@
+{
+  "recordedAt": "2026-12-31T09:48:08.380Z",
+  "note": "Synthetic prompts only. No desktop input. grok-4.3 is a comparison sample and is not a routing fallback.",
+  "keyPresent": true,
+  "samples": {
+    "grok47Lane": {
+      "ok": true,
+      "ms": 4334,
+      "firstUsableMs": 4326,
+      "textChars": 56,
+      "reasoningChars": 0,
+      "tool": null,
+      "action": null,
+      "argKeys": [],
+      "batchActions": [],
+      "typedHello": false,
+      "laneAction": "type",
+      "laneTypedHello": true,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok47Planner": {
+      "ok": true,
+      "ms": 36910,
+      "firstUsableMs": 36904,
+      "textChars": 132,
+      "reasoningChars": 0,
+      "tool": null,
+      "action": null,
+      "argKeys": [],
+      "batchActions": [],
+      "typedHello": false,
+      "laneAction": null,
+      "laneTypedHello": false,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok47PlannerText": {
+      "ok": true,
+      "ms": 7691,
+      "firstUsableMs": 7690,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": "type",
+      "argKeys": [
+        "action",
+        "text"
+      ],
+      "batchActions": [],
+      "typedHello": true,
+      "laneAction": null,
+      "laneTypedHello": false,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok47PlannerNudge": {
+      "ok": true,
+      "ms": 5207,
+      "firstUsableMs": 5207,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": "screenshot",
+      "argKeys": [
+        "action"
+      ],
+      "batchActions": [],
+      "typedHello": false,
+      "laneAction": null,
+      "laneTypedHello": false,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok43PlannerComparison": {
+      "ok": true,
+      "ms": 870,
+      "firstUsableMs": 869,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": null,
+      "argKeys": [
+        "actions"
+      ],
+      "batchActions": [
+        "type"
+      ],
+      "typedHello": true,
+      "laneAction": null,
+      "laneTypedHello": false,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.3"
+    }
+  },
+  "wire": [
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 4307
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 36892
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 7682
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 5203
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.3",
+      "status": 200,
+      "responseModel": "grok-4.3",
+      "ms": 864
+    }
+  ],
+  "unintendedHosts": [],
+  "grok47UsableAction": true,
+  "grok47TypedHello": true
+}

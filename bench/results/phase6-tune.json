@@ -1,0 +1,69 @@
+{
+  "schema": "phase6-tune/1",
+  "recordedAt": "2026-12-29T15:28:42.350Z",
+  "adaptiveRanking": {
+    "enabled": false,
+    "reason": "No verified-success sample set exists that shows a faster order without a correctness loss. Ranking stays in configured order."
+  },
+  "ranking": {
+    "baseline": "configured order of exact sessions",
+    "keptConfiguredOrder": true,
+    "rankedSessionIds": [
+      "xai:grok-a@main",
+      "xai:grok-b@main",
+      "openai:gpt-4.1@main"
+    ],
+    "selectedSessionId": "xai:grok-a@main",
+    "distinctSessionsFromOneProvider": [
+      "xai:grok-a@main",
+      "xai:grok-b@main"
+    ],
+    "timingMs": {
+      "p50": 0.006000000000000227,
+      "p95": 0.02019999999998845,
+      "n": 2000
+    }
+  },
+  "cache": {
+    "hitOnMatchingDigest": true,
+    "missOnChangedDigest": true,
+    "safe": true,
+    "timingMs": {
+      "p50": 0.0008000000000265572,
+      "p95": 0.0036000000000058208,
+      "n": 5000
+    }
+  },
+  "capture": {
+    "reuseOnMatchingIdentity": true,
+    "refuseReuseOnWindowChange": true,
+    "refuseReuseOnMaskChange": true,
+    "safe": true,
+    "timingMs": {
+      "p50": 0.0004000000000132786,
+      "p95": 0.0030999999999892225,
+      "n": 5000
+    },
+    "targetedCaptures": {
+      "onProductPath": false,
+      "currentGrab": "full display rectangle in host-session grabScreen",
+      "helperExists": "packages/tools/src/token-hygiene.ts screenshotCrop is tested and unused by host capture",
+      "decision": "Do not enable targeted captures. There is no correctness-preserving measurement against the full-frame baseline."
+    }
+  },
+  "rollout": {
+    "ranking": "configured order remains the default; adaptive ranking stays off",
+    "theme": "Night Mail stays an opt-in preview for existing profiles",
+    "rollbackKeeps": [
+      "local Stop",
+      "masking",
+      "ownership checks"
+    ]
+  },
+  "gates": {
+    "rankingSafe": true,
+    "cacheSafe": true,
+    "captureSafe": true,
+    "fasterRouteReleased": false
+  }
+}

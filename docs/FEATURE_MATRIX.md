@@ -1,6 +1,6 @@
 # Feature Matrix
 
-**Grounded in:** `main` at `2ed1f5bb` (`speed upgrade`) and PR #20 (`7acee54`)  
+**Grounded in:** `main` at `0c2e4f5`, plus the uncommitted control-and-desktop work recorded on 29 December 2026  
 **Status values:**
 
 - **Implemented** — present in source and called on a real path (gateway, desktop, or CI).
@@ -102,7 +102,7 @@ Companion inventory for the roadmap: [PRD.md](./PRD.md). Design detail: [TRD.md]
 | Golden leak scan | Implemented | `golden-leak-scan.ts` | Surviving source text is reported |
 | Prompt-injection case list and ASR helper | Built — Needs Wiring | `packages/tools/src/injection-suite.ts` | Cases exist and `runInjectionSuiteDry` can score them; CI’s required job does not yet fail on ASR |
 | Injection suite as a PR gate | Planned P0 | `scripts/ci-eval-gate.mjs` or a sibling CI step | ASR on `INJECTION_CASES` must be 0 or the PR fails |
-| Windows mini-suite manifest (30 tasks) | Built — Needs Wiring | `WINDOWS_MINI_TASKS`, `writeWindowsMiniManifest` | JSON lists Notepad, Explorer, Settings, Calculator, Paint tasks; nothing executes them in CI |
+| Windows mini-suite manifest (30 tasks) | Implemented | `bench/run-suite.ts`, `bench/windows-mini-30.json`, `bench/fixtures/windows-mini/` | Dry, mock, and replay modes score local fixtures with independent app-state checks. Mock scores set `measuresDesktopReliability: false`. Live mode stays behind `AGENTOS_LIVE_WINDOWS_EVAL=1` |
 | Nightly Windows execution of the 30 tasks | Planned P1 | New Windows workflow | Each nightly run executes the 30 tasks and stores failing traces |
 | WebVoyager task metadata and subset patch | Implemented | `webvoyager-bench.ts`, `webvoyager-subset.ts`, `eval-suites.ts` | Patch JSON can be written under the telemetry directory |
 | Mind2Web sample and WebJudge prompt | Built — Needs Wiring | `MIND2WEB_SAMPLE`, `webJudgePrompt` | Two sample tasks; no live judge job |
@@ -124,8 +124,8 @@ Companion inventory for the roadmap: [PRD.md](./PRD.md). Design detail: [TRD.md]
 | Host opt-in card, stop, resume | Implemented | `HostControlCard.tsx`, `host-session.ts` | Helper starts only after a host action is allowed |
 | Safety-gate library | Built — Needs Wiring | `packages/tools/src/safety-gates.ts` | Tiers, injection wrap, nav allow-list, vault placeholders, watch mode, handoff digest check. Browser tools use injection wrap and nav allow-list. Host dispatch does not call the tier store |
 | Deterministic Tool Policy Gateway L0–L3 | Planned P1 | New gate in front of catalog dispatch and `HostComputer` | Same inputs always yield allow, confirm, pause, or deny; L3 cannot be always-allowed |
-| Structural pause on `IsPassword` and credential URLs | Planned P0 | Host session + gateway | Focusing a password field stops typing and the next model call; user resumes explicitly |
-| Screenshot and log redaction before cloud calls | Planned P0 | Host grab + inference request builder | A cloud request and a saved trace contain no password pixels or characters |
+| Structural pause on `IsPassword` and credential URLs | Implemented | `host-session.ts`, CDP sensitive-page check | A password or sensitive surface pauses host input until explicit Resume |
+| Screenshot and log redaction before cloud calls | Implemented | `packages/desktop/src/host-capture.ts`, `host-session.ts` | Password rectangles are masked before thumbnail, screenshot, and model-facing capture. Uncertain masking omits that output |
 | Vault placeholders never expanded into prompts | Built — Needs Wiring | `vaultPlaceholder`, `isVaultPlaceholder` | Placeholder format is defined; host prompts must keep it opaque |
 | Sandbox VM vs real PC | Implemented | `@agentos/vm-manager` and host control | Both paths exist as separate systems |
 | One-click Sandbox vs Protected PC | Planned P1 | Settings and onboarding step 2 | The choice is one control; Sandbox disables when Docker is down |
@@ -216,6 +216,8 @@ Companion inventory for the roadmap: [PRD.md](./PRD.md). Design detail: [TRD.md]
 | Borderless cards, hairline composer, circular controls | Planned P0 | Composer, timeline, approval card | Computed radius ≥ 14 px and hairline `rgba(255,255,255,0.08)` on those widgets |
 | Skin stylesheet deletion | Planned P0 | UI spec §8.3 | `grok.css`, `google.css`, and `spotify.css` are not imported |
 | Light mode as the secondary theme | Planned P0 | `[data-theme="light"]` tokens | User can switch; dark remains the default |
+| Night Mail preview | Implemented | `packages/desktop/src/design/night-mail.css`, `features/night-mail/` | Existing profiles stay on their current theme until preview or apply. New installations may default to Night Mail. Reset writes only `agentos:night-mail` |
+| Destination picker and ownership strip | Implemented | `features/composer/`, `features/host/` | Chat, VM, and This PC are labeled choices. Chat sends no computer input. Stop, Pause, and Take over stay reachable |
 
 ---
 
@@ -254,3 +256,16 @@ These are implemented core features. They stay. They are not part of the six con
 2. If the status is **Built — Needs Wiring**, the first commit calls the existing function from the product path and adds a test at that call site. Do not rewrite the primitive unless the acceptance cell requires new behavior.
 3. If the status is **Planned**, the acceptance cell is the definition of done for that priority.
 4. A row moves to **Implemented** only when the product path calls it and the acceptance check passes. Exporting the function is not enough.
+
+---
+
+## 14. Control and desktop
+
+| Feature | Status | Where | Acceptance |
+| --- | --- | --- | --- |
+| Decision API v2 records | Implemented | `packages/shared/src/types/decision-api.ts` | Task, Observation, Decision, Policy verdict, Result, and Route validate at runtime. Older clients may omit the fields |
+| Exact inference session IDs | Implemented | `packages/inference/src/decision-router.ts`, `fallback.ts` | Ranking uses session and model, not provider ID. An empty eligible chain stays empty. Adaptive ranking stays off |
+| Observation identity | Implemented | `host-session.ts`, `host-observation.ts` | Capture, marks, OCR, window, tab, and coordinate transform share one observation ID. A numbered mark is valid only for that observation |
+| Invoice fixture demonstration | Implemented | `bench/invoice-demo.ts` | Three fixture trials append `INV-085 · $7 due 9 May` once. Live Notepad on this PC was not run |
+| Host platform capability gaps | Implemented | [HOST_PLATFORM_CAPABILITIES.md](./HOST_PLATFORM_CAPABILITIES.md) | Windows is the validated host path. macOS and Linux are not independently validated |
+| Targeted host captures | Planned P2 | `host-session.ts` `grabScreen` | Host capture still grabs the full display. `screenshotCrop` is unused by that path |

@@ -1,0 +1,18 @@
+# Cloud override for the persistent Azure backend.
+# Local-only deployments keep using docker-compose.yml alone.
+# Do not publish Postgres, Redis, MinIO, VNC or CDP.
+services:
+  box-host:
+    environment:
+      AGENTOS_DEPLOYMENT: cloud
+      AGENTOS_CLOUD_VM: "1"
+      BOT_AUTO_ALLOW_ALL: "0"
+      AGENTOS_GEMINI_LIVE: ${AGENTOS_GEMINI_LIVE:-}
+    ports:
+      - "127.0.0.1:8787:8787"
+  postgres:
+    ports: []
+  redis:
+    ports: []
+  minio:
+    ports: []

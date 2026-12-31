@@ -1,0 +1,475 @@
+@import "./night-mail-tokens.css";
+
+/*
+  Night Mail preview layout.
+  Inert unless the root element has data-theme-preview="night-mail".
+  At 1440px the shell is a 240px left rail, a 720px reading measure and a 360px inspector.
+*/
+
+:root[data-theme-preview="night-mail"] {
+  --night-mail-rail: 240px;
+  --night-mail-rail-compact: 64px;
+  --night-mail-measure: 720px;
+  --night-mail-inspector: 360px;
+  --night-mail-radius-control: 8px;
+  --night-mail-radius-composer: 16px;
+  --night-mail-motion: 160ms;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell {
+  --dlb-sidebar: var(--night-mail-rail);
+  --dlb-inspector: var(--night-mail-inspector);
+  --dlb-composer-max: var(--night-mail-measure);
+  --composer-max: var(--night-mail-measure);
+  --size-chat-max: var(--night-mail-measure);
+  --content-max: var(--night-mail-measure);
+}
+
+/* The shell writes --left-w and --right-w inline, so the preview sets them one level down. */
+:root[data-theme-preview="night-mail"] .app-shell .sp-body {
+  --left-w: var(--night-mail-rail);
+  --right-w: var(--night-mail-inspector);
+  position: relative;
+  grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
+  transition: grid-template-columns var(--night-mail-motion) var(--night-mail-ease);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell.is-sidebar-collapsed .sp-body {
+  --left-w: var(--night-mail-rail-compact);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell.is-right-collapsed .sp-body {
+  grid-template-columns: var(--left-w) minmax(0, 1fr);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell.is-resizing .sp-body,
+:root[data-theme-preview="night-mail"] .app-shell:has(.night-mail-resize.is-dragging) .sp-body {
+  transition: none;
+}
+
+/* Night Mail owns its panel widths, so the legacy handles would not move anything. */
+:root[data-theme-preview="night-mail"] .app-shell .sp-resize {
+  display: none;
+}
+
+:root[data-theme-preview="night-mail"] .sp-left > .duo-sb {
+  --sb-w: 100%;
+  --sb-w-collapsed: 100%;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .sp-right {
+  transition: transform var(--night-mail-motion) var(--night-mail-ease), opacity
+    var(--night-mail-motion) var(--night-mail-ease);
+}
+
+@starting-style {
+  :root[data-theme-preview="night-mail"] .app-shell.is-right-open .sp-right {
+    transform: translateX(var(--night-mail-space-4));
+    opacity: 0;
+  }
+}
+
+/* Reading measure. */
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .welcome,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .transcript,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .message,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .activity-row,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .live-activity,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .file-card,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .day-divider,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .offline-banner,
+:root[data-theme-preview="night-mail"] .messages.sp-scroll > .turn-error,
+:root[data-theme-preview="night-mail"] .dlb-working-strip,
+:root[data-theme-preview="night-mail"] .dlb-composer-context,
+:root[data-theme-preview="night-mail"] .dlb-chat-empty {
+  width: min(var(--night-mail-measure), 100%);
+  max-width: var(--night-mail-measure);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Controls and composer. */
+:root[data-theme-preview="night-mail"]
+  .app-shell
+  :is(
+    button,
+    input:not(:where([type="checkbox"], [type="radio"], [type="range"], [type="color"])),
+    select,
+    textarea,
+    .rt-TextFieldRoot,
+    .rt-SelectTrigger,
+    .duo-sb-search
+  ):not(
+    :where(
+        .titlebar-button,
+        .sp-tab,
+        .citation,
+        .command-input,
+        [role="switch"],
+        [role="checkbox"],
+        [role="radio"]
+      )
+  ) {
+  border-radius: var(--night-mail-radius-control) !important;
+  transition:
+    outline-color var(--night-mail-motion) var(--night-mail-ease),
+    box-shadow var(--night-mail-motion) var(--night-mail-ease),
+    border-color var(--night-mail-motion) var(--night-mail-ease),
+    background-color var(--night-mail-motion) var(--night-mail-ease),
+    transform var(--night-mail-motion) var(--night-mail-ease),
+    opacity var(--night-mail-motion) var(--night-mail-ease) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .composer-footer .composer-send.is-stop {
+  border-radius: var(--night-mail-radius-control) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell :focus-visible {
+  outline-color: var(--night-mail-focus);
+}
+
+:root[data-theme-preview="night-mail"] .composer,
+:root[data-theme-preview="night-mail"] .composer.is-multiline {
+  width: min(var(--night-mail-measure), 100%) !important;
+  max-width: var(--night-mail-measure);
+  border-radius: var(--night-mail-radius-composer) !important;
+  transition: border-color var(--night-mail-motion) var(--night-mail-ease), box-shadow
+    var(--night-mail-motion) var(--night-mail-ease) !important;
+}
+
+:root[data-theme-preview="night-mail"] .composer:focus-within {
+  border-color: var(--night-mail-focus) !important;
+}
+
+/* Below 1200px the inspector floats over the content. */
+@media (width < 1200px) {
+  :root[data-theme-preview="night-mail"] .app-shell .sp-body,
+  :root[data-theme-preview="night-mail"] .app-shell.is-right-open .sp-body {
+    grid-template-columns: var(--left-w) minmax(0, 1fr);
+  }
+
+  :root[data-theme-preview="night-mail"] .app-shell .sp-right {
+    position: absolute;
+    grid-column: auto;
+    grid-row: auto;
+    top: var(--night-mail-overlay-top, 56px);
+    right: 0;
+    bottom: var(--night-mail-overlay-bottom, 0px);
+    z-index: 20;
+    width: min(var(--night-mail-inspector), 100%);
+    box-sizing: border-box;
+    box-shadow: var(--dlb-shadow-float);
+  }
+
+  /* Leave the composer and its destination picker reachable under the overlay. */
+  :root[data-theme-preview="night-mail"]
+    .app-shell.is-right-open
+    .sp-body:has(.composer-dock) {
+    --night-mail-overlay-bottom: 128px;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell.is-right-open
+    .sp-body:has(.dlb-working-strip) {
+    --night-mail-overlay-bottom: 184px;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell.is-right-open
+    .sp-body:has(.sp-main.is-computer-main) {
+    --night-mail-overlay-top: 0px;
+    --night-mail-overlay-bottom: 0px;
+  }
+
+  :root[data-theme-preview="night-mail"] .app-shell .night-mail-resize {
+    display: none;
+  }
+
+  /* Keep the settings column clear of the overlay. */
+  :root[data-theme-preview="night-mail"]
+    .app-shell.is-right-open
+    .sp-main
+    > .dlb-settings-drawer {
+    width: min(var(--night-mail-measure), calc(100% - var(--night-mail-inspector))) !important;
+    margin-right: var(--night-mail-inspector);
+  }
+}
+
+/* Keep navigation expanded down to 960px, past the default 1024px sidebar collapse. */
+@media (960px <= width < 1024px) {
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) {
+    align-items: stretch;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .sp-left
+    > .duo-sb:not(.is-collapsed)
+    :is(.duo-sb-brand-copy, .duo-sb-search, .duo-sb-bot-copy, .duo-sb-account-copy) {
+    display: flex !important;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) .duo-sb-nav-label {
+    display: inline !important;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) .duo-sb-empty {
+    display: grid !important;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) .duo-sb-bot-delete {
+    display: inline-flex !important;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) .duo-sb-nav-btn {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 0 var(--night-mail-space-3);
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) .duo-sb-bot {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb:not(.is-collapsed) .duo-sb-account {
+    width: 100%;
+    justify-content: flex-start;
+    padding: var(--night-mail-space-2);
+  }
+}
+
+/* Below 960px navigation collapses to a compact rail. */
+@media (width < 960px) {
+  :root[data-theme-preview="night-mail"] .app-shell .sp-body {
+    --left-w: var(--night-mail-rail-compact);
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .sp-resize--left {
+    display: none;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb {
+    align-items: center;
+    padding-inline: var(--night-mail-space-2) !important;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb .duo-sb-top {
+    flex-direction: column;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .sp-left
+    > .duo-sb
+    :is(
+      .duo-sb-brand-copy,
+      .duo-sb-more-chevron,
+      .duo-sb-filters,
+      .duo-sb-search,
+      .sp-overline,
+      .duo-sb-chat-group-label,
+      .duo-sb-bot-copy,
+      .duo-sb-bot-delete,
+      .duo-sb-empty,
+      .duo-sb-account-copy
+    ) {
+    display: none !important;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb .duo-sb-nav-label {
+    display: block !important;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .sp-left
+    > .duo-sb
+    :is(.duo-sb-nav-btn, .duo-sb-bot, .duo-sb-account) {
+    width: var(--night-mail-space-7);
+    justify-content: center;
+    padding: 0 !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .sp-left
+    > .duo-sb
+    :is(.duo-sb-section-head, .duo-sb-bot-row) {
+    justify-content: center;
+  }
+
+  :root[data-theme-preview="night-mail"] .sp-left > .duo-sb .duo-sb-account-dot {
+    position: absolute;
+    top: var(--night-mail-space-1);
+    right: var(--night-mail-space-1);
+  }
+
+  /* The compact rail opens as a drawer over the content. */
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left {
+    position: absolute;
+    grid-column: auto;
+    grid-row: auto;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 21;
+    width: min(var(--night-mail-rail), 100%);
+    box-sizing: border-box;
+    box-shadow: var(--dlb-shadow-float);
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb {
+    align-items: stretch;
+    padding-inline: var(--night-mail-space-3) !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-top {
+    flex-direction: row;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    :is(.duo-sb-brand-copy, .duo-sb-search, .duo-sb-bot-copy, .duo-sb-account-copy) {
+    display: flex !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    :is(.duo-sb-more-chevron, .duo-sb-filters, .duo-sb-chat-group-label) {
+    display: block !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .sp-overline {
+    display: inline !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-bot-delete {
+    display: inline-flex !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-empty {
+    display: grid !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    :is(.duo-sb-nav-btn, .duo-sb-bot, .duo-sb-account) {
+    width: 100%;
+    justify-content: flex-start;
+    padding: var(--night-mail-space-1) var(--night-mail-space-2) !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-section-head {
+    justify-content: space-between;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-bot-row {
+    justify-content: flex-start;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell:is([data-night-mail-nav="open"], :has(.sp-left :focus-visible)):not(
+      .is-sidebar-collapsed
+    )
+    .sp-left
+    > .duo-sb
+    .duo-sb-account-dot {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-preview="night-mail"] {
+    --night-mail-motion: 0ms;
+  }
+
+  :root[data-theme-preview="night-mail"] .app-shell .sp-body,
+  :root[data-theme-preview="night-mail"] .app-shell .sp-right,
+  :root[data-theme-preview="night-mail"] .composer,
+  :root[data-theme-preview="night-mail"] .composer.is-multiline {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  :root[data-theme-preview="night-mail"]
+    .app-shell
+    :is(button, input, select, textarea, .rt-TextFieldRoot, .rt-SelectTrigger, .duo-sb-search) {
+    transition: none !important;
+  }
+}

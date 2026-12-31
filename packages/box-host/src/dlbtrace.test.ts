@@ -2,7 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportDlbTrace, importDlbTrace, replayTrace, scanTraceForSecrets } from "./dlbtrace.ts";
+import {
+  exportDlbTrace,
+  formatTraceTimeline,
+  importDlbTrace,
+  importDlbTraceBytes,
+  releaseMeasurements,
+  replayTrace,
+  scanTraceForSecrets,
+  traceFromBundle,
+  validateTraceBundle,
+} from "./dlbtrace.ts";
 import { decodePngRgba, encodePngRgba } from "./png-codec.ts";
 import { RunTrace } from "./run-trace.ts";
 import { decodeZip, encodeZip } from "./zip-codec.ts";
@@ -95,6 +105,102 @@ describe(".dlbtrace.zip export/import", () => {
     expect(zipBytes.subarray(0, 2).toString("utf8")).toBe("PK");
   });
 
+  test("replay identifies the answering session, shadow proposal, and verified effect", async () => {
+    dir = await mkdtemp(join(tmpdir(), "dlbtrace-decision-"));
+    const path = join(dir, "decision.dlbtrace.zip");
+    const trace = new RunTrace("run-decision", "find INV-085");
+    trace.noteInferenceDecision({
+      selectedProviderId: "xai",
+      answeredBy: "google",
+      estimatedTokens: 800,
+      rankedProviderIds: ["xai", "google"],
+      skipped: [{ providerId: "xai", code: "timeout", detail: "first event timed out" }],
+      selectedSessionId: "xai:grok-4.3@main",
+      rankedSessionIds: ["xai:grok-4.3@main", "google:gemini-3.8-flash@main"],
+      answeredSessionId: "google:gemini-3.8-flash@main",
+      attemptedSessionIds: ["xai:grok-4.3@main", "google:gemini-3.8-flash@main"],
+    });
+    trace.noteTaskRevision({
+      version: 2,
+      taskId: "task-1",
+      runId: "run-decision",
+      originalRequest: "find INV-084",
+      revision: 1,
+      destination: { kind: "host", machineId: "pc-1" },
+      destinationSource: "explicit",
+      allowedScope: { apps: [], domains: [], actions: [], tools: ["HostComputer"] },
+      successConditions: ["required results verified"],
+      forbiddenActions: [],
+      corrections: [],
+      budgets: { remainingTimeMs: 60_000, remainingSteps: 20, remainingCostUsd: 0 },
+    });
+    await exportDlbTrace(
+      {
+        trace,
+        steps: [
+          {
+            action: { action: "click", mark: 7 },
+            outcome: { ok: true, status: "clicked" },
+            timings: { capture_ms: 1, uia_ms: 1, ttft_ms: 1, exec_ms: 1 },
+            decisionApi: {
+              shadowDecision: {
+                version: 2,
+                decisionId: "dec-1",
+                stepId: "run-decision:1",
+                revision: 1,
+                operation: { kind: "act", action: "click", args: { mark: 7 } },
+                target: { observationId: "obs-1", kind: "mark", ref: "7" },
+                observationId: "obs-1",
+                reasonCode: "shadow_proposal",
+                expectedResult: "verify click",
+                deadline: 1_700_000_000_000,
+                recovery: "reread",
+              },
+              decision: {
+                version: 2,
+                decisionId: "dec-2",
+                stepId: "run-decision:1",
+                revision: 1,
+                operation: { kind: "act", action: "type", args: { text: "INV-085" } },
+                target: { observationId: "obs-1", kind: "action", ref: "type" },
+                observationId: "obs-1",
+                reasonCode: "dispatched",
+                expectedResult: "verify type",
+                deadline: 1_700_000_000_000,
+                recovery: "reread",
+              },
+              result: {
+                version: 2,
+                actionId: "act-1",
+                inputIssued: true,
+                observedEffect: { status: "verified", detail: "intended effect observed" },
+                beforeEvidence: "obs-1",
+                afterEvidence: "obs-2",
+                failureClass: "none",
+                timing: { startedAt: 10, endedAt: 40, durationMs: 30 },
+                controlOwner: "bot",
+              },
+            },
+          },
+        ],
+      },
+      path,
+    );
+    const imported = await importDlbTrace(path);
+    expect(imported.steps[0]?.decisionRoute?.answeredSessionId).toBe(
+      "google:gemini-3.8-flash@main",
+    );
+    expect(imported.steps[0]?.decisionApi?.shadowDecision?.operation.action).toBe("click");
+    expect(imported.steps[0]?.decisionApi?.result?.observedEffect.status).toBe("verified");
+    expect(imported.taskRevisions?.[0]?.revision).toBe(1);
+    const replay = await replayTrace(path, { print: false });
+    expect(replay.timeline).toContain("answered google:gemini-3.8-flash@main");
+    expect(replay.timeline).toContain("shadow click");
+    expect(replay.timeline).toContain("differed shadow click vs dispatched type");
+    expect(replay.timeline).toContain("effect verified after obs-2");
+    expect(replay.timeline).toContain("skipped xai:timeout");
+  });
+
   test("fails closed when a secret is injected into an exported bundle", async () => {
     dir = await mkdtemp(join(tmpdir(), "dlbtrace-leak-"));
     const path = join(dir, "leak.dlbtrace.zip");
@@ -131,5 +237,231 @@ describe("png codec", () => {
     const decoded = decodePngRgba(png);
     expect(decoded.width).toBe(4);
     expect(decoded.pixels[0]).toBe(90);
+  });
+});
+
+describe("versioned trace timing", () => {
+  function measured() {
+    const trace = new RunTrace("run-real-7", "private prompt text");
+    trace.noteInference();
+    trace.noteInferenceDecision({
+      selectedProviderId: "xai",
+      answeredBy: "xai",
+      estimatedTokens: 10,
+      rankedProviderIds: ["xai"],
+      skipped: [],
+      answeredSessionId: "xai:grok-4.3@main",
+      attemptedSessionIds: ["xai:grok-4.3@main"],
+    });
+    trace.noteTool("HostComputer", 300, {
+      timingVersion: 2,
+      stepIndex: 4,
+      action: "click",
+      outcome: "ok",
+      roundTripMs: 300,
+      desktopMs: 300,
+      modelCalls: 0,
+      grounding: "cdp",
+      grounding_tier: 2,
+      desktop: { version: 2, totalMs: 300, stages: { uia: 140, ocr: 180 }, mechanism: "cdp" },
+    });
+    trace.noteTool("SearchWeb", 80, {
+      timingVersion: 2,
+      stepIndex: 6,
+      outcome: "timeout",
+      reason: "timeout",
+      modelCalls: 1,
+      inferenceMs: 500,
+      firstUsableMs: 200,
+      ttft_ms: 120,
+      models: [
+        {
+          stage: "planning",
+          outcome: "ok",
+          streaming: true,
+          inferenceMs: 500,
+          ttftMs: 120,
+          firstUsableMs: 200,
+          providerId: "xai",
+          model: "grok-4.3",
+          sessionId: "xai:grok-4.3@main",
+        },
+      ],
+    });
+    trace.noteTool("HostComputer", 0, { timingVersion: 2, stepIndex: 9, outcome: "cancelled" });
+    trace.restoreTurnTiming({
+      totalMs: 1200,
+      modelCallCount: 1,
+      timeToFirstTokenMs: null,
+      browserColdStartMs: null,
+      turn: {
+        wallMs: 1200,
+        outcome: "cancelled",
+        modelCalls: 1,
+        inferenceMs: 500,
+        spans: [
+          {
+            seq: 1,
+            stage: "planning",
+            startMs: 0,
+            durationMs: 500,
+            outcome: "ok",
+            toolSeq: 2,
+            model: {
+              streaming: true,
+              inferenceMs: 500,
+              ttftMs: 120,
+              firstUsableMs: 200,
+              sessionId: "xai:grok-4.3@main",
+            },
+          },
+          { seq: 2, stage: "dispatch", startMs: 500, durationMs: 300, outcome: "ok", toolSeq: 1 },
+        ],
+      },
+    });
+    return trace;
+  }
+
+  test("preserves the run, order, outcomes and wall time", async () => {
+    const trace = measured();
+    const { bytes } = await exportDlbTrace({ trace });
+    const bundle = importDlbTraceBytes(bytes);
+    expect(validateTraceBundle(bundle)).toEqual([]);
+    expect(bundle.manifest.runId).toBe("run-real-7");
+    expect(bundle.manifest.timing).toMatchObject({ version: 2, source: "measured", totalMs: 1200 });
+    expect(bundle.steps.map((s) => s.measurement?.seq)).toEqual([1, 2, 3]);
+    expect(bundle.steps.map((s) => s.measurement?.stepIndex)).toEqual([4, 6, 9]);
+    expect(bundle.steps.map((s) => s.outcome.status)).toEqual(["ok", "timeout", "cancelled"]);
+    expect(bundle.steps[1]?.outcome.ok).toBe(false);
+    // A model-free step must not borrow another step's route.
+    expect(bundle.steps[0]?.decisionRoute).toBeNull();
+    expect(bundle.steps[1]?.decisionRoute?.answeredSessionId).toBe("xai:grok-4.3@main");
+    expect(bundle.steps[2]?.decisionRoute).toBeNull();
+    expect(bundle.manifest.summary.stages.wall_ms).toEqual({ median: 80, p95: 300, count: 3 });
+    expect(bundle.manifest.summary.stages.ttft_ms.count).toBe(1);
+    expect(bundle.manifest.summary.stages.turn?.dispatch?.median).toBe(300);
+
+    const restored = traceFromBundle(bundle);
+    expect(restored.runId).toBe("run-real-7");
+    expect(restored.snapshot()).toEqual(trace.snapshot());
+    const again = await exportDlbTrace({ trace: restored });
+    expect(again.bundle.steps).toEqual(bundle.steps);
+  });
+
+  test("the timeline shows wall time and marks unknown samples", async () => {
+    const { bundle } = await exportDlbTrace({ trace: measured() });
+    const text = formatTraceTimeline(bundle);
+    expect(text).toContain("timing v2");
+    expect(text).toContain("wall 300ms");
+    expect(text).toContain("uia 140ms");
+    expect(text).toContain("ocr 180ms");
+    expect(text).toContain("mechanism cdp");
+    expect(text).toContain("xai:grok-4.3@main");
+    expect(text).toContain("timeout");
+    expect(text).toContain("unknown");
+    expect(text).not.toContain("620ms");
+  });
+
+  test("a partial export is marked and excluded from release measurements", async () => {
+    const { bytes } = await exportDlbTrace({ trace: measured(), maxSteps: 2 });
+    const bundle = importDlbTraceBytes(bytes);
+    expect(validateTraceBundle(bundle)).toEqual([]);
+    expect(bundle.steps).toHaveLength(2);
+    expect(bundle.manifest.timing).toMatchObject({ partial: true, droppedSteps: 1 });
+    expect(formatTraceTimeline(bundle)).toContain("partial");
+    const release = releaseMeasurements(bundle);
+    expect(release.steps).toEqual([]);
+    expect(release.excluded.partial).toBe(2);
+    expect(releaseMeasurements(bundle, { allowPartial: true }).steps).toHaveLength(2);
+    const again = await exportDlbTrace({ trace: traceFromBundle(bundle) });
+    expect(again.bundle.manifest.timing).toMatchObject({ partial: true, droppedSteps: 1 });
+  });
+
+  test("an export missing spans keeps them unknown", async () => {
+    const trace = new RunTrace("run-sparse", "p");
+    trace.noteTool("HostComputer", 25, { timingVersion: 2 });
+    const { bundle } = await exportDlbTrace({ trace, partial: true });
+    expect(bundle.manifest.timing?.partial).toBe(true);
+    expect(bundle.manifest.summary.stages.round_trip_ms).toEqual({ median: null, p95: null, count: 0 });
+    expect(bundle.steps[0]?.measurement?.roundTripMs).toBeUndefined();
+    expect(formatTraceTimeline(bundle)).toContain("round trip unknown");
+  });
+
+  test("legacy bundles import as v1 without summing nested time", async () => {
+    const trace = new RunTrace("run-old", "old");
+    const { bundle } = await exportDlbTrace({
+      trace,
+      steps: [{ action: { tool: "HostComputer" }, timings: { capture_ms: 100, uia_ms: 80, ttft_ms: 50, exec_ms: 300 } }],
+    });
+    expect(bundle.steps[0]?.timingVersion).toBe(1);
+    // Strip the markers to mimic a bundle written before versioning.
+    const { timing: _t, ...manifest } = bundle.manifest;
+    const old = {
+      ...bundle,
+      manifest,
+      steps: bundle.steps.map(({ timingVersion: _v, timingSource: _s, measurement: _m, ...rest }) => rest),
+    };
+    const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+    const imported = importDlbTraceBytes(
+      encodeZip([
+        { name: "manifest.json", data: enc(old.manifest) },
+        { name: "steps.jsonl", data: enc(old.steps[0]) },
+      ]),
+    );
+    expect(validateTraceBundle(imported)).toEqual([]);
+    const step = traceFromBundle(imported).snapshot().steps[0];
+    expect(step).toMatchObject({ timingVersion: 1, timingSource: "legacy", durationMs: 300, exec_ms: 300 });
+    const release = releaseMeasurements(imported);
+    expect(release.steps).toEqual([]);
+    expect(release.excluded.legacy).toBe(1);
+    expect(formatTraceTimeline(imported)).toContain("timing v1");
+  });
+
+  test("synthetic aggregates are excluded even when they claim v2", async () => {
+    const { bundle } = await exportDlbTrace({ trace: measured(), timingSource: "synthetic" });
+    const release = releaseMeasurements(bundle);
+    expect(release.steps).toEqual([]);
+    expect(release.excluded.synthetic).toBe(3);
+    const real = releaseMeasurements((await exportDlbTrace({ trace: measured() })).bundle);
+    expect(real.steps).toHaveLength(3);
+    expect(real.turn?.wallMs).toBe(1200);
+    expect(real.stages.wall_ms?.count).toBe(3);
+  });
+
+  test("measurements are sanitized and scanned for secrets", async () => {
+    const { bundle } = await exportDlbTrace({
+      trace: new RunTrace("run-s", "p"),
+      performanceOnly: true,
+      taskPrompt: "do not export this",
+      steps: [
+        {
+          prompt: "do not export this",
+          args: { text: "typed value" },
+          action: { tool: "HostComputer", text: "typed value" },
+          outcome: { ok: true, status: "ok", detail: "ocr detail" },
+          measurement: {
+            tool: "HostComputer",
+            durationMs: 10,
+            browserEnsureMs: null,
+            timingVersion: 2,
+            reason: "password:hunter2",
+            screenText: "ocr detail",
+          } as never,
+        },
+      ],
+    });
+    expect(scanTraceForSecrets(bundle)).toEqual([]);
+    const text = JSON.stringify(bundle);
+    for (const leak of ["do not export", "typed value", "ocr detail", "hunter2"]) {
+      expect(text).not.toContain(leak);
+    }
+    const leaked = {
+      ...bundle,
+      steps: bundle.steps.map((s) => ({
+        ...s,
+        measurement: { ...s.measurement, reason: "password=hunter2" },
+      })),
+    } as typeof bundle;
+    expect(scanTraceForSecrets(leaked)).toEqual(["steps.jsonl#1"]);
   });
 });

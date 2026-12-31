@@ -1,0 +1,11 @@
+{
+  "id": "early-drag",
+  "title": "Early drag press",
+  "source": "packages/tools/src/host-computer.ts",
+  "driverSource": "packages/desktop/src/host-driver.ts",
+  "screen": { "width": 1280, "height": 720 },
+  "cursor": { "x": 40, "y": 40 },
+  "from": { "x": 640, "y": 360 },
+  "to": { "x": 1000, "y": 600 },
+  "speeds": ["fast", "visible"]
+}

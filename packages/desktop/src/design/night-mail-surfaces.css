@@ -1,0 +1,447 @@
+/*
+  Night Mail presentation for the shell, files, settings, onboarding and companion.
+  Inert unless the root element has data-theme-preview="night-mail".
+*/
+
+:root[data-theme-preview="night-mail"][data-night-mail-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme-preview="night-mail"][data-night-mail-mode="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme-preview="night-mail"] .radix-themes {
+  --accent-contrast: var(--night-mail-signal-ink);
+  --accent-indicator: var(--night-mail-signal);
+  --accent-track: var(--night-mail-signal);
+  --accent-9: var(--night-mail-signal);
+  --accent-10: var(--accent-hover);
+  --accent-11: var(--night-mail-signal);
+  --default-font-family: var(--night-mail-font);
+  --code-font-family: var(--night-mail-font-mono);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell {
+  font-family: var(--night-mail-font);
+  font-size: var(--night-mail-type-control);
+  line-height: var(--night-mail-line-control);
+  color: var(--night-mail-text);
+}
+
+/* Shell surfaces. */
+:root[data-theme-preview="night-mail"] .app-shell .sp-left,
+:root[data-theme-preview="night-mail"] .app-shell .sp-right {
+  background: var(--night-mail-bg) !important;
+  border-color: var(--night-mail-hairline);
+  backdrop-filter: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .sp-left {
+  box-shadow: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .sp-main {
+  background: var(--night-mail-surface) !important;
+  border-color: var(--night-mail-hairline);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .sp-main-header {
+  background: var(--night-mail-surface) !important;
+  border-bottom-color: var(--night-mail-hairline) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell :is(.messages, .duo-sb) {
+  background-color: transparent !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .sp-now {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--night-mail-bg) !important;
+  color: var(--night-mail-text);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .sp-agent-card {
+  background: transparent;
+  border-color: var(--night-mail-hairline);
+}
+
+/* Chat. */
+:root[data-theme-preview="night-mail"] .app-shell .message-content {
+  font-family: var(--night-mail-font);
+  font-size: var(--night-mail-type-chat) !important;
+  line-height: var(--night-mail-line-chat) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .message.user .message-bubble {
+  background: var(--night-mail-raised) !important;
+  border: 1px solid var(--night-mail-hairline) !important;
+  border-radius: var(--night-mail-radius-composer) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .message.assistant .message-bubble {
+  background: transparent !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .composer-dock::before {
+  background: linear-gradient(180deg, transparent, var(--night-mail-surface));
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .composer {
+  background: var(--night-mail-raised) !important;
+  border-color: var(--night-mail-hairline-strong) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .composer textarea {
+  font-family: var(--night-mail-font);
+  font-size: var(--night-mail-type-chat) !important;
+  line-height: var(--night-mail-line-chat) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .composer:focus-within {
+  border-color: var(--night-mail-focus) !important;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell :is(.dlb-chat-empty h1, .dlb-settings-drawer h2, .dlb-onboarding h2) {
+  font-family: var(--night-mail-font);
+  font-size: var(--night-mail-type-title);
+  line-height: var(--night-mail-line-title);
+  letter-spacing: 0;
+}
+
+:root[data-theme-preview="night-mail"]
+  .app-shell
+  :is(code, kbd, pre, .chat-status, .live-step-time, .aos-tool-duration, .inspector-run-meta, .dlb-waterfall) {
+  font-family: var(--night-mail-font-mono);
+}
+
+/* Controls. */
+:root[data-theme-preview="night-mail"]
+  .app-shell
+  :is(.dlb-settings-group > button, .dlb-mode-toggle button, .dlb-pro-toggle button) {
+  min-height: 32px;
+  padding: var(--night-mail-space-1) var(--night-mail-space-3);
+  border: 1px solid var(--night-mail-hairline-strong);
+  background: transparent;
+  color: var(--night-mail-text);
+  font: inherit;
+  font-size: var(--night-mail-type-control);
+  line-height: var(--night-mail-line-control);
+  cursor: pointer;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-group > button {
+  border-color: transparent;
+  background: var(--night-mail-signal);
+  color: var(--night-mail-signal-ink);
+}
+
+:root[data-theme-preview="night-mail"]
+  .app-shell
+  :is(.dlb-mode-toggle button.is-selected, .dlb-file-pill.is-selected, .dlb-layer-tabs button.is-selected) {
+  background: var(--night-mail-selected);
+  color: var(--night-mail-text);
+  box-shadow: inset 0 0 0 1px var(--night-mail-signal);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell input:is([type="checkbox"], [type="radio"], [type="range"]) {
+  accent-color: var(--night-mail-signal);
+}
+
+/* Stop and destructive actions use the wax-seal red. */
+:root[data-theme-preview="night-mail"] .composer-footer button.primary.is-stop,
+:root[data-theme-preview="night-mail"] .composer-footer button.primary.is-stop:hover:not(:disabled) {
+  background: var(--night-mail-stop) !important;
+  color: var(--night-mail-stop-ink) !important;
+}
+
+:root[data-theme-preview="night-mail"] .composer-footer button.primary.is-stop .glyph {
+  color: var(--night-mail-stop-ink) !important;
+}
+
+:root[data-theme-preview="night-mail"]
+  :is(.stop-button, button.danger, button.danger-quiet, .is-danger, [data-destructive="true"], .inspector-run .inspector-run-actions button:last-child) {
+  color: var(--night-mail-stop) !important;
+}
+
+:root[data-theme-preview="night-mail"]
+  :is(.stop-button, button.danger, button.danger-quiet, .is-danger, [data-destructive="true"], .inspector-run .inspector-run-actions button:last-child):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--night-mail-stop) 14%, transparent) !important;
+  color: var(--night-mail-stop) !important;
+}
+
+:root[data-theme-preview="night-mail"] .rt-Button[data-accent-color="red"],
+:root[data-theme-preview="night-mail"] .rt-DropdownMenuItem[data-accent-color="red"] {
+  --accent-9: var(--night-mail-stop);
+  --accent-10: var(--night-mail-stop);
+  --accent-11: var(--night-mail-stop);
+  --accent-contrast: var(--night-mail-stop-ink);
+}
+
+/* Ownership and destination. */
+:root[data-theme-preview="night-mail"] .app-shell .dlb-working-strip {
+  background: var(--night-mail-raised);
+  border-radius: var(--night-mail-radius-control);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-working-dot {
+  background: var(--night-mail-signal);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell button.dlb-destination-choice.is-selected {
+  background: var(--night-mail-selected);
+  box-shadow: inset 0 0 0 1px var(--night-mail-signal);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-evidence-cells > div.is-highlighted {
+  box-shadow: inset 0 0 0 1px var(--night-mail-signal);
+}
+
+/* Settings. */
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-drawer {
+  width: min(var(--night-mail-measure), 100%) !important;
+  max-width: var(--night-mail-measure);
+  gap: var(--night-mail-space-6);
+  overflow: auto;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-drawer > header h2 {
+  margin: 0 0 var(--night-mail-space-2);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-group {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-group h3 {
+  font-size: var(--night-mail-type-chat);
+  line-height: var(--night-mail-line-chat);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-group :is(label, p),
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-hint {
+  color: var(--night-mail-text-secondary);
+  font-size: var(--night-mail-type-control);
+  line-height: var(--night-mail-line-control);
+}
+
+:root[data-theme-preview="night-mail"]
+  .app-shell
+  .dlb-settings-group
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) {
+  border-color: var(--night-mail-hairline-strong);
+  background: var(--night-mail-raised);
+  color: var(--night-mail-text);
+  font: inherit;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-group label.skill-approval-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--night-mail-space-2);
+  color: var(--night-mail-text);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-settings-group input[type="checkbox"] {
+  min-height: 0;
+  padding: 0;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .theme-toggle {
+  margin-bottom: var(--night-mail-space-4);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .theme-toggle-option.is-active {
+  background: var(--night-mail-selected);
+  color: var(--night-mail-text);
+  box-shadow: inset 0 0 0 1px var(--night-mail-signal);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-pro-panel {
+  gap: var(--night-mail-space-5);
+}
+
+/* Files. */
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-library {
+  gap: var(--night-mail-space-3);
+  color: var(--night-mail-text);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-search input {
+  border: 1px solid var(--night-mail-hairline-strong);
+  background: var(--night-mail-raised);
+  color: var(--night-mail-text);
+  font-size: var(--night-mail-type-control);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-filters {
+  gap: var(--night-mail-space-1);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-pill {
+  padding: var(--night-mail-space-1) var(--night-mail-space-2);
+  font-size: var(--night-mail-type-caption);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-card {
+  padding: var(--night-mail-space-2) var(--night-mail-space-1);
+  box-sizing: border-box;
+  border-bottom-color: var(--night-mail-hairline);
+  box-shadow: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-card:hover {
+  background: var(--night-mail-hover);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-thumb {
+  border-radius: var(--night-mail-radius-control);
+  background: var(--night-mail-raised);
+  color: var(--night-mail-text-secondary);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-card[data-kind="code"] .dlb-file-copy strong {
+  font-family: var(--night-mail-font-mono);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-copy strong {
+  font-size: var(--night-mail-type-control);
+  font-weight: var(--dlb-weight-medium);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-copy span {
+  color: var(--night-mail-text-secondary);
+  font-size: var(--night-mail-type-caption);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-actions button {
+  width: 24px;
+  height: 28px;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-file-preview {
+  box-shadow: none;
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-drop-overlay {
+  border: 1px dashed var(--night-mail-signal);
+  border-radius: var(--night-mail-radius-composer);
+  background: color-mix(in srgb, var(--night-mail-bg) 60%, transparent);
+  transition: opacity var(--night-mail-motion) var(--night-mail-ease);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .dlb-drop-overlay-card {
+  background: var(--night-mail-raised);
+  box-shadow: var(--dlb-shadow-float);
+}
+
+:root[data-theme-preview="night-mail"] .app-shell .artifact-panel {
+  background: var(--night-mail-surface);
+  color: var(--night-mail-text);
+  border-color: var(--night-mail-hairline);
+}
+
+/* Onboarding. */
+:root[data-theme-preview="night-mail"] .onboarding-gate {
+  background: color-mix(in srgb, var(--night-mail-bg) 80%, transparent);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding {
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: var(--night-mail-space-6);
+  border: 1px solid var(--night-mail-hairline-strong);
+  border-radius: var(--night-mail-radius-composer);
+  background: var(--night-mail-surface);
+  color: var(--night-mail-text);
+  box-shadow: var(--dlb-shadow-float);
+  backdrop-filter: none;
+  font-family: var(--night-mail-font);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .onboarding-step {
+  display: flex;
+  align-items: center;
+  gap: var(--night-mail-space-2);
+  color: var(--night-mail-signal);
+  font-size: var(--night-mail-type-caption);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .onboarding-step::before {
+  content: "";
+  width: var(--night-mail-space-5);
+  height: var(--night-mail-signal-width);
+  background: var(--night-mail-signal);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding p {
+  font-size: var(--night-mail-type-control);
+  line-height: var(--night-mail-line-control);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .onboarding-quiet,
+:root[data-theme-preview="night-mail"] .dlb-onboarding .onboarding-skip {
+  color: var(--night-mail-text-secondary) !important;
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .dlb-soft-card {
+  border-color: var(--night-mail-hairline);
+  border-radius: var(--night-mail-radius-control);
+  background: var(--night-mail-raised);
+  box-shadow: none;
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .dlb-choice.is-selected {
+  border-color: var(--night-mail-signal);
+  background: var(--night-mail-selected);
+  box-shadow: inset var(--night-mail-signal-width) 0 0 var(--night-mail-signal);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding button.is-primary {
+  background: var(--night-mail-signal);
+  color: var(--night-mail-signal-ink);
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .onboarding-error {
+  color: var(--night-mail-awaiting) !important;
+}
+
+:root[data-theme-preview="night-mail"] .dlb-onboarding .dlb-test-run .dlb-live-dot {
+  background: var(--night-mail-signal);
+}
+
+/* Companion workspace. */
+:root[data-theme-preview="night-mail"] .app-shell .memory-view > .memory-entry {
+  background: var(--night-mail-raised) !important;
+  border-color: var(--night-mail-hairline);
+  border-radius: var(--night-mail-radius-control);
+}
+
+/* Floating menus. */
+:root[data-theme-preview="night-mail"] :is(.dlb-command-panel, .dlb-toast-host .toast, .rt-DialogContent, .rt-AlertDialogContent, .rt-DropdownMenuContent, .rt-SelectContent) {
+  background: var(--night-mail-raised);
+  color: var(--night-mail-text);
+  border-color: var(--night-mail-hairline-strong);
+  box-shadow: var(--dlb-shadow-float);
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme-preview="night-mail"] .app-shell :is(.dlb-drop-overlay, .dlb-settings-drawer, .message),
+  :root[data-theme-preview="night-mail"] .app-shell .chat-panel::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}

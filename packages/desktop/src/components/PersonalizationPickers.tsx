@@ -1,16 +1,13 @@
+import { LiveKitty } from "../pet/LiveKitty.tsx";
 import ultronCat from "../assets/ultron/ultron-cat.jpg";
 import {
   CHAT_BACKGROUNDS,
-  COMPANION_MARKS,
   PALETTES,
   type ChatBackgroundId,
-  type CompanionMarkId,
   type PaletteId,
 } from "../design/personalization.ts";
 import { BRAND_THEMES } from "../design/brand-themes.ts";
 import { useThemeMode } from "../theme.tsx";
-import { BrandMark } from "./BrandMark.tsx";
-import { CompanionMark } from "./CompanionMark.tsx";
 
 export function PersonalizationPickers() {
   const {
@@ -18,18 +15,12 @@ export function PersonalizationPickers() {
     setPalette,
     chatBackground,
     setChatBackground,
-    companionMark,
-    setCompanionMark,
     specialEditionActive,
     activateSpecialEdition,
     exitSpecialEditionTheme,
     brandTheme,
     setBrandTheme,
   } = useThemeMode();
-
-  const themeMarks = new Set(
-    BRAND_THEMES.find((theme) => theme.id === brandTheme)?.marks ?? [],
-  );
 
   return (
     <div className="persona-section">
@@ -42,7 +33,7 @@ export function PersonalizationPickers() {
             aria-selected={brandTheme === theme.id}
             onClick={() => setBrandTheme(theme.id)}
           >
-            <BrandMark theme={theme.id} size={36} />
+            <LiveKitty mood="idle" size={36} />
             <strong>{theme.label}</strong>
             <small>{theme.badge}</small>
           </button>
@@ -127,26 +118,6 @@ export function PersonalizationPickers() {
         </div>
       </div>
 
-      <div>
-        <span className="persona-block-label">Companion icon</span>
-        <div className="persona-grid" role="listbox" aria-label="Companion icon">
-          {COMPANION_MARKS.filter((option) => themeMarks.has(option.id)).map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="option"
-              aria-selected={companionMark === option.id}
-              className={`persona-tile${companionMark === option.id ? " is-active" : ""}`}
-              onClick={() => setCompanionMark(option.id as CompanionMarkId)}
-            >
-              <span className="persona-tile-preview persona-tile-preview--mark">
-                <CompanionMark id={option.id} size={28} className="kitty-mark" />
-              </span>
-              <span className="persona-tile-label">{option.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

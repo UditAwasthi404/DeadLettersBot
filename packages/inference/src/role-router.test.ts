@@ -52,8 +52,55 @@ describe("per-role provider routing", () => {
     };
     expect(resolveRoleRoute("intent", env).providerIds[0]).toBe("groq");
     expect(resolveRoleRoute("intent", env).models.groq).toBe("openai/gpt-oss-20b");
+    expect(resolveRoleRoute("intent", env).models.xai).toBe("grok-4.3");
     expect(resolveRoleRoute("verifier", env).providerIds[0]).toBe("xai");
     expect(resolveRoleRoute("main", env).providerIds[0]).toBe("xai");
+  });
+
+  test("assigns shared model settings only to the configured provider or role leader", () => {
+    const env = {
+      INFERENCE_PROVIDERS: "gemini,xai",
+      INFERENCE_MODEL: "chosen-main",
+      INFERENCE_EXECUTOR_MODEL: "chosen-executor",
+      AGENTOS_EXECUTOR_PROVIDER: "xai",
+      AGENTOS_MAIN_PROVIDER: "xai",
+    };
+    expect(resolveRoleRoute("main", env).models).toEqual({ google: "chosen-main", xai: "grok-4.3" });
+    expect(resolveRoleRoute("executor", env).models).toEqual({
+      google: "gemini-3.5-flash-lite",
+      xai: "chosen-executor",
+    });
+    expect(resolveRoleRoute("main", env, { pinnedProviderId: "google", pinnedModel: "pinned" }).models.google).toBe("pinned");
+  });
+
+  test("strict grok-4.7 pin keeps action decisions on that pair only", () => {
+    const env = {
+      INFERENCE_PROVIDERS: "google,groq,xai",
+      XAI_API_KEY: "x",
+      GEMINI_API_KEY: "g",
+      GROQ_API_KEY: "q",
+      XAI_MODEL: "grok-4.3",
+      AGENTOS_AUTO_ROUTE: "0",
+    };
+    const pin = { pinnedProviderId: "xai", pinnedModel: "grok-4.7" };
+    for (const role of ["main", "executor", "planner", "verifier"] as const) {
+      const route = resolveRoleRoute(role, env, pin);
+      expect(route.providerIds).toEqual(["xai"]);
+      expect(route.models).toEqual({ xai: "grok-4.7" });
+      expect(route.exclusive).toBe(true);
+      expect(route.requestedModel).toBe("grok-4.7");
+    }
+    const pool: ProviderFactory[] = [
+      { id: "google" } as ProviderFactory,
+      { id: "groq" } as ProviderFactory,
+      { id: "xai" } as ProviderFactory,
+    ];
+    expect(providersForRole(pool, resolveRoleRoute("executor", env, pin)).map((provider) => provider.id)).toEqual([
+      "xai",
+    ]);
+    expect(resolveRoleRoute("executor", env).providerIds[0]).toBe("groq");
+    expect(resolveRoleRoute("intent", env, pin).providerIds[0]).toBe("google");
+    expect(resolveRoleRoute("intent", env, pin).models.google).toBe("gemini-3.5-flash-lite");
   });
 
   test("orders factories to match the role route", () => {

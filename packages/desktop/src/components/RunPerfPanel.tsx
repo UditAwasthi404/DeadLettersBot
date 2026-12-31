@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDisclosure } from "../design/motion.ts";
 import { type ClientRunRecord, formatDuration, perfPanelEnabled } from "../run-timing.ts";
 
 type RunPerfPanelProps = {
@@ -9,8 +10,9 @@ type RunPerfPanelProps = {
 export function RunPerfPanel({ live, history }: RunPerfPanelProps) {
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
-  if (hidden || !perfPanelEnabled()) return null;
   const shown = live ?? history[history.length - 1] ?? null;
+  const body = useDisclosure(open && shown !== null);
+  if (hidden || !perfPanelEnabled()) return null;
   const label = shown ? `${shown.status} · ${formatDuration(shown.totalMs)}` : "No run yet";
 
   return (
@@ -18,8 +20,8 @@ export function RunPerfPanel({ live, history }: RunPerfPanelProps) {
       <button type="button" className="run-perf-toggle" onClick={() => setOpen((value) => !value)}>
         {label}
       </button>
-      {open && shown ? (
-        <div className="run-perf-body">
+      {body.mounted && shown ? (
+        <div className="run-perf-body" ref={body.ref}>
           <p className="run-perf-prompt">{shown.promptPreview || "Empty prompt"}</p>
           <dl>
             <div>
@@ -42,6 +44,10 @@ export function RunPerfPanel({ live, history }: RunPerfPanelProps) {
               <dt>Total</dt>
               <dd>{formatDuration(shown.totalMs)}</dd>
             </div>
+            <div>
+              <dt>Cost</dt>
+              <dd>unknown</dd>
+            </div>
           </dl>
           {shown.steps.length > 0 ? (
             <ol>
@@ -51,6 +57,14 @@ export function RunPerfPanel({ live, history }: RunPerfPanelProps) {
                   {step.browserEnsureMs != null
                     ? ` · boot ${formatDuration(step.browserEnsureMs)}`
                     : ""}
+                  {step.models?.[0]?.resolvedModel || step.models?.[0]?.model
+                    ? ` · ${step.models[0].resolvedProviderId ?? step.models[0].providerId ?? "model"} ${step.models[0].resolvedModel ?? step.models[0].model}`
+                    : ""}
+                  {step.models?.[0]?.requestedModel &&
+                  step.models[0].requestedModel !== (step.models[0].resolvedModel ?? step.models[0].model)
+                    ? ` · asked ${step.models[0].requestedModel}`
+                    : ""}
+                  {step.models?.[0]?.fallbackReason ? ` · ${step.models[0].fallbackReason}` : ""}
                 </li>
               ))}
             </ol>

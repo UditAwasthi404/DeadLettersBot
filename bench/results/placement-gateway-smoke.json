@@ -1,0 +1,9 @@
+{
+  "recordedAt": "2026-12-31T15:21:04.620Z",
+  "placementStatus": 200,
+  "cloudVmAvailable": false,
+  "jobCompletedAfterDetach": true,
+  "clientAttached": false,
+  "ms": 3837,
+  "azureDeployed": false
+}

@@ -1,0 +1,522 @@
+@import "./frosted-tokens.css";
+
+/*
+  Frosted look. Loaded last so it wins over Night Mail and the transparent-window veil.
+  The approved layout is one bot button, the chat, and the status rail.
+*/
+
+html[data-look="frosted"],
+html[data-look="frosted"] body,
+html[data-look="frosted"] #root,
+html[data-look="frosted"] .radix-themes {
+  background: var(--frost-desk) !important;
+  background-color: var(--frost-desk) !important;
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] {
+  --font-scale: 1;
+  --text-primary: var(--frost-slate);
+  --text-secondary: var(--frost-muted);
+  --text-base: var(--frost-slate);
+  --dlb-composer-max: 100%;
+  --composer-max: 100%;
+  --size-chat-max: 100%;
+}
+
+html[data-look="frosted"],
+html[data-look="frosted"] body {
+  overflow: hidden;
+  height: 100%;
+}
+
+:root[data-look="frosted"] .app-shell {
+  position: fixed;
+  inset: 16px;
+  margin: 0;
+  width: auto;
+  height: auto;
+  padding: 0 !important;
+  grid-template-rows: minmax(0, 1fr);
+  border-radius: 18px;
+  border: 1px solid var(--frost-rim);
+  overflow: hidden;
+  color: var(--frost-slate);
+  font-family: "Figtree Variable", Figtree, "Segoe UI", sans-serif;
+  background:
+    radial-gradient(1100px 700px at 50% 38%, rgba(214, 223, 233, 0.9), transparent 70%),
+    linear-gradient(160deg, var(--frost-surface-b) 0%, var(--frost-surface-a) 100%) !important;
+  box-shadow:
+    inset 0 1px 0 var(--frost-highlight),
+    inset 0 0 0 1px var(--frost-rim),
+    0 24px 60px var(--frost-shadow);
+}
+
+:root[data-look="frosted"] .app-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0.35;
+  background-image: radial-gradient(var(--frost-grain) 0.6px, transparent 0.7px);
+  background-size: 3px 3px;
+}
+
+:root[data-look="frosted"] .window-titlebar {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  left: auto;
+  width: auto;
+  height: 36px;
+  background: transparent !important;
+  border: 0;
+  z-index: 8;
+  -webkit-app-region: no-drag;
+}
+
+:root[data-look="frosted"] .titlebar-leading,
+:root[data-look="frosted"] .titlebar-search,
+:root[data-look="frosted"] .night-mail-nav-toggle {
+  display: none !important;
+}
+
+:root[data-look="frosted"] .titlebar-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--frost-slate);
+  background: var(--frost-fill-soft);
+  border: 1px solid var(--frost-rim);
+}
+
+:root[data-look="frosted"] .frosted-bot {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  z-index: 7;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  border: 1px solid var(--frost-rim);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.18));
+  box-shadow:
+    inset 0 1px 0 var(--frost-highlight),
+    0 6px 14px var(--frost-shadow-soft);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+:root[data-look="frosted"] .app-shell .sp-body,
+:root[data-look="frosted"] .app-shell.is-right-collapsed .sp-body,
+:root[data-look="frosted"] .app-shell.is-right-open .sp-body {
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr) 330px !important;
+  gap: 10px !important;
+  padding: 22px 20px 20px 24px !important;
+  background: transparent !important;
+}
+
+:root[data-look="frosted"] .app-shell .sp-left {
+  grid-column: 1 !important;
+  display: none !important;
+}
+
+:root[data-look="frosted"] .app-shell .sp-main {
+  grid-column: 1 !important;
+  margin-top: 74px;
+}
+
+:root[data-look="frosted"] .app-shell .sp-right {
+  grid-column: 2 !important;
+}
+
+:root[data-look="frosted"] .app-shell[data-frosted-library="open"] .sp-left {
+  display: flex !important;
+  flex-direction: column;
+  position: absolute;
+  z-index: 9;
+  top: 88px;
+  left: 18px;
+  bottom: 18px;
+  width: min(320px, calc(100% - 36px));
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(214, 224, 234, 0.94)) !important;
+  border: 1px solid var(--frost-rim);
+  box-shadow: 0 18px 40px var(--frost-shadow);
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .app-shell[data-frosted-library="open"] .duo-sb {
+  height: 100%;
+  min-height: 0;
+  background: transparent !important;
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .app-shell[data-frosted-library="open"] .duo-sb-nav {
+  flex: 0 1 auto;
+  max-height: 220px;
+  overflow: auto;
+}
+
+:root[data-look="frosted"] .app-shell[data-frosted-library="open"] .duo-sb-section {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow: hidden;
+}
+
+:root[data-look="frosted"] .app-shell[data-frosted-library="open"] .duo-sb-chats {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: auto;
+}
+
+:root[data-look="frosted"] .sp-resize {
+  display: none !important;
+}
+
+:root[data-look="frosted"] .app-shell .sp-main,
+:root[data-look="frosted"] .app-shell .chat-panel {
+  border-radius: 24px !important;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.22)) !important;
+  border: 1px solid var(--frost-rim) !important;
+  box-shadow:
+    inset 0 1px 0 var(--frost-highlight),
+    0 18px 40px var(--frost-shadow);
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .chat-header,
+:root[data-look="frosted"] .sp-main-header {
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+  padding: 18px 22px 8px;
+}
+
+:root[data-look="frosted"] .chat-pill .agent-avatar,
+:root[data-look="frosted"] .chat-pill .thor-mark {
+  width: 36px;
+  height: 32px;
+}
+
+:root[data-look="frosted"] .chat-identity,
+:root[data-look="frosted"] .chat-pill,
+:root[data-look="frosted"] .workspace-crumb {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 12px !important;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+  color: var(--frost-slate);
+  font-weight: 600;
+}
+
+:root[data-look="frosted"] .chat-pill strong {
+  font-size: calc(17px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .dlb-command-pill,
+:root[data-look="frosted"] .header-actions [aria-label="Show agent panel"],
+:root[data-look="frosted"] .header-actions [aria-label="Hide agent panel"],
+:root[data-look="frosted"] .master-pill {
+  display: none !important;
+}
+
+:root[data-look="frosted"] .header-actions {
+  opacity: 0.55;
+}
+
+:root[data-look="frosted"] .app-shell .sp-now,
+:root[data-look="frosted"] .app-shell .sp-right,
+:root[data-look="frosted"] .app-shell .sp-now > * {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+:root[data-look="frosted"] .messages,
+:root[data-look="frosted"] .messages.sp-scroll {
+  background: transparent !important;
+}
+
+:root[data-look="frosted"] .message.user {
+  justify-content: flex-end;
+}
+
+:root[data-look="frosted"] .app-shell .message.user .message-bubble {
+  margin-left: auto;
+  max-width: min(520px, 78%);
+  padding: 12px 22px;
+  border-radius: 999px !important;
+  background: var(--frost-user) !important;
+  border: 1px solid var(--frost-rim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  color: var(--frost-slate-deep);
+}
+
+:root[data-look="frosted"] .app-shell .message.assistant .message-bubble {
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .message.assistant .message-label {
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .agent-avatar--agent {
+  background: transparent !important;
+  box-shadow: none;
+  filter: none !important;
+}
+
+:root[data-look="frosted"] .composer-dock {
+  background: transparent !important;
+}
+
+:root[data-look="frosted"] .dlb-composer-context {
+  display: none;
+}
+
+:root[data-look="frosted"] .app-shell .composer {
+  min-height: 64px;
+  border-radius: 999px !important;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.28)) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.28)) !important;
+  border: 1px solid var(--frost-rim-strong) !important;
+  box-shadow:
+    inset 0 1px 0 var(--frost-white),
+    0 12px 28px var(--frost-shadow);
+}
+
+:root[data-look="frosted"] .composer.is-multiline {
+  border-radius: 28px !important;
+}
+
+:root[data-look="frosted"] .composer .rt-TextAreaRoot,
+:root[data-look="frosted"] .composer textarea {
+  background: transparent !important;
+  color: var(--frost-slate);
+  box-shadow: none !important;
+}
+
+:root[data-look="frosted"] .composer textarea::placeholder {
+  color: var(--frost-muted-soft);
+}
+
+:root[data-look="frosted"] .composer-icon,
+:root[data-look="frosted"] .composer-send,
+:root[data-look="frosted"] .composer-mode {
+  border-radius: 999px !important;
+  border: 1px solid var(--frost-rim) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.16)) !important;
+  color: var(--frost-slate) !important;
+  box-shadow: inset 0 1px 0 var(--frost-highlight);
+}
+
+:root[data-look="frosted"] .composer-mode {
+  display: none;
+}
+
+:root[data-look="frosted"] .app-shell.is-right-collapsed .sp-right,
+:root[data-look="frosted"] .sp-right {
+  display: flex !important;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .app-shell:not(.is-agent-running) .sp-agent-top,
+:root[data-look="frosted"] .app-shell:not(.is-agent-running) .sp-agent-identity,
+:root[data-look="frosted"] .app-shell:not(.is-agent-running) .sp-right .inspector-tabs,
+:root[data-look="frosted"] .app-shell:not(.is-agent-running) .sp-now > :not(.frosted-rail) {
+  display: none !important;
+}
+
+:root[data-look="frosted"] .frosted-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px 8px 12px;
+}
+
+:root[data-look="frosted"] .frosted-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+}
+
+:root[data-look="frosted"] .frosted-hero-name {
+  margin: 10px 0 0;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--frost-slate);
+}
+
+:root[data-look="frosted"] .frosted-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+:root[data-look="frosted"] .frosted-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid var(--frost-rim);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.16));
+  box-shadow: inset 0 1px 0 var(--frost-highlight);
+  color: var(--frost-slate);
+  cursor: pointer;
+}
+
+:root[data-look="frosted"] .frosted-stat span {
+  color: var(--frost-muted);
+  font-weight: 500;
+}
+
+:root[data-look="frosted"] .frosted-stat strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--frost-slate-deep);
+  font-weight: 600;
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-look="frosted"] .frosted-stat i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--frost-dot-off);
+}
+
+:root[data-look="frosted"] .frosted-stat i.is-on {
+  background: var(--frost-dot);
+}
+
+:root[data-look="frosted"] .thor-mark {
+  display: block;
+}
+
+/* Beat earlier !important layout rules so the chat card, thread, and composer match the mockup. */
+:root[data-look="frosted"] .app-shell .chat-header,
+:root[data-look="frosted"] .app-shell .sp-main-header {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  min-height: 0 !important;
+  padding: 22px 28px 8px !important;
+}
+
+:root[data-look="frosted"] .app-shell .chat-stage {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+:root[data-look="frosted"] .app-shell .messages,
+:root[data-look="frosted"] .app-shell .messages.sp-scroll,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 8px 36px 16px !important;
+}
+
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .welcome,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .transcript,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .message,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .activity-row,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .live-activity,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .file-card,
+:root[data-look="frosted"] .app-shell .chat-stage > .messages.sp-scroll > .day-divider,
+:root[data-look="frosted"] .app-shell .sp-main > .messages.sp-scroll > .welcome,
+:root[data-look="frosted"] .app-shell .sp-main > .messages.sp-scroll > .transcript,
+:root[data-look="frosted"] .app-shell .sp-main > .messages.sp-scroll > .message {
+  width: 100% !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+:root[data-look="frosted"] .app-shell .message.user .message-bubble {
+  border-radius: 999px !important;
+  background: var(--frost-user) !important;
+  border: 1px solid var(--frost-rim) !important;
+  color: var(--frost-slate-deep) !important;
+  padding: 12px 22px !important;
+}
+
+:root[data-look="frosted"] .app-shell .composer-dock {
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 28px 24px !important;
+}
+
+:root[data-look="frosted"] .app-shell .composer {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  min-height: 64px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--frost-rim-strong) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.28)) !important;
+  box-shadow:
+    inset 0 1px 0 var(--frost-white),
+    0 12px 28px var(--frost-shadow) !important;
+}
+
+:root[data-look="frosted"] .app-shell .composer .rt-TextAreaRoot,
+:root[data-look="frosted"] .app-shell .composer .rt-TextAreaInput,
+:root[data-look="frosted"] .app-shell .composer textarea {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+}
+
+:root[data-look="frosted"] .app-shell .composer-icon,
+:root[data-look="frosted"] .app-shell .composer-send,
+:root[data-look="frosted"] .app-shell .composer-footer .composer-icon,
+:root[data-look="frosted"] .app-shell .composer-footer button.primary {
+  border-radius: 999px !important;
+  border: 1px solid var(--frost-rim) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.16)) !important;
+  color: var(--frost-slate) !important;
+  box-shadow: inset 0 1px 0 var(--frost-highlight) !important;
+}
+
+:root[data-look="frosted"] .app-shell .sp-right {
+  padding: 28px 8px 8px;
+}
+
+:root[data-look="frosted"] .frosted-stat {
+  border: 1px solid var(--frost-rim);
+}

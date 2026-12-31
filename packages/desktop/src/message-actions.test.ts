@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  indexMessageContexts,
   linkCitations,
   retryTextFor,
   sourcesFromToolMessages,
@@ -52,4 +53,24 @@ describe("message actions", () => {
     expect(toggleReaction("up", "up")).toBeNull();
     expect(toggleReaction("up", "down")).toBe("down");
   });
+});
+test("indexMessageContexts matches the per-message lookups", () => {
+  const rows = [
+    { id: "a0", role: "assistant", content: "Hi" },
+    { id: "u1", role: "user", content: "  first  " },
+    { id: "t1", role: "tool", content: "{}" },
+    { id: "t2", role: "tool", content: "{}", approval: {} },
+    { id: "t3", role: "tool", content: "{}" },
+    { id: "a1", role: "assistant", content: "One" },
+    { id: "u2", role: "user", content: "   ", runId: "r2" },
+    { id: "t4", role: "tool", content: "{}", runId: "r2" },
+    { id: "a2", role: "assistant", content: "Two", runId: "r2" },
+    { id: "t5", role: "tool", content: "{}", runId: "r2" },
+    { id: "a1", role: "tool", content: "dup" },
+  ];
+  const index = indexMessageContexts(rows);
+  for (const row of rows) {
+    expect(index.get(row.id)?.tools).toEqual(toolsBeforeAnswer(rows, row.id));
+    expect(index.get(row.id)?.retryText).toBe(retryTextFor(rows, row.id));
+  }
 });

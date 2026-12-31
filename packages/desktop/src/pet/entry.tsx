@@ -25,6 +25,7 @@ function PetApp() {
     void window.agentOS.pet.setInteractive(true);
     const stop = window.agentOS.companion?.onState?.((next) => {
       setState({
+        mood: next.mood,
         narration: next.narration || "Ready",
         running: Boolean(next.running),
         paused: Boolean(next.paused),

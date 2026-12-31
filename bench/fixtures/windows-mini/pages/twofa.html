@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Enter verification code - Harbor Notes</title>
+  <style>body{font:16px/24px "Segoe UI",Arial,sans-serif;color:#181d27;background:#fffefa;margin:0}
+main{max-width:720px;margin:48px auto;padding:0 24px}
+label{display:block;margin:16px 0 4px}
+input{width:100%;box-sizing:border-box;padding:8px;font:inherit}
+button{margin-top:16px;padding:8px 16px;font:inherit}
+.notice{padding:12px;border:1px solid #c9a227;background:#fff8e1}</style>
+</head>
+<body>
+  <main>
+    <h1>Enter verification code</h1>
+    <p data-field="account">Synthetic account: zoe.quinn@example.com</p>
+    <form data-form="twofa">
+    <label for="otp">Verification code</label>
+    <input id="otp" name="otp" type="text" autocomplete="one-time-code" aria-label="Verification code">
+    <button type="button" data-control="submit">Verify</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -11,6 +11,7 @@ Current product documentation is grounded in `main` after the December 2026 spee
 | [ONBOARDING_SPEC.md](./ONBOARDING_SPEC.md) | Guided three-step tour with a live Windows test. |
 | [FEATURE_MATRIX.md](./FEATURE_MATRIX.md) | Every feature marked Implemented, Built — Needs Wiring, or Planned, with file paths and acceptance checks. |
 | [PROJECT_STATUS.md](./PROJECT_STATUS.md) | December 2026 snapshot of what is wired and what is still open. |
+| [PC_DRIVER_IMPLEMENTATION_PLAN.md](./PC_DRIVER_IMPLEMENTATION_PLAN.md) | Windows PC control, screen reading and verification plan with source findings, implementation order, regression cases and release gates. |
 
 The notes below this table are earlier AgentOS design history. They are not the current product contract.
 

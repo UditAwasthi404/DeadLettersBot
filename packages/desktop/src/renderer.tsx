@@ -1,3 +1,5 @@
+import { KittyColorPicker } from "./pet/KittyColorPicker.tsx";
+import { botFur, defaultFur, saveNewBotFur, updateBotFur, useActiveKitty } from "./pet/kitty-color.ts";
 import {
   AlertDialog,
   Badge,
@@ -10,16 +12,24 @@ import {
   TextField,
 } from "@radix-ui/themes";
 import * as React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ClerkBridge } from "./ClerkBoundary.tsx";
 import { ConnectorBrandIcon } from "./ConnectorBrandIcon.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 import { UpdateBanner } from "./UpdateBanner.tsx";
-import { orderByIds, parseAgentOrder } from "./agent-order.ts";
+import {
+  AGENT_ORDER_KEY,
+  PINNED_BOTS_KEY,
+  arrangeBots,
+  readStoredIds,
+  reorderId,
+  storeIds,
+} from "./agent-order.ts";
 import { appendAssistantDelta } from "./append-assistant-delta.ts";
-import { chatTitleFromPrompt, messageSearchText, searchSnippet } from "./chat-title.ts";
+import { chatTitleFromPrompt } from "./chat-title.ts";
 import { activityLabel, deduplicateTranscriptItems } from "./chat-transcript.ts";
 import { AgentAvatar } from "./components/AgentAvatar.tsx";
 import {
@@ -32,7 +42,14 @@ import {
 import { AppButton } from "./components/AppButton.tsx";
 import { ArtifactPanel } from "./components/ArtifactPanel.tsx";
 import { AuthShell } from "./components/AuthShell.tsx";
-import type { DuoSidebarConversation } from "./components/DuoSidebar.tsx";
+import { BotAvatar, type RailBot } from "./components/BotRail.tsx";
+import { ConnectorCatalog } from "./features/connectors/ConnectorCatalog.tsx";
+import {
+  connectorError,
+  isGoogleConnector,
+  isTokenConnector,
+} from "./features/connectors/catalog.ts";
+import type { OAuthService } from "./oauth-services.ts";
 import { EmptyState } from "./components/EmptyState.tsx";
 import { HostControlCard } from "./components/HostControlCard.tsx";
 import { InspectorRunCard } from "./components/InspectorRunCard.tsx";
@@ -42,9 +59,8 @@ import { RunPerfPanel } from "./components/RunPerfPanel.tsx";
 import { Skeleton } from "./components/Skeleton.tsx";
 import { OfflineBanner, TurnErrorCard } from "./components/ThreadStatus.tsx";
 import type { TimelineEvent } from "./components/Timeline.tsx";
-import { composeOutgoingPrompt, visibleOutgoingText } from "./composer-paste.ts";
-import { type ComposerSurface, withComposerMode } from "./composer-suggest.ts";
-import type { ConversationListItem } from "./conversation-buckets.ts";
+import { composeOutgoingPrompt, draftStorageKey, visibleOutgoingText } from "./composer-paste.ts";
+import type { ComposerSurface } from "./composer-suggest.ts";
 import { mirrorAppearanceToCompanion } from "./design/companion-mirror.ts";
 import {
   AlertTriangle,
@@ -54,13 +70,14 @@ import {
   Bot as BotIcon,
   BrainCircuit,
   CheckCircle2,
-  ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  Command,
+  Folder,
+  Sparkles,
   Cloud,
   Computer,
-  FileText,
   GitFork,
-  Globe,
   Link2,
   ListChecks,
   LoaderCircle,
@@ -85,11 +102,9 @@ import {
   AppSelect,
   type AutoReviewRule,
   type Bot,
-  CONNECTOR_CARDS,
   type ChatItem,
   type ConfirmationDialogState,
   type ConnectorItem,
-  type ConversationCacheEntry,
   type Frame,
   type LocalPolicy,
   type McpServerItem,
@@ -121,11 +136,34 @@ import {
   subagentToolLabels,
 } from "./features/app-runtime.tsx";
 import { ChatTimeline } from "./features/chat/ChatTimeline.tsx";
+import { ApprovalDialog } from "./features/chat/ApprovalDialog.tsx";
+import {
+  type ApprovalToolCall,
+  closeApprovals,
+  describeApproval,
+  HANDOFF_APPROVAL_ID,
+  handoffApproval,
+} from "./features/chat/approval-prompt.ts";
 import { CommandPalette } from "./features/command-palette/CommandPalette.tsx";
 import { Composer, type ComposerHandle } from "./features/composer/Composer.tsx";
+import { LivePanel } from "./features/live/LivePanel.tsx";
+import {
+  type PermissionMode,
+  permissionModeChoice,
+  permissionModeFrom,
+} from "./features/composer/permission-mode.ts";
 import { ChatEmptyState } from "./features/empty/ChatEmptyState.tsx";
 import { DropOverlay } from "./features/files/DropOverlay.tsx";
 import { FileLibrary } from "./features/files/FileLibrary.tsx";
+import {
+  type InspectorTab,
+  InspectorTabs,
+  inspectorSteps,
+  latestPcSnapshot,
+} from "./features/inspector/index.ts";
+import { EvidenceLinks } from "./features/host/EvidenceLinks.tsx";
+import { HandoffBar } from "./features/host/HandoffBar.tsx";
+import { WorkingStripSlot } from "./features/host/WorkingStrip.tsx";
 import {
   type ExecutionMode,
   parseExecutionMode,
@@ -133,6 +171,18 @@ import {
   writeStoredExecutionMode,
 } from "./features/host/execution-mode.ts";
 import { MemoryPanel } from "./features/library/MemoryPanel.tsx";
+import {
+  NightMailOffer,
+  bootstrapNightMail,
+} from "./features/night-mail/index.ts";
+import {
+  createFollowScroller,
+  layoutEasing,
+  motionEnabled,
+  riseIn,
+  useRetained,
+} from "./design/motion.ts";
+import { bootstrapLook, migrateToSoftLook, readStoredLook } from "./design/look-preference.ts";
 import { RoutinesPanel } from "./features/library/RoutinesPanel.tsx";
 import { SkillsPanel } from "./features/library/SkillsPanel.tsx";
 import { narrateTool } from "./features/narration/plain-english.ts";
@@ -143,13 +193,22 @@ import type {
   StepWaterfall,
 } from "./features/settings/ProTelemetryPanel.tsx";
 import { SettingsDrawer } from "./features/settings/SettingsDrawer.tsx";
+import type { SettingsFocus, SettingsMessage, SettingsPage } from "./features/settings/WorkspaceSettings.tsx";
 import { exportDesktopTrace } from "./features/settings/export-trace.ts";
 import { readProMode, writeProMode } from "./features/settings/pro-mode.ts";
 import { Sidebar } from "./features/shell/Sidebar.tsx";
 import { TopBar } from "./features/shell/TopBar.tsx";
 import { ToastHost } from "./features/toast/ToastHost.tsx";
 import { type ChatFileArtifact, isFileWriteTool, parseChatFileArtifact } from "./file-artifact.ts";
-import { historyPath, mergeSearchText } from "./history-query.ts";
+import {
+  type HistoryPage,
+  clearHistoryPath,
+  findMessage,
+  historyPath,
+  prependHistory,
+  readHistoryPage,
+} from "./history-query.ts";
+import { type HostOptInOutcome, requestHostOptIn, switchExecutionMode } from "./host-opt-in.ts";
 import { type HostFix, hostControlStatus } from "./host-status.ts";
 import type { HostLogUi, HostUiState } from "./host-ui.ts";
 import { t } from "./i18n/index.ts";
@@ -174,6 +233,8 @@ import {
   readStoredRuns,
 } from "./run-timing.ts";
 import { ThemeController, useThemeMode } from "./theme.tsx";
+import { FrostedRail } from "./features/frosted/FrostedRail.tsx";
+import { frostedStatus } from "./features/frosted/status.ts";
 import { WindowTitlebar } from "./titlebar.tsx";
 import { startVoiceSteerController } from "./voice-steer.ts";
 import "@radix-ui/themes/styles.css";
@@ -202,6 +263,60 @@ import "./design/dlb-theme.css";
 import "./design/file-library.css";
 import "./features/command-palette/command-palette.css";
 import "./design/dlb-polish.css";
+import "./design/night-mail.css";
+import "./design/frosted.css";
+import "./design/obsidian.css";
+import "./design/bot-rail.css";
+import "./design/connectors.css";
+import "./design/approval-dialog.css";
+import "./design/obsidian-soft.css";
+import "./design/obsidian-motion.css";
+import "./design/kitty-auth.css";
+import "./design/composer-flow.css";
+import "./design/composer-permission.css";
+
+const HISTORY_PAGE = 40;
+const APPROVAL_WAIT_LABEL = "Waiting for your approval…";
+
+function approvalItem(frame: Frame, call?: ApprovalToolCall): ChatItem {
+  const content = frame.actionDescription ?? "This action needs your approval.";
+  return {
+    id: crypto.randomUUID(),
+    role: "tool",
+    toolName: "Approval required",
+    content,
+    runId: frame.runId,
+    agentId: frame.agentId,
+    approval: {
+      actionId: frame.actionId ?? "",
+      permissionLevel: frame.permissionLevel ?? 0,
+      prompt: describeApproval(content, call),
+    },
+  };
+}
+/** Turns a strict permission gate into an ordinary approval request. */
+function asApprovalFrame(frame: Frame, call?: ApprovalToolCall): Frame {
+  if (frame.type !== "secureHandoff" || !frame.runId || !frame.agentId) return frame;
+  const gate = handoffApproval(frame.reason, call);
+  if (!gate) return frame;
+  return {
+    ...frame,
+    type: "needsApproval",
+    actionId: HANDOFF_APPROVAL_ID,
+    actionDescription: gate.description,
+    permissionLevel: 2,
+  };
+}
+
+function approvalItemFor(frame: Frame, call?: ApprovalToolCall): ChatItem {
+  const item = approvalItem(frame, call);
+  if (frame.actionId !== HANDOFF_APPROVAL_ID || !item.approval) return item;
+  const gate = handoffApproval(frame.reason, call);
+  return gate ? { ...item, approval: { ...item.approval, prompt: gate.prompt } } : item;
+}
+const SEARCH_PAGES = 20;
+
+type BackgroundRun = { runId: string; startedAt: number; paused: boolean; approvals: ChatItem[] };
 
 const ClerkBoundary = React.lazy(() =>
   import("./ClerkBoundary.tsx").then((module) => ({ default: module.ClerkBoundary })),
@@ -211,21 +326,6 @@ const ClerkAuthScreen = React.lazy(() => import("./ClerkAuthScreen.tsx"));
 function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const theme = useThemeMode();
   const [commandOpen, setCommandOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem("agentos:sidebar-duo") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const [leftWidth, setLeftWidth] = useState(() => {
-    try {
-      const raw = Number(localStorage.getItem("agentos:left-w"));
-      return Number.isFinite(raw) && raw >= 72 && raw <= 420 ? raw : 280;
-    } catch {
-      return 280;
-    }
-  });
   const [rightWidth, setRightWidth] = useState(() => {
     try {
       const raw = Number(localStorage.getItem("agentos:right-w"));
@@ -243,9 +343,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   });
   const [inspectorDismissed, setInspectorDismissed] = useState(false);
   const [panelResizing, setPanelResizing] = useState(false);
-  const [rightTab, setRightTab] = useState<"activity" | "library">("activity");
-  const [libraryFilter, setLibraryFilter] = useState<"all" | "pages" | "media" | "files">("all");
-  const [libraryExpanded, setLibraryExpanded] = useState(false);
+  const [rightTab, setRightTab] = useState<InspectorTab>("screen");
   const [openArtifact, setOpenArtifact] = useState<ChatFileArtifact | null>(null);
   const [suggestionsHidden, setSuggestionsHidden] = useState(false);
   const [mainScrolled, setMainScrolled] = useState(false);
@@ -254,11 +352,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   commandOpenRef.current = commandOpen;
   useEffect(() => {
     try {
-      localStorage.setItem("agentos:sidebar-duo", sidebarCollapsed ? "1" : "0");
-      localStorage.setItem("agentos:left-w", String(leftWidth));
       localStorage.setItem("agentos:right-w", String(rightWidth));
     } catch {}
-  }, [sidebarCollapsed, leftWidth, rightWidth]);
+  }, [rightWidth]);
   useEffect(() => {
     try {
       localStorage.setItem("agentos:inspector", inspectorPreference);
@@ -295,7 +391,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     });
     const stopOpen = window.agentOS.pet.onOpenSettings(() => showWorkspace("pet"));
     const stopTask = window.agentOS.pet.onFocusTask(({ agentId, runId }) => {
-      if (agentId) setBotId(agentId);
+      if (agentId) selectBotRef.current(agentId);
       if (runId) setActiveRun(runId);
       showWorkspace("chat");
     });
@@ -357,14 +453,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       stopLog();
     };
   }, []);
-  useEffect(() => {
-    const onResize = () => {
-      if (window.innerWidth < 800) setSidebarCollapsed(true);
-    };
-    onResize();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:8787");
   const [token, setToken] = useState("");
   const [status, setStatus] = useState("disconnected");
@@ -389,26 +477,41 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const botsRef = useRef(bots);
   botsRef.current = bots;
   const selectBotRef = useRef<(id: string) => void>(() => {});
-  const [conversationId, setConversationId] = useState(() => {
-    try {
-      return localStorage.getItem("agentos:last-conversation-id") ?? "";
-    } catch {
-      return "";
-    }
-  });
-  const [conversations, setConversations] = useState<ConversationListItem[]>([]);
-  const conversationCacheRef = useRef<Map<string, ConversationCacheEntry>>(new Map());
+  const revealApprovalRef = useRef<(id: string) => void>(() => {});
+  const deferredApprovalsRef = useRef(new Set<string>());
+  const [hiddenApproval, setHiddenApproval] = useState("");
+  const historyCacheRef = useRef<Map<string, ChatItem[]>>(new Map());
+  const loadedBotRef = useRef("");
+  const historyCursorRef = useRef("");
+  const olderLoadedRef = useRef(false);
+  const olderFailedRef = useRef(false);
+  const olderLoadRef = useRef("");
+  const historyEpochRef = useRef(0);
+  const scrollAnchorRef = useRef<number | null>(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [olderPending, setOlderPending] = useState(false);
+  const backgroundRunsRef = useRef<Map<string, BackgroundRun>>(new Map());
+  const [runningBots, setRunningBots] = useState<string[]>([]);
+  const [unreadBots, setUnreadBots] = useState<string[]>([]);
+  const [botOrder, setBotOrder] = useState(() => readStoredIds(AGENT_ORDER_KEY));
+  const [pinnedBots, setPinnedBots] = useState(() => readStoredIds(PINNED_BOTS_KEY));
+  const syncRunningBots = useCallback(() => {
+    setRunningBots(Array.from(backgroundRunsRef.current.keys()));
+  }, []);
+  const markUnread = useCallback((id: string) => {
+    if (id) setUnreadBots((ids) => (ids.includes(id) ? ids : [...ids, id]));
+  }, []);
   useEffect(() => {
     void window.agentOS.pet.setContext(botId);
   }, [botId]);
   useEffect(() => {
     try {
       if (botId) localStorage.setItem("agentos:last-bot-id", botId);
-      if (conversationId) localStorage.setItem("agentos:last-conversation-id", conversationId);
+      localStorage.removeItem("agentos:last-conversation-id");
     } catch {
       /* ignore */
     }
-  }, [botId, conversationId]);
+  }, [botId]);
   const [items, setItems] = useState<ChatItem[]>([]);
   const chatFiles = useMemo(() => {
     const seen = new Set<string>();
@@ -422,13 +525,22 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }, [items]);
   useEffect(() => {
     setOpenArtifact(null);
-  }, [conversationId]);
+  }, [botId]);
   const [composerSurface, setComposerSurface] = useState<ComposerSurface>("chat");
+  const [composerPlacement, setComposerPlacement] = useState<
+    "chat" | "local_vm" | "cloud_vm" | "on_my_pc" | "auto"
+  >("chat");
+  const [safeToShutdown, setSafeToShutdown] = useState(false);
+  const [previewTurn, setPreviewTurn] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
   const surfaceTouched = useRef(false);
   useEffect(() => {
     if (surfaceTouched.current) return;
     const bot = bots.find((item) => item.id === botId);
-    if (bot?.hostMaster && hostState?.optedIn) setComposerSurface("host");
+    if (bot?.hostMaster && hostState?.optedIn) {
+      setComposerSurface("host");
+      setComposerPlacement("on_my_pc");
+    }
   }, [bots, botId, hostState?.optedIn]);
   const [listening, setListening] = useState(false);
   const [voiceInterim, setVoiceInterim] = useState("");
@@ -515,6 +627,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [inferenceProviderId, setInferenceProviderId] = useState("");
   const [inferenceModel, setInferenceModel] = useState("");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [colabBaseURL, setColabBaseURL] = useState("");
+  const [colabModel, setColabModel] = useState("RadixArk/Qwen4-35B-A3B-NVFP4");
+  const [colabApiKey, setColabApiKey] = useState("");
+  const [colabKeySet, setColabKeySet] = useState(false);
+  const [colabEffort, setColabEffort] = useState("none");
+  const [colabTestStatus, setColabTestStatus] = useState("");
   const [proMode, setProMode] = useState(() => readProMode());
   const [executionMode, setExecutionMode] = useState<ExecutionMode>(() =>
     readStoredExecutionMode(),
@@ -527,12 +645,36 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [updateReady, setUpdateReady] = useState(false);
   const [skillDragIndex, setSkillDragIndex] = useState<number | null>(null);
   const [connectorItems, setConnectorItems] = useState<ConnectorItem[]>([]);
+  const oauthWaits = useRef(new Map<string, symbol>());
   const [mcpItems, setMcpItems] = useState<McpServerItem[]>([]);
   const [mcpName, setMcpName] = useState("");
   const [mcpUrl, setMcpUrl] = useState("");
   const [mcpApiKey, setMcpApiKey] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  const lastScrollRef = useRef({ top: 0, height: 0 });
+  const [followScroll] = useState(() =>
+    createFollowScroller(
+      (node) => {
+        node.scrollTop = node.scrollHeight;
+        lastScrollRef.current = { top: node.scrollTop, height: node.scrollHeight };
+      },
+      () => {
+        const node = scrollRef.current;
+        if (!node) return;
+        shouldAutoScrollRef.current = false;
+        lastScrollRef.current = { top: node.scrollTop, height: node.scrollHeight };
+        setShowJumpToLatest(node.scrollHeight - node.scrollTop - node.clientHeight > 80);
+      },
+    ),
+  );
+  // A freshly opened conversation lands at the end; later growth glides there.
+  const settledScrollRef = useRef<{ node: HTMLElement | null; botId: string; at: number }>({
+    node: null,
+    botId: "",
+    at: 0,
+  });
+  const shownConfirmation = useRetained(confirmation);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const [screenCanvas, setScreenCanvas] = useState<HTMLCanvasElement | null>(null);
   const [screenStatus, setScreenStatus] = useState("");
@@ -549,7 +691,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [approvalToolName, setApprovalToolName] = useState("");
   const [approvalRuleMode, setApprovalRuleMode] = useState<AutoReviewRule["mode"]>("require");
   const [approvalSaving, setApprovalSaving] = useState(false);
-  const [connectOpen, setConnectOpen] = useState(false);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocus>(null);
+  const [settingsReload, setSettingsReload] = useState(0);
   const [sessionReady, setSessionReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -589,14 +732,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const accountNameRef = useRef<HTMLInputElement>(null);
-  const [botQuery, setBotQuery] = useState("");
-  const [searchIndex, setSearchIndex] = useState<Record<string, string>>({});
-  const jumpQueryRef = useRef("");
-  const [chatSearchNonce, setChatSearchNonce] = useState(0);
-  const [unreadChats, setUnreadChats] = useState<string[]>([]);
-  const titledChatsRef = useRef<Set<string>>(new Set());
-  const onRunSettledRef = useRef<() => void>(() => {});
+  const [jumpTarget, setJumpTarget] = useState<SettingsMessage | null>(null);
   const [botDraftOpen, setBotDraftOpen] = useState(false);
+  const [botEdit, setBotEdit] = useState<{ id: string; name: string; fur: string } | null>(null);
+  const [savingBot, setSavingBot] = useState(false);
+  useEffect(() => setBotEdit(null), [botId]);
+  const [draftFur, setDraftFur] = useState(defaultFur);
+  useActiveKitty(botId);
   const [botDraftName, setBotDraftName] = useState("");
   const [notice, setNotice] = useState("");
   const [historyPending, setHistoryPending] = useState(false);
@@ -635,6 +777,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setConfirmation(null);
     resolve?.(confirmed);
   }
+  const shownLocal = useRetained(pendingLocal);
   const [allowLocalSession, setAllowLocalSession] = useState(false);
   const [screenMode, setScreenMode] = useState<null | "view" | "control" | "handoff">("view");
   const [screenPresentation, setScreenPresentation] = useState<ScreenPresentation>("docked");
@@ -643,6 +786,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const [actionTimeline, setActionTimeline] = useState<TimelineEvent[]>([]);
   const [agentPointer, setAgentPointer] = useState<AgentPointer | null>(null);
   const [agentActivity, setAgentActivity] = useState("");
+  const [liveInferenceMetrics, setLiveInferenceMetrics] = useState<{
+    timeToFirstTokenMs: number | null;
+    tokensPerSecond: number | null;
+  } | null>(null);
   const runRecorder = useRef(createRunRecorder());
   const [perfLive, setPerfLive] = useState<ClientRunRecord | null>(null);
   const [perfHistory, setPerfHistory] = useState<ClientRunRecord[]>(readStoredRuns);
@@ -659,7 +806,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const dispatchPromptRef = useRef<
     (prompt: string, attachments: PendingAttachment[]) => Promise<void>
   >(async () => {});
-  const branchFromMessageRef = useRef<(item: ChatItem) => Promise<void>>(async () => {});
   const openRoutineCreateRef = useRef<
     (
       triggerType?: "cron" | "webhook" | "inter_bot_message" | "file_change",
@@ -698,12 +844,92 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         tokenPaint.current = 0;
       }
       if (!pending?.text) return;
+      if (pending.agentId && backgroundRunsRef.current.has(pending.agentId)) return;
       setItems((old) => appendAssistantDelta(old, pending));
       if (reason === "paint")
         setAgentActivity((current) => (current === "Replying" ? current : "Replying"));
     };
+    const lastCalls = new Map<string, ApprovalToolCall>();
     const stopFrame = window.agentOS.onFrame((unknownFrame) => {
-      const frame = unknownFrame as Frame;
+      const received = unknownFrame as Frame;
+      const frame = asApprovalFrame(received, lastCalls.get(received.runId ?? ""));
+      const owner = frame.agentId ?? "";
+      const frameRun = frame.runId ?? "";
+      if (frame.type === "approvalResolved") {
+        if (frame.local) {
+          setPendingLocal((current) =>
+            current?.runId === frame.runId && current?.actionId === frame.actionId
+              ? null
+              : current,
+          );
+          return;
+        }
+        const match = { runId: frameRun, actionId: frame.actionId };
+        const waiting = backgroundRunsRef.current.get(owner);
+        if (waiting) waiting.approvals = closeApprovals(waiting.approvals, match, frame.decision);
+        else {
+          setItems((old) => closeApprovals(old, match, frame.decision));
+          setAgentActivity((current) => (current === APPROVAL_WAIT_LABEL ? "Working…" : current));
+        }
+        return;
+      }
+      const movedOn =
+        frame.type === "toolStart" ||
+        frame.type === "toolEnd" ||
+        frame.type === "settled" ||
+        frame.type === "error";
+      if (frameRun && movedOn) {
+        if (frame.type === "toolStart")
+          lastCalls.set(frameRun, { toolName: frame.toolName ?? "", params: frame.params });
+        else lastCalls.delete(frameRun);
+        // Tools run one at a time, so this run is no longer waiting on an answer.
+        setItems((old) => closeApprovals(old, { runId: frameRun }));
+        for (const run of backgroundRunsRef.current.values())
+          run.approvals = closeApprovals(run.approvals, { runId: frameRun });
+      }
+      if (
+        owner &&
+        botIdRef.current &&
+        owner !== botIdRef.current &&
+        botsRef.current.some((bot) => bot.id === owner)
+      ) {
+        // Another bot's events stay out of this conversation.
+        const runs = backgroundRunsRef.current;
+        if (frame.type === "settled" || frame.type === "error") {
+          if (runs.delete(owner)) syncRunningBots();
+          markUnread(owner);
+          return;
+        }
+        if (!frame.runId) return;
+        let run = runs.get(owner);
+        if (!run) {
+          run = { runId: frame.runId, startedAt: Date.now(), paused: false, approvals: [] };
+          runs.set(owner, run);
+          syncRunningBots();
+        }
+        run.runId = frame.runId;
+        if (pendingStopRef.current === owner) {
+          pendingStopRef.current = "";
+          void window.agentOS.send({ type: "interrupt", agentId: owner, runId: frame.runId });
+        }
+        if (frame.type === "needsApproval") {
+          run.approvals = [
+            ...closeApprovals(run.approvals, { runId: frameRun }),
+            approvalItemFor(frame, lastCalls.get(frameRun)),
+          ];
+          markUnread(owner);
+          flushTokens("boundary");
+          revealApprovalRef.current(owner);
+        } else if (frame.type === "secureHandoff") {
+          setHandoff({
+            agentId: owner,
+            runId: frame.runId,
+            reason: frame.reason || "Take control of the agent screen",
+          });
+          setScreenMode("handoff");
+        }
+        return;
+      }
       const perfUpdate = runRecorder.current.observe(frame);
       if (perfUpdate?.paint) setPerfLive(perfUpdate.record);
       const timingRow =
@@ -772,7 +998,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         setActiveRun((prev) => {
           if (!prev || prev === "pending") {
             const stopAgent = pendingStopRef.current;
-            if (stopAgent && frame.runId) {
+            if (stopAgent && frame.runId && (!frame.agentId || frame.agentId === stopAgent)) {
               pendingStopRef.current = "";
               void window.agentOS.send({
                 type: "interrupt",
@@ -850,7 +1076,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             return next;
           });
         }
-        if (frame.label) setAgentActivity(frame.label);
+        if (typeof frame.timeToFirstTokenMs === "number" || typeof frame.tokensPerSecond === "number") {
+          setLiveInferenceMetrics({
+            timeToFirstTokenMs:
+              typeof frame.timeToFirstTokenMs === "number" ? frame.timeToFirstTokenMs : null,
+            tokensPerSecond: typeof frame.tokensPerSecond === "number" ? frame.tokensPerSecond : null,
+          });
+        } else if (frame.label) setAgentActivity(frame.label);
         if (frame.checklist && frame.checklist.length > 0) {
           const allowed = new Set(["pending", "running", "completed", "failed", "skipped"]);
           setLivePlan(
@@ -863,7 +1095,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         } else if (typeof frame.plan === "string" && frame.plan.trim()) {
           setLivePlan(planStringToSteps(frame.plan, frame.step));
         }
-        if (frame.label) {
+        if (
+          frame.label &&
+          typeof frame.timeToFirstTokenMs !== "number" &&
+          typeof frame.tokensPerSecond !== "number"
+        ) {
           const stamp = new Date();
           setActionTimeline((rows) =>
             [
@@ -904,7 +1140,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         setAgentActivity((current) =>
           frame.toolName === "Computer" || frame.toolName === "BrowserScreenshot"
             ? "Checking the screen"
-            : current,
+            : current === APPROVAL_WAIT_LABEL
+              ? "Working…"
+              : current,
         );
         const fromResult = pointerFromToolResult(frame.result);
         if (fromResult) {
@@ -947,21 +1185,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           ]);
         }
       } else if (frame.type === "needsApproval") {
-        setItems((old) => [
-          ...old,
-          {
-            id: crypto.randomUUID(),
-            role: "tool",
-            toolName: "Approval required",
-            content: frame.actionDescription ?? "This action needs your approval.",
-            runId: frame.runId,
-            agentId: frame.agentId,
-            approval: {
-              actionId: frame.actionId ?? "",
-              permissionLevel: frame.permissionLevel ?? 0,
-            },
-          },
-        ]);
+        const request = approvalItemFor(frame, lastCalls.get(frameRun));
+        setItems((old) => [...closeApprovals(old, { runId: frameRun }), request]);
+        setAgentActivity(APPROVAL_WAIT_LABEL);
+        revealApprovalRef.current(botIdRef.current);
       } else if (frame.type === "secureHandoff" && frame.agentId && frame.runId) {
         setHandoff({
           agentId: frame.agentId,
@@ -980,7 +1207,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         setTurnStopped(false);
         setActiveRun("");
         setAgentActivity("");
-        onRunSettledRef.current();
+        setLiveInferenceMetrics(null);
+        if (document.hidden) markUnread(botIdRef.current);
         setPausedRun(false);
         setLivePlan([]);
         setActionTimeline([]);
@@ -999,6 +1227,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         setActiveRun("");
         runStartedAt.current = 0;
         setAgentActivity("");
+        setLiveInferenceMetrics(null);
         setAgentPointer(null);
       } else if (frame.type === "voiceSteerAck") {
         if (
@@ -1048,7 +1277,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         })) as Bot[];
         if (!active) return;
         setBots(roster);
-        setBotId(roster[0]?.id ?? "");
+        setBotId(pickBot(roster, botIdRef.current));
         setSignedIn(true);
       } catch (err) {
         if (active) setAuthError(err instanceof Error ? err.message : String(err));
@@ -1095,29 +1324,19 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     };
   }, [clerk?.enabled, clerk?.loaded, clerk?.signedIn, clerk?.getToken]);
 
-  useEffect(() => {
-    if (!signedIn || !botId || !baseUrl || !token) {
-      setConversations([]);
-      return;
-    }
-    let active = true;
-    void window.agentOS
-      .apiRequest({
-        baseUrl,
-        token,
-        path: `/v1/conversations?botId=${encodeURIComponent(botId)}`,
-      })
-      .then((result) => {
-        if (!active) return;
-        setConversations(parseConversationList(result));
-      })
-      .catch(() => {
-        if (active) setConversations([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [baseUrl, botId, signedIn, token]);
+  const fetchHistory = useCallback(
+    async (id: string, cursor = "", limit = HISTORY_PAGE): Promise<HistoryPage<ChatItem> | null> => {
+      const page = readHistoryPage<ChatItem>(
+        await window.agentOS.apiRequest({
+          baseUrl,
+          token,
+          path: historyPath(id, cursor || undefined, limit),
+        }),
+      );
+      return page ? { items: normalizeHistoryItems(page.items), cursor: page.cursor } : null;
+    },
+    [baseUrl, token],
+  );
 
   useEffect(() => {
     if (!signedIn || !botId || !baseUrl || !token) {
@@ -1125,79 +1344,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return;
     }
     let active = true;
-    const targetId = conversationId;
-    const cached = targetId ? conversationCacheRef.current.get(targetId) : undefined;
-    if (cached) {
-      setItems(cached.items);
-      requestAnimationFrame(() => {
-        const node = scrollRef.current;
-        if (node && typeof cached.scrollTop === "number") node.scrollTop = cached.scrollTop;
-      });
-    } else {
-      setHistoryPending(true);
-    }
+    const epoch = historyEpochRef.current;
+    const refresh = loadedBotRef.current === botId;
+    if (!refresh && !historyCacheRef.current.has(botId)) setHistoryPending(true);
     void (async () => {
       try {
-        let id = targetId;
-        if (!id) {
-          const list = await window.agentOS.apiRequest({
-            baseUrl,
-            token,
-            path: `/v1/conversations?botId=${encodeURIComponent(botId)}`,
-          });
-          if (!active) return;
-          const rows = parseConversationList(list);
-          setConversations(rows);
-          id = rows[0]?.id ?? "";
-          if (!id) {
-            const created = await window.agentOS.apiRequest({
-              baseUrl,
-              token,
-              path: "/v1/conversations",
-              method: "POST",
-              body: { botId },
-            });
-            if (!active) return;
-            const row = parseConversation(created);
-            if (!row) return;
-            setConversations([row]);
-            id = row.id;
-          }
-          setConversationId(id);
-        }
-        const result = await window.agentOS.apiRequest({
-          baseUrl,
-          token,
-          path: historyPath(id, undefined, 80),
+        const page = await fetchHistory(botId);
+        if (!active || epoch !== historyEpochRef.current || !page) return;
+        const liveRun = activeRunRef.current;
+        const oldest = page.items[0]?.createdAt ?? "";
+        setItems((current) => {
+          const older =
+            refresh && page.cursor && oldest
+              ? current.filter(
+                  (item) => item.runId && item.createdAt && item.createdAt < oldest,
+                )
+              : [];
+          const olderIds = new Set(older.map((item) => item.id));
+          const rest = older.length ? current.filter((item) => !olderIds.has(item.id)) : current;
+          return [...older, ...mergeHistoryWithLive(page.items, rest, liveRun)];
         });
-        if (!active || !result || typeof result !== "object" || !("items" in result)) return;
-        if ("conversationId" in result && typeof result.conversationId === "string") {
-          setConversationId(result.conversationId);
+        loadedBotRef.current = botId;
+        historyCacheRef.current.set(botId, page.items);
+        if (!(refresh && page.cursor && olderLoadedRef.current)) {
+          historyCursorRef.current = page.cursor;
+          setHasOlder(Boolean(page.cursor));
         }
-        let history = normalizeHistoryItems(result.items as ChatItem[]);
-        let cursor =
-          "nextCursor" in result && typeof result.nextCursor === "string" ? result.nextCursor : "";
-        const jump = jumpQueryRef.current.trim().toLowerCase();
-        for (let page = 0; jump && cursor && page < 8; page += 1) {
-          if (history.some((item) => item.content.toLowerCase().includes(jump))) break;
-          const older = await window.agentOS.apiRequest({
-            baseUrl,
-            token,
-            path: historyPath(id, cursor),
-          });
-          if (!active || !older || typeof older !== "object" || !("items" in older)) break;
-          history = [...normalizeHistoryItems((older as { items: ChatItem[] }).items), ...history];
-          cursor =
-            "nextCursor" in older &&
-            typeof (older as { nextCursor?: unknown }).nextCursor === "string"
-              ? (older as { nextCursor: string }).nextCursor
-              : "";
-        }
-        setItems((current) => mergeHistoryWithLive(history, current));
-        conversationCacheRef.current.set(id, {
-          items: history,
-          scrollTop: scrollRef.current?.scrollTop ?? 0,
-        });
       } catch (err: unknown) {
         if (active)
           setError(
@@ -1210,88 +1382,107 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     return () => {
       active = false;
     };
-  }, [baseUrl, botId, conversationId, signedIn, token]);
+  }, [baseUrl, botId, signedIn, token, fetchHistory]);
+
+  /** Load older pages until `until` matches or the page budget runs out. */
+  async function loadOlderHistory(until?: (items: ChatItem[]) => boolean, pages = 1) {
+    const id = botIdRef.current;
+    let cursor = historyCursorRef.current;
+    if (!id || !cursor || olderLoadRef.current) return;
+    const epoch = historyEpochRef.current;
+    olderLoadRef.current = id;
+    olderFailedRef.current = false;
+    setOlderPending(true);
+    let older: ChatItem[] = [];
+    try {
+      for (let count = 0; cursor && count < pages; count += 1) {
+        const page = await fetchHistory(id, cursor, until ? 100 : HISTORY_PAGE);
+        if (epoch !== historyEpochRef.current) return;
+        if (!page) break;
+        older = prependHistory(page.items, older);
+        cursor = page.cursor;
+        if (until?.(older)) break;
+      }
+    } catch (err) {
+      if (epoch === historyEpochRef.current) olderFailedRef.current = true;
+      if (epoch === historyEpochRef.current)
+        setError(`Could not load earlier messages: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (epoch === historyEpochRef.current) {
+        olderLoadRef.current = "";
+        setOlderPending(false);
+        if (cursor !== historyCursorRef.current) {
+          historyCursorRef.current = cursor;
+          olderLoadedRef.current = true;
+          setHasOlder(Boolean(cursor));
+          const node = scrollRef.current;
+          if (node && older.length) {
+            shouldAutoScrollRef.current = false;
+            scrollAnchorRef.current = node.scrollHeight - node.scrollTop;
+            setShowJumpToLatest(true);
+          }
+          if (older.length) setItems((current) => prependHistory(older, current));
+        }
+      }
+    }
+  }
+
+  useLayoutEffect(() => {
+    const anchor = scrollAnchorRef.current;
+    const node = scrollRef.current;
+    if (anchor === null || !node) return;
+    scrollAnchorRef.current = null;
+    node.scrollTop = node.scrollHeight - anchor;
+  }, [items]);
+
+  const loadSearchableHistory = useCallback(async (): Promise<ChatItem[]> => {
+    let cursor = historyCursorRef.current;
+    let found: ChatItem[] = [];
+    for (let count = 0; botId && cursor && count < SEARCH_PAGES; count += 1) {
+      const page = await fetchHistory(botId, cursor, 100).catch(() => null);
+      if (!page) break;
+      found = [...page.items.filter((item) => item.role !== "tool"), ...found];
+      cursor = page.cursor;
+    }
+    return found;
+  }, [botId, fetchHistory]);
 
   useEffect(() => {
-    const query = botQuery.trim();
-    if (query.length < 2 || !signedIn || !token || !baseUrl || !botId) return;
-    const missing = conversations.filter((row) => searchIndex[row.id] === undefined);
-    if (!missing.length) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        const found: Record<string, string> = {};
-        const queue = [...missing];
-        const loadChat = async (chat: (typeof missing)[number]) => {
-          const itemsForChat: ChatItem[] = [];
-          let cursor = "";
-          for (let page = 0; page < 8; page += 1) {
-            if (cancelled) return;
-            try {
-              const result = await window.agentOS.apiRequest({
-                baseUrl,
-                token,
-                path: historyPath(chat.id, cursor || undefined),
-              });
-              if (!result || typeof result !== "object" || !("items" in result)) {
-                found[chat.id] = messageSearchText(itemsForChat);
-                return;
-              }
-              const history = normalizeHistoryItems((result as { items: ChatItem[] }).items);
-              itemsForChat.unshift(...history);
-              const next =
-                "nextCursor" in result &&
-                typeof (result as { nextCursor?: unknown }).nextCursor === "string"
-                  ? (result as { nextCursor: string }).nextCursor
-                  : "";
-              if (!next) break;
-              cursor = next;
-            } catch {
-              found[chat.id] = messageSearchText(itemsForChat);
-              return;
-            }
-          }
-          found[chat.id] = messageSearchText(itemsForChat);
-        };
-        const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
-          while (queue.length && !cancelled) {
-            const chat = queue.shift();
-            if (chat) await loadChat(chat);
-          }
-        });
-        await Promise.all(workers);
-        if (!cancelled) setSearchIndex((current) => ({ ...current, ...found }));
-      })();
-    }, 350);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+    const clear = () => {
+      if (!document.hidden) setUnreadBots((ids) => ids.filter((id) => id !== botIdRef.current));
     };
-  }, [baseUrl, botId, botQuery, conversations, searchIndex, signedIn, token]);
+    document.addEventListener("visibilitychange", clear);
+    return () => document.removeEventListener("visibilitychange", clear);
+  }, []);
 
-  useEffect(() => {
-    const query = jumpQueryRef.current.trim();
-    if (!query) return;
-    const match = items.find(
-      (item) =>
-        (item.role === "user" || item.role === "assistant") &&
-        item.content.toLowerCase().includes(query.toLowerCase()),
-    );
-    if (!match) return;
-    const node = document.querySelector(`[data-message-id="${CSS.escape(match.id)}"]`);
-    if (!node) return;
-    node.scrollIntoView({ block: "center" });
-    node.classList.add("is-search-hit");
-    window.setTimeout(() => node.classList.remove("is-search-hit"), 1600);
-    jumpQueryRef.current = "";
-  }, [conversationId, items]);
+  const threadEmptyRef = useRef(true);
+  threadEmptyRef.current = !items.length;
+  function keepLatestInView(node: HTMLElement) {
+    const settled = settledScrollRef.current;
+    const now = performance.now();
+    if (settled.node !== node || settled.botId !== botIdRef.current || threadEmptyRef.current) {
+      settledScrollRef.current = { node, botId: botIdRef.current, at: now };
+    } else if (followScroll.active()) return;
+    else if (now - settled.at > 500 && !layoutEasing(node) && followScroll.follow(node)) return;
+    followScroll.cancel();
+    node.scrollTop = node.scrollHeight;
+    lastScrollRef.current = { top: node.scrollTop, height: node.scrollHeight };
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs only.
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (!node || !node.clientHeight || !motionEnabled()) return;
+    if (shouldAutoScrollRef.current) keepLatestInView(node);
+    else followScroll.cancel();
+  }, [items, agentActivity, activeRun]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow items + live labels; scrollRef is stable.
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
     if (shouldAutoScrollRef.current) {
-      node.scrollTop = node.scrollHeight;
+      keepLatestInView(node);
       setShowJumpToLatest(false);
     } else {
       setShowJumpToLatest(node.scrollHeight - node.scrollTop - node.clientHeight > 80);
@@ -1334,7 +1525,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       const meta = event.metaKey || event.ctrlKey;
       if (event.key === "Escape") {
         if (commandOpenRef.current) return;
-        setConnectOpen(false);
         setBotDraftOpen(false);
         setScreenMode((mode) => (mode === "view" ? null : mode));
         const runId = activeRunRef.current;
@@ -1365,10 +1555,10 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           target.isContentEditable);
       if (!meta) return;
       const key = event.key.toLowerCase();
-      if (key === "n" && !typing) {
+      const inComposer = target instanceof HTMLElement && Boolean(target.closest(".composer-dock"));
+      if (key === "n" && (!typing || inComposer)) {
         event.preventDefault();
-        if (event.shiftKey) shortcutActionsRef.current.newBot?.();
-        else shortcutActionsRef.current.newChat?.();
+        shortcutActionsRef.current.newBot?.();
       } else if (event.shiftKey && key === "s") {
         event.preventDefault();
         shortcutActionsRef.current.screen?.();
@@ -1377,20 +1567,18 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         shortcutActionsRef.current[key]?.();
       } else if (/^[1-9]$/.test(key)) {
         event.preventDefault();
-        let saved: string[] = [];
-        try {
-          saved = parseAgentOrder(localStorage.getItem("agentos:agent-order"));
-        } catch {
-          saved = [];
-        }
-        const id = orderByIds(botsRef.current, saved)[Number(key) - 1]?.id;
+        const id = arrangeBots(
+          botsRef.current,
+          readStoredIds(AGENT_ORDER_KEY),
+          readStoredIds(PINNED_BOTS_KEY),
+        )[Number(key) - 1]?.id;
         if (id) selectBotRef.current(id);
       } else if (key === ",") {
         event.preventDefault();
-        setConnectOpen(true);
-      } else if (key === "f" && !typing) {
+        shortcutActionsRef.current.settings?.();
+      } else if (key === "f" && (!typing || inComposer)) {
         event.preventDefault();
-        setChatSearchNonce((value) => value + 1);
+        shortcutActionsRef.current.search?.();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1416,6 +1604,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
           command: frame.command,
           cwd: frame.cwd,
         });
+        revealApprovalRef.current(frame.agentId ?? "");
       }),
     [],
   );
@@ -1426,9 +1615,15 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     const fromBot = bots.find((bot) => bot.id === botId)?.localMachineAccess;
     const policy =
       fromBot && isLocalPolicy(fromBot) ? fromBot : isLocalPolicy(stored) ? stored : "always_allow";
+    setLocalAccess(policy);
     localStorage.setItem(`localMachineAccess:${botId}`, policy);
     void window.agentOS.setLocalPolicy(botId, policy);
   }, [botId, bots]);
+
+  useEffect(() => {
+    if (!botId || !token) return;
+    void loadApprovalSettings();
+  }, [botId, token]);
 
   useEffect(() => {
     if (!screenActive || !screenBotId || !screenCanvas) return;
@@ -1625,8 +1820,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setBaseUrl(url);
       setToken(bearer);
       setBots(roster);
-      setBotId(roster[0]?.id ?? "");
-      setConnectOpen(false);
+      botsRef.current = roster;
+      switchBot(pickBot(roster, botIdRef.current));
       setSignedIn(true);
       return true;
     } catch (err) {
@@ -1687,26 +1882,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function createBot(name: string, hostMaster = false): Promise<string> {
+  async function createBot(name: string, hostMaster = false, fur = defaultFur): Promise<string> {
     const trimmed = name.trim();
     if (!trimmed) return "";
     try {
-      await window.agentOS.apiRequest({
+      const created = (await window.agentOS.apiRequest({
         baseUrl,
         token,
         path: "/v1/bots",
         method: "POST",
         body: { name: trimmed, ...(hostMaster ? { hostMaster: true } : {}) },
-      });
+      })) as Partial<Bot> | null;
+      if (!created?.id) throw new Error("The server did not return the new bot ID.");
+      const id = created.id;
+      try {
+        saveNewBotFur(id, fur);
+      } catch {
+        setNotice("Bot created. Kitty’s color could not be saved on this device.");
+      }
       const roster = (await window.agentOS.apiRequest({
         baseUrl,
         token,
         path: "/v1/bots",
       })) as Bot[];
-      const id = roster[roster.length - 1]?.id ?? "";
       setBots(roster);
-      botIdRef.current = id;
-      setBotId(id);
+      botsRef.current = roster;
+      switchBot(id);
       setBotDraftOpen(false);
       setBotDraftName("");
       setBotDraftMaster(false);
@@ -1744,7 +1945,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   async function renameBot(id: string, name: string) {
     const trimmed = name.trim();
-    if (!trimmed || !token) return;
+    if (!trimmed || !token) return false;
     try {
       await window.agentOS.apiRequest({
         baseUrl,
@@ -1754,8 +1955,25 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         body: { name: trimmed },
       });
       setBots((current) => current.map((bot) => (bot.id === id ? { ...bot, name: trimmed } : bot)));
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
+  async function saveBotAppearance() {
+    if (!botEdit || !selectedBot || botEdit.id !== selectedBot.id || savingBot) return;
+    const { id, name, fur } = botEdit;
+    setSavingBot(true);
+    try {
+      if (name.trim() !== selectedBot.name && !(await renameBot(id, name))) return;
+      if (fur !== botFur(id)) updateBotFur(id, fur);
+      setBotEdit((current) => current?.id === id ? null : current);
+    } catch {
+      setError("Kitty’s color could not be saved on this device.");
+    } finally {
+      setSavingBot(false);
     }
   }
 
@@ -1780,26 +1998,53 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  function setHostOptIn(enabled: boolean) {
-    if (enabled && hostState?.optedIn !== true) {
-      const agreed = window.confirm(
-        "The master bot will see this screen and move the real mouse and keyboard in any app. It stays off until you agree.\n\nStop it with Ctrl+Alt+Shift+K, by pressing Esc twice, or with Stop — even if DeadLetterBot is in the background. If you move the mouse or type, it pauses until you resume. Sending messages, payments, deleting files, passwords, terminal commands, and system settings ask first.\n\nTurn on control of this computer?",
-      );
-      if (!agreed) return;
-    }
-    void window.agentOS.host
-      .optIn(enabled)
-      .then(setHostState)
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : String(err));
-      });
+  async function setHostOptIn(
+    enabled: boolean,
+    onOutcome?: (outcome: HostOptInOutcome<HostUiState>) => void,
+  ): Promise<boolean> {
+    const outcome = await requestHostOptIn({
+      enabled,
+      alreadyOptedIn: hostState?.optedIn === true,
+      confirm: () =>
+        window.confirm(
+          "The master bot will see this screen and move the real mouse and keyboard in any app. It stays off until you agree.\n\nStop it with Ctrl+Alt+Shift+K, by pressing Esc twice, or with Stop — even if DeadLetterBot is in the background. If you move the mouse or type, it pauses until you resume. Sending messages, payments, deleting files, passwords, terminal commands, and system settings ask first.\n\nTurn on control of this computer?",
+        ),
+      optIn: (on) => window.agentOS.host.optIn(on),
+    });
+    if (outcome.status !== "declined" && outcome.state) setHostState(outcome.state);
+    if (outcome.status === "failed") setError(outcome.error);
+    onOutcome?.(outcome);
+    return outcome.status === "ok";
+  }
+
+  function changeExecutionMode(mode: ExecutionMode) {
+    void switchExecutionMode<HostUiState>({
+      previous: executionMode,
+      next: mode,
+      wasOptedIn: hostState?.optedIn === true,
+      optIn: async (enabled) => {
+        let outcome: HostOptInOutcome<HostUiState> = { status: "declined" };
+        await setHostOptIn(enabled, (result) => {
+          outcome = result;
+        });
+        return outcome;
+      },
+      applyMode: (value) => {
+        setExecutionMode(value);
+        writeStoredExecutionMode(value);
+      },
+      setHostMode: (value) => window.agentOS.host.setExecutionMode(value),
+      onHostState: setHostState,
+      onNotice: setNotice,
+      onError: setError,
+    });
   }
 
   async function deleteBot(targetId: string) {
     const target = bots.find((bot) => bot.id === targetId);
     if (!target || !token) return;
     const confirmed = window.confirm(
-      `Delete “${target.name}”? This removes its chats, memory, and routines for this account.`,
+      `Delete “${target.name}”? This removes its chat history, memory, and routines for this account.`,
     );
     if (!confirmed) return;
     try {
@@ -1815,12 +2060,17 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         path: "/v1/bots",
       })) as Bot[];
       setBots(roster);
-      if (botId === targetId) {
+      botsRef.current = roster;
+      backgroundRunsRef.current.delete(targetId);
+      syncRunningBots();
+      if (botIdRef.current === targetId) {
         const nextId = roster[0]?.id ?? "";
-        setBotId(nextId);
-        setItems([]);
+        activeRunRef.current = "";
+        switchBot(nextId);
         if (!nextId) showWorkspace("chat");
+        else if (settingsOpen) setSettingsReload((value) => value + 1);
       }
+      historyCacheRef.current.delete(targetId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -1863,6 +2113,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setInferenceProviderId(bot.inferenceSettings?.providerId ?? "");
       setInferenceModel(bot.inferenceSettings?.model ?? "");
       setRetainData(bot.retainData !== false);
+      try {
+        const colab = (await window.agentOS.apiRequest({
+          baseUrl,
+          token,
+          path: "/v1/inference/colab-fast",
+        })) as { baseURL?: string; model?: string; reasoningEffort?: string; keySet?: boolean };
+        setColabBaseURL(colab.baseURL ?? "");
+        setColabModel(colab.model || "RadixArk/Qwen4-35B-A3B-NVFP4");
+        setColabEffort(colab.reasoningEffort === "off" ? "none" : colab.reasoningEffort || "none");
+        setColabKeySet(Boolean(colab.keySet));
+        setColabApiKey("");
+      } catch {
+        setColabTestStatus("");
+      }
       if (openWorkspace) showWorkspace("model");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1934,13 +2198,32 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   async function saveInferenceSettings() {
     try {
+      if (inferenceProviderId === "colab-fast") {
+        await window.agentOS.apiRequest({
+          baseUrl,
+          token,
+          path: "/v1/inference/colab-fast",
+          method: "PUT",
+          body: {
+            baseURL: colabBaseURL.trim(),
+            model: colabModel.trim() || "RadixArk/Qwen4-35B-A3B-NVFP4",
+            reasoningEffort: colabEffort,
+            ...(colabApiKey.trim() ? { apiKey: colabApiKey.trim() } : {}),
+          },
+        });
+        setColabApiKey("");
+        setColabKeySet(true);
+      }
       await window.agentOS.apiRequest({
         baseUrl,
         token,
         path: `/v1/bots/${botId}`,
         method: "PATCH",
         body: {
-          inferenceSettings: { providerId: inferenceProviderId, model: inferenceModel.trim() },
+          inferenceSettings: {
+            providerId: inferenceProviderId,
+            model: (inferenceProviderId === "colab-fast" ? colabModel : inferenceModel).trim(),
+          },
         },
       });
       setNotice("Model settings saved. They apply to new runs.");
@@ -1948,6 +2231,39 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
+
+  async function testColabFast() {
+    setColabTestStatus("Testing…");
+    try {
+      const result = (await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: "/v1/inference/colab-fast/test",
+        method: "POST",
+        body: {
+          baseURL: colabBaseURL.trim(),
+          model: colabModel.trim(),
+          ...(colabApiKey.trim() ? { apiKey: colabApiKey.trim() } : {}),
+        },
+      })) as { ok?: boolean; error?: string; latencyMs?: number; model?: string };
+      setColabTestStatus(
+        result.ok
+          ? `Connected to ${result.model ?? "Colab Fast"} in ${result.latencyMs ?? 0} ms.`
+          : result.error || "Colab Fast did not respond.",
+      );
+    } catch (err) {
+      setColabTestStatus(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  const liveMetricsLabel =
+    liveInferenceMetrics?.timeToFirstTokenMs != null
+      ? `${Math.round(liveInferenceMetrics.timeToFirstTokenMs)} ms${
+          liveInferenceMetrics.tokensPerSecond != null
+            ? ` · ${liveInferenceMetrics.tokensPerSecond.toFixed(1)} tok/s`
+            : ""
+        }`
+      : "";
 
   async function savePetSettings(patch: Partial<PetSettings>) {
     try {
@@ -2668,28 +2984,40 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
-  async function connectService(
-    service: "gmail" | "google-calendar" | "google-drive" | "microsoft" | "salesforce",
-  ) {
+  async function connectService(service: OAuthService) {
+    // A retry replaces the earlier wait for the same service.
+    const attemptId = Symbol(service);
+    oauthWaits.current.set(service, attemptId);
     try {
       await window.agentOS.connectService(baseUrl, token, service);
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 3000));
+        if (oauthWaits.current.get(service) !== attemptId) return;
         const rows = (await window.agentOS.apiRequest({
           baseUrl,
           token,
           path: "/v1/connectors",
         })) as ConnectorItem[];
         setConnectorItems(rows);
-        const connected =
-          service === "microsoft"
-            ? rows.some((row) => row.service === "microsoft")
-            : rows.some((row) => row.service === service);
-        if (connected) return;
+        if (rows.some((row) => row.service === service)) return;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(connectorError(err));
+    } finally {
+      if (oauthWaits.current.get(service) === attemptId) oauthWaits.current.delete(service);
     }
+  }
+
+  async function connectWithToken(service: string, credentials: Record<string, string>) {
+    const connected = (await window.agentOS.apiRequest({
+      baseUrl,
+      token,
+      path: `/v1/connectors/token/${encodeURIComponent(service)}`,
+      method: "POST",
+      body: { credentials },
+    })) as ConnectorItem;
+    setConnectorItems((rows) => [...rows.filter((row) => row.service !== service), connected]);
+    setNotice(`${connectorServiceLabel(service)} connected`);
   }
 
   async function saveRetainData(next: boolean) {
@@ -2846,10 +3174,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   }
 
   async function disconnectService(service: string) {
+    const label = connectorServiceLabel(service);
+    const pasted = isTokenConnector(service);
+    const sharesGrant =
+      isGoogleConnector(service) &&
+      connectorItems.some((item) => item.service !== service && isGoogleConnector(item.service));
     if (
       !(await requestConfirmation(
-        `Disconnect ${service}?`,
-        "DeadLetterBot will remove the saved connection and ask the provider to revoke access.",
+        `Disconnect ${label}?`,
+        pasted
+          ? `DeadLetterBot will delete the saved credentials. The token stays valid until you revoke it in ${label}.`
+          : sharesGrant
+            ? "DeadLetterBot will remove this connection. Your other Google connectors stay connected."
+            : service === "microsoft"
+              ? "This disconnects OneDrive, Outlook, Teams, and SharePoint, which share one Microsoft sign-in."
+              : "DeadLetterBot will remove the saved connection and ask the provider to revoke access.",
         "Disconnect",
         true,
       ))
@@ -2862,9 +3201,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         path: `/v1/connectors/${service}`,
         method: "DELETE",
       })) as { disconnected?: boolean; providerRevocation?: "succeeded" | "failed" | "skipped" };
-      if (result.providerRevocation === "failed" || result.providerRevocation === "skipped") {
+      if (
+        result.providerRevocation === "failed" ||
+        (result.providerRevocation === "skipped" && !pasted && !sharesGrant)
+      ) {
         setError(
-          `${service} was disconnected locally, but provider revocation ${result.providerRevocation === "failed" ? "failed" : "was unavailable"}. Revoke the app's access in your provider account settings.`,
+          `${label} was disconnected locally, but provider revocation ${result.providerRevocation === "failed" ? "failed" : "was unavailable"}. Revoke the app's access in your provider account settings.`,
         );
       }
       await loadConnectors();
@@ -2986,13 +3328,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const inspectorRunRef = useRef("");
   useEffect(() => {
     if (!activeRun) setInspectorDismissed(false);
-    else if (!inspectorRunRef.current) setRightTab("activity");
+    else if (!inspectorRunRef.current) setRightTab("screen");
     inspectorRunRef.current = activeRun;
   }, [activeRun]);
 
   useEffect(() => {
     setTurnDurationMs(undefined);
-  }, [conversationId]);
+  }, [botId]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload after the selected bot is deleted.
+  useEffect(() => {
+    if (!settingsReload) return;
+    void loadInferenceSettings(false);
+    void loadApprovalSettings();
+  }, [settingsReload]);
 
   useEffect(() => {
     if (!activeRun) {
@@ -3037,7 +3386,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
 
   async function dispatchPrompt(prompt: string, attachments: PendingAttachment[]) {
     if (sendingPrompt || status !== "connected") return;
-    const outgoing = withComposerMode(composeOutgoingPrompt(prompt, attachments), composerSurface);
+    const outgoing = composeOutgoingPrompt(prompt, attachments);
     const uploaded = attachments
       .filter((file) => file.uri && file.kind !== "text" && file.kind !== "link")
       .map(({ id, name, mimeType, sizeBytes, uri }) => ({ id, name, mimeType, sizeBytes, uri }));
@@ -3079,29 +3428,26 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         prompt: outgoing,
         attachments: uploaded,
         nonce,
-        ...(conversationId ? { conversationId } : {}),
-        ...(composerSurface === "chat" ? {} : { routingOptions: { surface: composerSurface } }),
+        routingOptions: {
+          surface: composerSurface,
+          destination: composerSurface,
+          placement: { version: 1, placement: composerPlacement, handoffPolicy: "manual" },
+          ...(previewTurn ? { preview: true } : {}),
+        },
       });
-      if (conversationId) {
-        setConversations((rows) => {
-          const next = rows.map((row) =>
-            row.id === conversationId
-              ? {
-                  ...row,
-                  updatedAt: createdAt,
-                }
-              : row,
-          );
-          return next.sort(
-            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-          );
-        });
-      }
     } catch (err) {
+      if (botIdRef.current !== agentId) {
+        backgroundRunsRef.current.delete(agentId);
+        syncRunningBots();
+        stashDraft(agentId, prompt);
+        setError(err instanceof Error ? err.message : String(err));
+        return;
+      }
       setItems((old) => old.filter((item) => item.id !== optimisticMessageId));
       composerHandle.current?.restore(prompt, attachments);
       setError(err instanceof Error ? err.message : String(err));
       setAgentActivity("");
+        setLiveInferenceMetrics(null);
       pendingStopRef.current = "";
       setActiveRun((current) => (current === "pending" ? "" : current));
       runStartedAt.current = 0;
@@ -3116,7 +3462,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     if (sendingPrompt) return;
     if (status !== "connected") return;
     if ((!prompt && attachments.length === 0) || !botId) return;
-    if (activeRun) {
+    if (activeRun && attachments.length > 0) {
       queuedRef.current = { prompt, attachments };
       setQueuedFollowUp({ prompt, attachments });
       return;
@@ -3124,132 +3470,91 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     await dispatchPrompt(prompt, attachments);
   }
 
-  async function refreshConversations(forBotId = botId): Promise<ConversationListItem[]> {
-    if (!forBotId || !token || !baseUrl) {
-      setConversations([]);
-      return [];
-    }
-    const result = await window.agentOS.apiRequest({
-      baseUrl,
-      token,
-      path: `/v1/conversations?botId=${encodeURIComponent(forBotId)}`,
-    });
-    const rows = parseConversationList(result);
-    setConversations(rows);
-    return rows;
-  }
-
-  function cacheCurrentConversation() {
-    if (!conversationId) return;
-    conversationCacheRef.current.set(conversationId, {
-      items,
-      scrollTop: scrollRef.current?.scrollTop ?? 0,
-    });
-  }
-
-  async function selectConversation(nextId: string) {
-    if (!nextId || nextId === conversationId) {
-      showWorkspace("chat");
-      return;
-    }
-    jumpQueryRef.current = botQuery.trim();
+  function resetRunState() {
+    tokenHold.current = null;
+    toolStarts.current = [];
     setTurnError("");
-    cacheCurrentConversation();
-    const cached = conversationCacheRef.current.get(nextId);
-    if (cached) setItems(cached.items);
-    setConversationId(nextId);
-    setUnreadChats((ids) => ids.filter((item) => item !== nextId));
-    showWorkspace("chat");
+    setTurnStopped(false);
+    setTurnDurationMs(undefined);
+    setAgentActivity("");
+    setLiveInferenceMetrics(null);
+    setLivePlan([]);
+    setActionTimeline([]);
+    setAgentPointer(null);
+    setStepProgress(null);
   }
 
-  async function createNewChat() {
-    if (!botId || !token) return;
-    cacheCurrentConversation();
-    try {
-      const created = await window.agentOS.apiRequest({
-        baseUrl,
-        token,
-        path: "/v1/conversations",
-        method: "POST",
-        body: { botId },
-      });
-      const row = parseConversation(created);
-      if (!row) throw new Error("Could not create chat");
-      setConversations((rows) => [row, ...rows.filter((item) => item.id !== row.id)]);
-      conversationCacheRef.current.set(row.id, { items: [], scrollTop: 0 });
-      setItems([]);
-      composerHandle.current?.clear();
-      setAgentActivity("");
-      setActiveRun("");
-      setConversationId(row.id);
-      showWorkspace("chat");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+  function resetHistoryPaging() {
+    historyEpochRef.current += 1;
+    historyCursorRef.current = "";
+    olderLoadRef.current = "";
+    olderLoadedRef.current = false;
+    olderFailedRef.current = false;
+    scrollAnchorRef.current = null;
+    setHasOlder(false);
+    setOlderPending(false);
+    setJumpTarget(null);
   }
 
-  async function branchFromMessage(item: ChatItem) {
-    const text = item.content;
-    if (!conversationId || !item.runId || !token || !botId) {
-      composerHandle.current?.setDraft(text);
-      composerHandle.current?.focus();
-      return;
+  /** Show another bot's conversation, leaving any running task in the background. */
+  function switchBot(nextId: string) {
+    const current = botIdRef.current;
+    setUnreadBots((ids) => (ids.includes(nextId) ? ids.filter((id) => id !== nextId) : ids));
+    if (nextId === current) return;
+    const runs = backgroundRunsRef.current;
+    if (current) {
+      if (loadedBotRef.current === current)
+        historyCacheRef.current.set(
+          current,
+          items.filter(
+            (item) =>
+              !item.approval &&
+              (item.role !== "tool" ||
+                item.runId === activeRunRef.current ||
+                (item.runId !== undefined && item.id.startsWith(`${item.runId}:`))),
+          ),
+        );
+      if (activeRunRef.current) {
+        runs.set(current, {
+          runId: activeRunRef.current,
+          startedAt: runStartedAt.current || Date.now(),
+          paused: pausedRunRef.current,
+          approvals: items.filter((item) => item.approval),
+        });
+      }
+      if (queuedRef.current) stashDraft(current, queuedRef.current.prompt);
     }
-    try {
-      const created = await window.agentOS.apiRequest({
-        baseUrl,
-        token,
-        path: `/v1/conversations/${encodeURIComponent(conversationId)}/fork`,
-        method: "POST",
-        body: { runId: item.runId },
-      });
-      const row = parseConversation(created);
-      if (!row) throw new Error("Could not branch this chat");
-      cacheCurrentConversation();
-      setConversations((rows) => [row, ...rows.filter((existing) => existing.id !== row.id)]);
-      conversationCacheRef.current.set(row.id, { items: [], scrollTop: 0 });
-      setItems([]);
-      composerHandle.current?.setDraft(text);
-      setTurnError("");
-      setAgentActivity("");
-      setActiveRun("");
-      setConversationId(row.id);
-      showWorkspace("chat");
-      window.setTimeout(() => composerHandle.current?.focus(), 0);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      composerHandle.current?.setDraft(text);
-      composerHandle.current?.focus();
-    }
-  }
-  branchFromMessageRef.current = branchFromMessage;
-
-  async function renameConversation(id: string, title: string): Promise<boolean> {
-    if (!token) return false;
-    try {
-      const updated = await window.agentOS.apiRequest({
-        baseUrl,
-        token,
-        path: `/v1/conversations/${encodeURIComponent(id)}`,
-        method: "PATCH",
-        body: { title },
-      });
-      const row = parseConversation(updated);
-      if (!row) return false;
-      setConversations((rows) => rows.map((item) => (item.id === id ? row : item)));
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return false;
-    }
+    queuedRef.current = null;
+    setQueuedFollowUp(null);
+    const run = runs.get(nextId);
+    runs.delete(nextId);
+    syncRunningBots();
+    resetRunState();
+    resetHistoryPaging();
+    loadedBotRef.current = "";
+    const cached = historyCacheRef.current.get(nextId);
+    setItems([...(cached ?? []), ...(run?.approvals ?? [])]);
+    setHistoryPending(Boolean(nextId) && !cached);
+    activeRunRef.current = run?.runId ?? "";
+    pausedRunRef.current = run?.paused ?? false;
+    runStartedAt.current = run?.startedAt ?? 0;
+    setActiveRun(activeRunRef.current);
+    setPausedRun(pausedRunRef.current);
+    if (run) setAgentActivity(run.paused ? "Paused. You can take over." : "Working…");
+    followScroll.cancel();
+    shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
+    botIdRef.current = nextId;
+    setBotId(nextId);
   }
 
-  async function deleteConversation(id: string) {
-    if (!token) return;
+  async function clearHistory(id: string) {
+    const target = bots.find((bot) => bot.id === id);
+    if (!target || !token) return;
     const confirmed = await requestConfirmation(
-      "Delete chat?",
-      "This permanently deletes the conversation and its turns.",
-      "Delete chat",
+      `Clear history with ${target.name}?`,
+      "This permanently deletes every message in this conversation. Saved memories are kept.",
+      "Clear history",
       true,
     );
     if (!confirmed) return;
@@ -3257,23 +3562,63 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       await window.agentOS.apiRequest({
         baseUrl,
         token,
-        path: `/v1/conversations/${encodeURIComponent(id)}`,
+        path: clearHistoryPath(id),
         method: "DELETE",
       });
-      conversationCacheRef.current.delete(id);
-      const remaining = conversations.filter((row) => row.id !== id);
-      setConversations(remaining);
-      if (conversationId === id) {
-        const next = remaining[0];
-        if (next) {
-          setConversationId(next.id);
-        } else {
-          await createNewChat();
-        }
+      historyCacheRef.current.delete(id);
+      setUnreadBots((ids) => ids.filter((item) => item !== id));
+      if (botIdRef.current === id) {
+        resetRunState();
+        resetHistoryPaging();
+        loadedBotRef.current = id;
+        setHistoryPending(false);
+        setItems([]);
       }
+      setNotice(`Cleared history with ${target.name}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  function openSettings(group?: NonNullable<SettingsFocus>["group"], focusBotId?: string) {
+    showWorkspace("settings");
+    if (group) setSettingsFocus({ group, nonce: Date.now(), botId: focusBotId });
+  }
+
+  function openBotDraft() {
+    setDraftFur(defaultFur);
+    setBotDraftName("");
+    setBotDraftOpen(true);
+  }
+
+  function togglePinBot(id: string) {
+    const next = pinnedBots.includes(id)
+      ? pinnedBots.filter((item) => item !== id)
+      : [...pinnedBots, id];
+    setPinnedBots(next);
+    storeIds(PINNED_BOTS_KEY, next);
+  }
+
+  function reorderBot(fromId: string, toId: string) {
+    if (pinnedBots.includes(fromId) !== pinnedBots.includes(toId)) return;
+    const ids = arrangeBots(bots, botOrder, pinnedBots).map((bot) => bot.id);
+    const next = reorderId(ids, fromId, toId);
+    setBotOrder(next);
+    storeIds(AGENT_ORDER_KEY, next);
+  }
+
+  async function openSearchHit(hit: SettingsMessage) {
+    const epoch = historyEpochRef.current;
+    showWorkspace("chat");
+    followScroll.cancel();
+    shouldAutoScrollRef.current = false;
+    setShowJumpToLatest(true);
+    if (!findMessage(items, hit)) {
+      await loadOlderHistory((older) => Boolean(findMessage(older, hit)), SEARCH_PAGES);
+      if (epoch !== historyEpochRef.current) return;
+      scrollAnchorRef.current = null;
+    }
+    setJumpTarget(hit);
   }
 
   async function openLocalSettings() {
@@ -3317,6 +3662,48 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     }
   }
 
+  async function applyPermissionMode(mode: PermissionMode) {
+    if (!botId || !token || approvalSaving) return;
+    const choice = permissionModeChoice(mode);
+    setApprovalSaving(true);
+    try {
+      const bot = (await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/bots/${botId}`,
+      })) as Bot;
+      const approvalSettings = {
+        ...(bot.approvalSettings ?? { autoReviewRules: [], defaultLevel: 0 }),
+        autoReviewRules: bot.approvalSettings?.autoReviewRules ?? [],
+        defaultLevel: choice.level,
+      };
+      await window.agentOS.apiRequest({
+        baseUrl,
+        token,
+        path: `/v1/bots/${botId}`,
+        method: "PATCH",
+        body: { approvalSettings, tools: { localMachineAccess: choice.local } },
+      });
+      setApprovalRules(approvalSettings.autoReviewRules);
+      setApprovalDefaultLevel(choice.level);
+      setLocalAccess(choice.local);
+      localStorage.setItem(`localMachineAccess:${botId}`, choice.local);
+      await window.agentOS.setLocalPolicy(botId, choice.local);
+      setBots((current) =>
+        current.map((item) =>
+          item.id === botId
+            ? { ...item, approvalSettings, localMachineAccess: choice.local }
+            : item,
+        ),
+      );
+      setNotice(`${choice.label} is on for this bot.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setApprovalSaving(false);
+    }
+  }
+
   async function replyLocal(decision: "allow" | "deny" | "allow_session") {
     const frame = pendingLocal;
     if (!frame) return;
@@ -3346,30 +3733,40 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
   const decide = useCallback(
     async (item: ChatItem, decision: "allow_once" | "deny" | "always_allow") => {
       if (!item.runId || !item.approval) return;
+      const agentId = item.agentId ?? botId;
       try {
-        await window.agentOS.send({
-          type: "approve",
-          agentId: item.agentId ?? botId,
-          runId: item.runId,
-          actionId: item.approval.actionId,
-          decision,
-        });
+        if (item.approval.actionId === HANDOFF_APPROVAL_ID) {
+          await window.agentOS.send({
+            type: decision === "deny" ? "interrupt" : "returnToBot",
+            agentId,
+            runId: item.runId,
+          });
+        } else {
+          await window.agentOS.send({
+            type: "approve",
+            agentId,
+            runId: item.runId,
+            actionId: item.approval.actionId,
+            decision,
+          });
+        }
       } catch (err) {
+        // Keep the request open so it can be answered again.
         setError(err instanceof Error ? err.message : String(err));
+        return;
       }
-      setItems((old) =>
-        old.map((x) =>
-          x.id === item.id
-            ? { ...x, approval: undefined, content: `${x.content}\nDecision: ${decision}` }
-            : x,
-        ),
-      );
+      const match = { runId: item.runId, actionId: item.approval.actionId };
+      setItems((old) => closeApprovals(old, match, decision));
+      const next =
+        match.actionId === HANDOFF_APPROVAL_ID && decision === "deny" ? "Stopping…" : "Working…";
+      setAgentActivity((current) => (current === APPROVAL_WAIT_LABEL ? next : current));
     },
     [botId],
   );
 
   const onTimelineEdit = useCallback((item: ChatItem) => {
-    void branchFromMessageRef.current(item);
+    composerHandle.current?.setDraft(item.content);
+    composerHandle.current?.focus();
   }, []);
   const onTimelineRetry = useCallback((text: string) => {
     if (activeRunRef.current) {
@@ -3406,6 +3803,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       | "pet"
       | "settings",
   ) {
+    setSettingsFocus(null);
     setMemoryOpen(next === "memory");
     setSecurityOpen(next === "security");
     setAutomationOpen(next === "automation");
@@ -3416,7 +3814,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setModelOpen(next === "model");
     setPetOpen(next === "pet");
     setSettingsOpen(next === "settings");
-    setConnectOpen(false);
     if (next === "settings") {
       void loadInferenceSettings(false);
       void loadApprovalSettings();
@@ -3427,26 +3824,68 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       setShowJumpToLatest(false);
       requestAnimationFrame(() => {
         const node = scrollRef.current;
-        if (node) node.scrollTop = node.scrollHeight;
+        if (node && shouldAutoScrollRef.current) pinToLatest(node);
       });
     } else {
       setScreenMode((mode) => (mode === "handoff" ? mode : null));
     }
   }
 
+  function pinToLatest(node: HTMLElement) {
+    followScroll.cancel();
+    node.scrollTop = node.scrollHeight;
+    lastScrollRef.current = { top: node.scrollTop, height: node.scrollHeight };
+  }
+
   function handleConversationScroll() {
     const node = scrollRef.current;
-    if (!node) return;
-    const atLatest = node.scrollHeight - node.scrollTop - node.clientHeight <= 80;
-    shouldAutoScrollRef.current = atLatest;
+    if (!node || !node.clientHeight) return;
+    const { scrollTop: top, scrollHeight: height } = node;
+    const gap = height - top - node.clientHeight;
+    const last = lastScrollRef.current;
+    if (followScroll.active()) {
+      if (shouldAutoScrollRef.current) {
+        lastScrollRef.current = { top, height };
+        return;
+      }
+      followScroll.cancel();
+    }
+    if (shouldAutoScrollRef.current) {
+      // Late layout grows the thread; only moving up leaves the latest message.
+      const movedUp = top < last.top - 1 && height >= last.height;
+      if (!movedUp || gap <= 2) {
+        if (gap > 1) keepLatestInView(node);
+        else lastScrollRef.current = { top, height };
+        setShowJumpToLatest(false);
+        return;
+      }
+      shouldAutoScrollRef.current = false;
+    } else if (gap <= 80 && top > last.top) {
+      shouldAutoScrollRef.current = true;
+    } else if (gap <= 2) {
+      shouldAutoScrollRef.current = true;
+    }
+    lastScrollRef.current = { top, height };
+    const atLatest = shouldAutoScrollRef.current || gap <= 80;
     setShowJumpToLatest(!atLatest);
+    if (!atLatest && top < 400 && historyCursorRef.current && !olderFailedRef.current)
+      void loadOlderHistory();
   }
 
   function jumpToLatest() {
     shouldAutoScrollRef.current = true;
     setShowJumpToLatest(false);
     const node = scrollRef.current;
-    if (node) node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+    if (!node) return;
+    if (motionEnabled()) {
+      // Long threads swap to their windowed rows first.
+      followScroll.holdGap(() => flushSync(() => setShowJumpToLatest(false)));
+      if (followScroll.follow(node, true)) {
+        lastScrollRef.current = { top: node.scrollTop, height: node.scrollHeight };
+        return;
+      }
+    }
+    pinToLatest(node);
   }
 
   const selectedBot = bots.find((bot) => bot.id === botId);
@@ -3475,11 +3914,11 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       return;
     }
     if (fix === "opt-in") {
-      setHostOptIn(true);
+      await setHostOptIn(true);
       return;
     }
     if (fix === "connect") {
-      setConnectOpen(true);
+      openSettings("connection");
       return;
     }
     if (fix === "resume") {
@@ -3540,6 +3979,73 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                         ? "Companion"
                         : (selectedBot?.name ?? "Choose a bot");
   const headerTitle = workspace === "chat" ? (selectedBot?.name ?? workspaceTitle) : workspaceTitle;
+  // Keep the latest message in view while rows, images and fonts settle.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs only.
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (workspace !== "chat" || !node || typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(() => {
+      if (!shouldAutoScrollRef.current || !node.clientHeight || followScroll.active()) return;
+      const last = lastScrollRef.current;
+      if (node.scrollTop < last.top - 1 && node.scrollHeight >= last.height) return;
+      keepLatestInView(node);
+    });
+    const watch = () => {
+      resize.disconnect();
+      resize.observe(node);
+      for (const child of Array.from(node.children).slice(-24)) resize.observe(child);
+    };
+    watch();
+    const mutation = new MutationObserver(watch);
+    mutation.observe(node, { childList: true });
+    return () => {
+      resize.disconnect();
+      mutation.disconnect();
+      followScroll.cancel();
+    };
+  }, [workspace, sessionReady, signedIn]);
+
+  // Switching bots keeps the header and empty state mounted, so replay their entrance.
+  const shownBotRef = useRef(botId);
+  useLayoutEffect(() => {
+    const previous = shownBotRef.current;
+    shownBotRef.current = botId;
+    if (!previous || previous === botId) return;
+    riseIn(document.querySelector(".chat-identity > .chat-pill"), { y: 4, duration: 280 });
+    riseIn(document.querySelector(".sp-agent-identity"), { y: 6, duration: 300 });
+    Array.from(document.querySelectorAll(".dlb-chat-empty > *")).forEach((child, index) => {
+      riseIn(child, { y: 10, duration: 380, delay: Math.min(index, 4) * 35 });
+    });
+  }, [botId]);
+
+  useEffect(() => {
+    if (!jumpTarget || workspace !== "chat") return;
+    const match = findMessage(items, jumpTarget);
+    const frame = requestAnimationFrame(() => {
+      const node = match
+        ? document.querySelector(`[data-message-id="${CSS.escape(match.id)}"]`)
+        : null;
+      setJumpTarget(null);
+      if (!node) {
+        setNotice("That message is no longer available.");
+        return;
+      }
+      shouldAutoScrollRef.current = false;
+      followScroll.cancel();
+      node.scrollIntoView({ block: "center" });
+      // Rows around the hit take their real height once they are on screen.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (node.isConnected && !shouldAutoScrollRef.current)
+            node.scrollIntoView({ block: "center" });
+        }),
+      );
+      node.classList.add("is-search-hit");
+      window.setTimeout(() => node.classList.remove("is-search-hit"), 2000);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jumpTarget, items, workspace]);
+
   const runPrompt = lastUserText(items);
   const runSteps = stepsSinceLastUser(items);
   const planDone = livePlan.filter((step) => step.state === "completed").length;
@@ -3573,16 +4079,36 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setInspectorDismissed(next.dismissed);
   }
 
+  const [celebrating, setCelebrating] = useState(false);
+  useEffect(() => {
+    if (activeRun || turnError || turnStopped || turnDurationMs === undefined) {
+      setCelebrating(false);
+      return;
+    }
+    setCelebrating(true);
+    const timer = window.setTimeout(() => setCelebrating(false), 2200);
+    return () => window.clearTimeout(timer);
+  }, [activeRun, turnError, turnStopped, turnDurationMs, botId]);
+
+  const kittyMood = pausedRun || agentActivity === APPROVAL_WAIT_LABEL
+    ? "attention"
+    : activeRun
+      ? activeRun === "pending" || agentActivity === "Thinking…" ? "thinking" : "working"
+      : turnError ? "error" : listening ? "listening" : celebrating ? "success" : "idle";
+
   useEffect(() => {
     window.agentOS.companion?.publishState({
+      mood: kittyMood,
       narration: activeRun ? agentActivity || "Working…" : "Ready",
       running: Boolean(activeRun),
       paused: pausedRun,
     });
-  }, [activeRun, agentActivity, pausedRun]);
+  }, [activeRun, agentActivity, pausedRun, kittyMood]);
 
   async function saveCompletedRunAsSkill() {
+    const lastUser = items.map((item) => item.role).lastIndexOf("user");
     const steps = items
+      .slice(lastUser + 1)
       .filter((item) => item.role === "tool" && item.toolName)
       .map((item) => ({
         action: item.toolName,
@@ -3716,14 +4242,6 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setScreenMode((mode) => (mode === "view" || mode === "control" ? null : "view"));
   };
 
-  async function clearChat() {
-    if (conversationId) {
-      await deleteConversation(conversationId);
-      return;
-    }
-    await createNewChat();
-  }
-
   const allNavItems = [...primaryNavItems, ...moreNavItems];
   shortcutActionsRef.current = Object.fromEntries(
     allNavItems.map((item, index) => [
@@ -3734,34 +4252,155 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     ]),
   );
   shortcutActionsRef.current.screen = toggleScreen;
-  shortcutActionsRef.current.newChat = () => {
-    void createNewChat();
-  };
   shortcutActionsRef.current.newBot = () => {
-    setBotDraftName("");
-    setBotDraftOpen(true);
+    if (token) openBotDraft();
+  };
+  shortcutActionsRef.current.settings = () => openSettings();
+  shortcutActionsRef.current.search = () => {
+    if (botId) openSettings("search");
   };
   selectBotRef.current = (id: string) => {
-    cacheCurrentConversation();
-    setBotId(id);
-    setConversationId("");
+    switchBot(id);
     showWorkspace("chat");
   };
-  onRunSettledRef.current = () => {
-    const id = conversationId;
-    if (document.hidden && id) {
-      setUnreadChats((ids) => (ids.includes(id) ? ids : [...ids, id]));
+  const pendingApprovals = items.filter((item) => item.approval && item.runId);
+  const openApproval = pendingApprovals.find((item) => item.id !== hiddenApproval) ?? null;
+  const shownApproval = pendingLocal ? null : openApproval;
+  const hasApproval = pendingApprovals.length > 0;
+  revealApprovalRef.current = (id: string) => {
+    const known = Boolean(id) && botsRef.current.some((bot) => bot.id === id);
+    deferredApprovalsRef.current.delete(id);
+    if (known && id !== botIdRef.current) {
+      // Finish the request on screen first; the other one follows it.
+      if (hasApproval) {
+        deferredApprovalsRef.current.add(id);
+        return;
+      }
+      switchBot(id);
+      if (activeRunRef.current) setAgentActivity(APPROVAL_WAIT_LABEL);
     }
-    if (!id || !token || titledChatsRef.current.has(id)) return;
-    const row = conversations.find((item) => item.id === id);
-    if (!row || row.titleSource === "user") return;
-    const title = chatTitleFromPrompt(lastUserText(items));
-    if (!title || title === "New chat" || title === row.title) return;
-    titledChatsRef.current.add(id);
-    void renameConversation(id, title).then((ok) => {
-      if (!ok) titledChatsRef.current.delete(id);
+    setHiddenApproval("");
+    setCommandOpen(false);
+    setBotDraftOpen(false);
+    if (workspace !== "chat") showWorkspace("chat");
+    if (screenModeRef.current !== "handoff") setScreenPresentation("docked");
+    shouldAutoScrollRef.current = true;
+    setShowJumpToLatest(false);
+    requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (node && shouldAutoScrollRef.current) pinToLatest(node);
     });
   };
+  const hadApprovalRef = useRef(false);
+  useEffect(() => {
+    const finished = hadApprovalRef.current && !hasApproval;
+    hadApprovalRef.current = hasApproval;
+    if (!finished) return;
+    for (const owner of deferredApprovalsRef.current) {
+      deferredApprovalsRef.current.delete(owner);
+      if (backgroundRunsRef.current.get(owner)?.approvals.some((row) => row.approval)) {
+        revealApprovalRef.current(owner);
+        return;
+      }
+    }
+  }, [hasApproval]);
+  const shortcutMod = window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+";
+  const hostBusy = hostState?.phase === "controlling" || hostState?.phase === "paused";
+  const selectedRunning = Boolean(activeRun);
+  const railBots = useMemo<RailBot[]>(
+    () =>
+      arrangeBots(bots, botOrder, pinnedBots).map((bot) => ({
+        id: bot.id,
+        name: bot.name,
+        role: bot.role,
+        running: bot.id === botId ? selectedRunning : runningBots.includes(bot.id),
+        hostMaster: bot.hostMaster === true,
+        controlling: bot.hostMaster === true && hostBusy,
+        unread: unreadBots.includes(bot.id),
+        pinned: pinnedBots.includes(bot.id),
+      })),
+    [bots, botOrder, pinnedBots, botId, selectedRunning, runningBots, unreadBots, hostBusy],
+  );
+  const toggleRailPage = (page: "connectors" | "settings") => {
+    if (workspace === page) showWorkspace("chat");
+    else if (page === "connectors") void loadConnectors();
+    else openSettings();
+  };
+  const railActions = useRef({ reorderBot, openSettings, toggleRailPage });
+  railActions.current = { reorderBot, openSettings, toggleRailPage };
+  const onRailConnectors = useCallback(
+    () => railActions.current.toggleRailPage("connectors"),
+    [],
+  );
+  const onRailSettings = useCallback(() => railActions.current.toggleRailPage("settings"), []);
+  const onRailSelect = useCallback((id: string) => selectBotRef.current(id), []);
+  const onRailNew = useCallback(() => shortcutActionsRef.current.newBot?.(), []);
+  const onRailReorder = useCallback(
+    (from: string, to: string) => railActions.current.reorderBot(from, to),
+    [],
+  );
+  const onRailManage = useCallback(
+    (id: string) => railActions.current.openSettings("bots", id),
+    [],
+  );
+  const pageHints: Record<string, string> = {
+    memory: "Facts your bots remember",
+    automation: "Skills and scheduled routines",
+    security: "Approval rules and permissions",
+    model: "Advanced model and privacy options",
+    connectors: "Linked apps and MCP servers",
+    webhooks: "Send events to other services",
+    subagents: "Delegated background tasks",
+    local: "Shell commands on this PC",
+    pet: "Companion size, shortcuts, and quiet hours",
+  };
+  const settingsPages: SettingsPage[] = [
+    ...allNavItems.flatMap((item, index) => {
+      const hint = pageHints[item.id];
+      if (!hint) return [];
+      return [
+        {
+          id: item.id,
+          label: item.label,
+          hint,
+          icon: item.icon,
+          disabled: item.disabled,
+          shortcut: index < 9 ? `${shortcutMod}Alt+${index + 1}` : undefined,
+          onOpen: item.onClick,
+        },
+      ];
+    }),
+    {
+      id: "files",
+      label: "Files",
+      hint: "Files from this conversation",
+      icon: <Folder className="glyph" aria-hidden="true" />,
+      disabled: !botId,
+      onOpen: () => {
+        showWorkspace("chat");
+        showInspectorPanel();
+        setRightTab("files");
+      },
+    },
+    {
+      id: "commands",
+      label: "All commands",
+      hint: "Every action and shortcut",
+      icon: <Command className="glyph" aria-hidden="true" />,
+      shortcut: `${shortcutMod}K`,
+      onOpen: () => setCommandOpen(true),
+    },
+    {
+      id: "tour",
+      label: "Guided tour",
+      hint: "Walk through setup again",
+      icon: <Sparkles className="glyph" aria-hidden="true" />,
+      onOpen: () => {
+        setOnboardingHidden(false);
+        setOnboardingOpen(true);
+      },
+    },
+  ];
   const commands = [
     ...allNavItems.flatMap((item, index) =>
       item.disabled
@@ -3776,16 +4415,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             },
           ],
     ),
-    ...orderByIds(
-      bots,
-      (() => {
-        try {
-          return parseAgentOrder(localStorage.getItem("agentos:agent-order"));
-        } catch {
-          return [];
-        }
-      })(),
-    ).map((bot, index) => ({
+    ...railBots.map((bot, index) => ({
       id: `bot:${bot.id}`,
       label: bot.name,
       group: "Bots",
@@ -3798,17 +4428,27 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       group: "Actions",
       run: () => (rightCollapsed ? showInspectorPanel() : hideInspectorPanel()),
     },
-    {
-      id: "new-chat",
-      label: "New chat",
-      group: "Actions",
-      shortcut: "Ctrl+N",
-      run: () => {
-        void createNewChat();
-      },
-    },
     ...(botId
       ? [
+          {
+            id: "search-messages",
+            label: "Search messages",
+            group: "Actions",
+            shortcut: "Ctrl+F",
+            run: () => openSettings("search"),
+          },
+          {
+            id: "manage-bot",
+            label: "Manage this bot",
+            group: "Actions",
+            run: () => openSettings("bots", botId),
+          },
+          {
+            id: "clear-history",
+            label: "Clear chat history",
+            group: "Actions",
+            run: () => void clearHistory(botId),
+          },
           {
             id: "screen",
             label: t(screenActive ? "hideScreen" : "showScreen"),
@@ -3824,11 +4464,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             id: "new-bot",
             label: t("newBot"),
             group: "Actions",
-            shortcut: "Ctrl+Shift+N",
-            run: () => {
-              setBotDraftName("");
-              setBotDraftOpen(true);
-            },
+            shortcut: "Ctrl+N",
+            run: openBotDraft,
           },
           {
             id: "new-routine",
@@ -3849,13 +4486,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       label: executionMode === "sandbox" ? "Switch to Protected PC" : "Switch to Sandbox VM",
       group: "Actions",
       run: () => {
-        const mode = executionMode === "sandbox" ? "protected_pc" : "sandbox";
-        setExecutionMode(mode);
-        writeStoredExecutionMode(mode);
-        void window.agentOS.host.setExecutionMode(mode).then(setHostState);
-        if (mode === "protected_pc") setHostOptIn(true);
-        if (mode === "sandbox") setHostOptIn(false);
-        setNotice(mode === "sandbox" ? "Switched to Sandbox VM" : "Switched to Protected PC");
+        changeExecutionMode(executionMode === "sandbox" ? "protected_pc" : "sandbox");
       },
     },
     {
@@ -3877,13 +4508,18 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       run: () => showWorkspace("settings"),
     },
     {
+      id: "open-connection",
+      label: "Connection settings",
+      group: "Pages",
+      run: () => openSettings("connection"),
+    },
+    {
       id: "open-files",
       label: "Open File Library",
       group: "Library",
       run: () => {
         showInspectorPanel();
-        setRightTab("library");
-        setLibraryFilter("files");
+        setRightTab("files");
       },
     },
     {
@@ -4097,21 +4733,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     setListening(true);
   }
 
-  const startPanelResize = (side: "left" | "right", event: React.PointerEvent<HTMLDivElement>) => {
+  const startPanelResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     setPanelResizing(true);
     const startX = event.clientX;
-    const start = side === "left" ? leftWidth : rightWidth;
+    const start = rightWidth;
     const onMove = (move: PointerEvent) => {
-      const delta = move.clientX - startX;
-      if (side === "left") {
-        const next = Math.min(420, Math.max(72, start + delta));
-        setLeftWidth(next);
-        if (next <= 72) setSidebarCollapsed(true);
-        else setSidebarCollapsed(false);
-      } else {
-        setRightWidth(Math.min(440, Math.max(320, start - delta)));
-      }
+      setRightWidth(Math.min(440, Math.max(320, start - (move.clientX - startX))));
     };
     const onUp = () => {
       setPanelResizing(false);
@@ -4126,7 +4754,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     <div
       className={[
         "app-shell",
-        sidebarCollapsed ? "is-sidebar-collapsed" : "",
+        "has-bot-rail",
+        "is-sidebar-collapsed",
         rightCollapsed ? "is-right-collapsed" : "is-right-open",
         panelResizing ? "is-resizing" : "",
         activeRun ? "is-agent-running" : "",
@@ -4135,7 +4764,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
         .join(" ")}
       style={
         {
-          ["--left-w" as string]: `${sidebarCollapsed ? 72 : leftWidth}px`,
+          ["--left-w" as string]: "64px",
           ["--right-w" as string]: `${rightWidth}px`,
           ["--agent-color" as string]: agentAccent(selectedBot?.name ?? "Agent"),
         } as React.CSSProperties
@@ -4143,8 +4772,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
     >
       <DropOverlay enabled={workspace === "chat"} onDropFiles={handleWindowDrop} />
       <WindowTitlebar
-        collapsed={sidebarCollapsed}
-        onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
+        auth={!signedIn && !onboardingOpen}
         onSearch={() => setCommandOpen(true)}
         onError={(err) => setError(err instanceof Error ? err.message : String(err))}
       />
@@ -4218,7 +4846,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               {!sessionReady
                 ? "Opening your saved session…"
                 : authMode === "create"
-                  ? "Set up the first account on this gateway. You’ll stay signed in on this computer."
+                  ? "Create the first account on this gateway. This computer will remember you."
                   : "Paste the account token issued by your gateway."}
             </p>
             {sessionReady && authMode === "create" && (
@@ -4287,7 +4915,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             {sessionReady && (
               <AppButton type="submit" className="primary" disabled={authBusy}>
                 {authBusy
-                  ? "Creating account…"
+                  ? authMode === "create" ? "Creating account…" : "Signing in…"
                   : authMode === "create"
                     ? "Create account"
                     : "Sign in"}
@@ -4363,7 +4991,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               try {
                 await window.agentOS.host.setExecutionMode(mode);
                 if (mode === "protected_pc" && allowControl) {
-                  await window.agentOS.host.optIn(true);
+                  const state = await window.agentOS.host.optIn(true).catch(() => null);
+                  if (state?.optedIn !== true) {
+                    setHostState(await window.agentOS.host.setExecutionMode(executionMode));
+                    return;
+                  }
+                  setHostState(state);
                   if (botIdRef.current) await window.agentOS.host.setMaster(botIdRef.current);
                 }
               } catch {
@@ -4378,144 +5011,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
       <div className="sp-body">
         <div className="sp-left">
           <Sidebar
-            collapsed={sidebarCollapsed}
-            onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
-            primaryNavItems={primaryNavItems}
-            moreNavItems={moreNavItems}
-            activeNavId={workspace}
-            shortcutMod={window.agentOS.platform === "darwin" ? "⌘" : "Ctrl+"}
-            bots={bots.map((bot) => ({
-              ...bot,
-              running: Boolean(activeRun && bot.id === botId),
-              hostMaster: bot.hostMaster === true,
-              controlling:
-                bot.hostMaster === true &&
-                (hostState?.phase === "controlling" || hostState?.phase === "paused"),
-            }))}
+            bots={railBots}
             selectedBotId={botId}
-            botQuery={botQuery}
-            onBotQueryChange={setBotQuery}
-            onSelectBot={(id) => {
-              cacheCurrentConversation();
-              setBotId(id);
-              setConversationId("");
-              showWorkspace("chat");
-            }}
-            onNewBot={() => {
-              setBotDraftName("");
-              setBotDraftOpen(true);
-            }}
-            onDeleteBot={(id) => {
-              void deleteBot(id);
-            }}
-            onRenameBot={(id, name) => {
-              void renameBot(id, name);
-            }}
-            onSetMaster={(id, enabled) => {
-              void setBotMaster(id, enabled);
-            }}
+            shortcutMod={shortcutMod}
             canCreateBot={Boolean(token)}
-            canDeleteBot={Boolean(token)}
-            conversations={conversations.map((row): DuoSidebarConversation => {
-              const messages =
-                row.id === conversationId ? items : conversationCacheRef.current.get(row.id)?.items;
-              const body = mergeSearchText(messageSearchText(messages), searchIndex[row.id] || "");
-              const lastLine = messages
-                ?.filter((item) => item.role === "user" || item.role === "assistant")
-                .at(-1)
-                ?.content.replace(/\s+/g, " ")
-                .trim()
-                .slice(0, 80);
-              const query = botQuery.trim();
-              const snippet =
-                query && body.toLowerCase().includes(query.toLowerCase())
-                  ? searchSnippet(body, query)
-                  : "";
-              return {
-                ...row,
-                searchText: body,
-                preview: snippet || lastLine,
-              };
-            })}
-            selectedConversationId={conversationId}
-            onSelectConversation={(id) => {
-              void selectConversation(id);
-            }}
-            onNewChat={() => {
-              void createNewChat();
-            }}
-            onRenameConversation={(id, title) => {
-              void renameConversation(id, title);
-            }}
-            onDeleteConversation={(id) => {
-              void deleteConversation(id);
-            }}
-            runningConversationId={activeRun ? conversationId : ""}
-            unreadIds={unreadChats}
-            sectionLabel={workspaceTitle}
-            chatSearchNonce={chatSearchNonce}
-            accountName={accountName}
-            connected={status === "connected"}
-            gatewayLabel={gatewayHost(baseUrl)}
-            connectOpen={connectOpen}
-            onConnectOpenChange={setConnectOpen}
-            connectPanel={
-              <form
-                className="connect-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void connect();
-                }}
-              >
-                <label htmlFor="agentos-control-06">
-                  Gateway URL
-                  <TextField.Root
-                    id="agentos-control-06"
-                    value={baseUrl}
-                    onChange={(event) => setBaseUrl(event.target.value)}
-                    spellCheck={false}
-                    className="app-field"
-                  />
-                </label>
-                <label htmlFor="agentos-control-07">
-                  Bearer token
-                  <TextField.Root
-                    id="agentos-control-07"
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                    type="password"
-                    placeholder="Account token"
-                    autoComplete="current-password"
-                    className="app-field"
-                  />
-                </label>
-                <div className="popover-actions">
-                  <AppButton type="submit" className="primary">
-                    Connect
-                  </AppButton>
-                  <AppButton
-                    type="button"
-                    onClick={() => {
-                      void window.agentOS.disconnect();
-                      if (clerk?.enabled) void clerk.signOut();
-                      setSignedIn(false);
-                      setAuthMode(token ? "token" : "create");
-                      setAuthError("");
-                    }}
-                    disabled={status !== "connected"}
-                  >
-                    Disconnect
-                  </AppButton>
-                </div>
-              </form>
+            onSelectBot={onRailSelect}
+            onNewBot={onRailNew}
+            onReorder={onRailReorder}
+            onManageBot={onRailManage}
+            onOpenConnectors={onRailConnectors}
+            onOpenSettings={onRailSettings}
+            canOpenConnectors={Boolean(token)}
+            activePage={
+              workspace === "chat" ? null : workspace === "connectors" ? "connectors" : "settings"
             }
-          />
-          <div
-            className="sp-resize sp-resize--left"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize library"
-            onPointerDown={(event) => startPanelResize("left", event)}
+            offline={Boolean(signedIn) && status !== "connected"}
           />
         </div>
         <main
@@ -4540,7 +5050,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               <div className="chat-identity">
                 {workspace === "chat" ? (
                   <div className="chat-pill">
-                    {selectedBot && <AgentAvatar name={selectedBot.name} size="sm" />}
+                    <AgentAvatar name={headerTitle} size="sm" mood={kittyMood} />
                     <strong>{headerTitle}</strong>
                     {workspace === "chat" && activeRun && elapsedLabel ? (
                       <span className="chat-status">Working {elapsedLabel}</span>
@@ -4565,24 +5075,34 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   </div>
                 ) : (
                   <div className="workspace-crumb">
-                    <span>Library</span>
-                    <span className="workspace-crumb-sep" aria-hidden="true">
-                      /
-                    </span>
+                    {workspace !== "settings" && workspace !== "connectors" ? (
+                      <>
+                        <button
+                          type="button"
+                          className="workspace-back"
+                          onClick={() => openSettings()}
+                        >
+                          <ChevronLeft size={14} aria-hidden="true" />
+                          Settings
+                        </button>
+                        <span className="workspace-crumb-sep" aria-hidden="true">
+                          /
+                        </span>
+                      </>
+                    ) : null}
                     <strong>{headerTitle}</strong>
                   </div>
                 )}
               </div>
               <div className="header-actions">
-                {workspace === "chat" && (
+                {workspace === "chat" ? null : (
                   <AppButton
                     type="button"
-                    aria-label="New chat"
-                    title="New chat"
-                    disabled={!botId || !token}
-                    onClick={() => void createNewChat()}
+                    aria-label="Back to chat"
+                    title="Back to chat"
+                    onClick={() => showWorkspace("chat")}
                   >
-                    <Plus size={16} aria-hidden="true" />
+                    <X size={16} aria-hidden="true" />
                   </AppButton>
                 )}
                 <AppButton
@@ -4623,6 +5143,9 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 )}
               </div>
             </TopBar>
+            {workspace === "chat" ? (
+              <NightMailOffer onPreview={() => showWorkspace("settings")} />
+            ) : null}
             <Dialog.Root open={botDraftOpen} onOpenChange={setBotDraftOpen}>
               <Dialog.Content maxWidth="460px">
                 <Dialog.Title>New bot</Dialog.Title>
@@ -4633,7 +5156,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   className="skill-editor"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    void createBot(botDraftName, botDraftMaster);
+                    void createBot(botDraftName, botDraftMaster, draftFur);
                   }}
                 >
                   <label htmlFor="agentos-control-08">
@@ -4648,6 +5171,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       className="app-field"
                     />
                   </label>
+                  <KittyColorPicker color={draftFur} onChange={setDraftFur} />
                   <label className="skill-approval-toggle">
                     <input
                       type="checkbox"
@@ -4673,6 +5197,85 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             </Dialog.Root>
             {workspace === "settings" && (
               <SettingsDrawer
+                workspace={{
+                  pages: settingsPages,
+                  bots: railBots,
+                  selectedBotId: botId,
+                  canManageBots: Boolean(token),
+                  onSelectBot: onRailSelect,
+                  onNewBot: openBotDraft,
+                  onRenameBot: (id, name) => void renameBot(id, name),
+                  onSetMaster: (id, enabled) => void setBotMaster(id, enabled),
+                  onDeleteBot: (id) => void deleteBot(id),
+                  onTogglePin: togglePinBot,
+                  onReorder: reorderBot,
+                  onClearHistory: (id) => void clearHistory(id),
+                  messages: items,
+                  loadMessages: loadSearchableHistory,
+                  onOpenMessage: (hit) => void openSearchHit(hit),
+                  accountName,
+                  connected: status === "connected",
+                  gatewayLabel: gatewayHost(baseUrl),
+                  focus: settingsFocus,
+                  connection: (
+                    <form
+                      className="connect-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void connect().then((ok) => {
+                          if (ok) showWorkspace("chat");
+                        });
+                      }}
+                    >
+                      <label htmlFor="agentos-control-06">
+                        Gateway URL
+                        <TextField.Root
+                          id="agentos-control-06"
+                          value={baseUrl}
+                          onChange={(event) => setBaseUrl(event.target.value)}
+                          spellCheck={false}
+                          className="app-field"
+                        />
+                      </label>
+                      <label htmlFor="agentos-control-07">
+                        Bearer token
+                        <TextField.Root
+                          id="agentos-control-07"
+                          value={token}
+                          onChange={(event) => setToken(event.target.value)}
+                          type="password"
+                          placeholder="Account token"
+                          autoComplete="current-password"
+                          className="app-field"
+                        />
+                      </label>
+                      <div className="popover-actions">
+                        <AppButton type="submit" className="primary">
+                          Connect
+                        </AppButton>
+                        <AppButton
+                          type="button"
+                          onClick={() => {
+                            void window.agentOS.disconnect();
+                            if (clerk?.enabled) void clerk.signOut();
+                            setSignedIn(false);
+                            historyCacheRef.current.clear();
+                            backgroundRunsRef.current.clear();
+                            syncRunningBots();
+                            resetHistoryPaging();
+                            loadedBotRef.current = "";
+                            setItems([]);
+                            setAuthMode(token ? "token" : "create");
+                            setAuthError("");
+                          }}
+                          disabled={status !== "connected"}
+                        >
+                          Disconnect
+                        </AppButton>
+                      </div>
+                    </form>
+                  ),
+                }}
                 pro={proMode}
                 onProChange={(enabled) => {
                   setProMode(enabled);
@@ -4687,17 +5290,19 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 onModel={setInferenceModel}
                 onApiKey={setApiKeyDraft}
                 onSaveModel={() => void saveInferenceSettings()}
+                colabBaseURL={colabBaseURL}
+                colabModel={colabModel}
+                colabApiKey={colabApiKey}
+                colabKeySet={colabKeySet}
+                colabEffort={colabEffort}
+                colabTestStatus={colabTestStatus}
+                onColabBaseURL={setColabBaseURL}
+                onColabModel={setColabModel}
+                onColabApiKey={setColabApiKey}
+                onColabEffort={setColabEffort}
+                onTestColab={() => void testColabFast()}
                 executionMode={executionMode}
-                onExecutionMode={(mode) => {
-                  setExecutionMode(mode);
-                  writeStoredExecutionMode(mode);
-                  void window.agentOS.host.setExecutionMode(mode).then(setHostState);
-                  if (mode === "protected_pc") setHostOptIn(true);
-                  if (mode === "sandbox") setHostOptIn(false);
-                  setNotice(
-                    mode === "sandbox" ? "Switched to Sandbox VM" : "Switched to Protected PC",
-                  );
-                }}
+                onExecutionMode={changeExecutionMode}
                 safetyTier={approvalDefaultLevel}
                 onSafetyTier={(level) => {
                   const next = level as PermissionLevel;
@@ -5090,7 +5695,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 if (open) return;
               }}
             >
-              {pendingLocal && (
+              {shownLocal && (
                 <Dialog.Content
                   className="local-exec-dialog"
                   maxWidth="460px"
@@ -5103,8 +5708,8 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     The agent is asking to run this command on your desktop. Review it before
                     allowing.
                   </Dialog.Description>
-                  <pre>{pendingLocal.command}</pre>
-                  <p>{pendingLocal.cwd || "The desktop's default directory"}</p>
+                  <pre>{shownLocal.command}</pre>
+                  <p>{shownLocal.cwd || "The desktop's default directory"}</p>
                   <label className="skill-approval-toggle">
                     <input
                       type="checkbox"
@@ -5117,14 +5722,14 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     <AppButton
                       type="button"
                       className="primary"
-                      onClick={() => void replyLocal(allowLocalSession ? "allow_session" : "allow")}
+                      onClick={() => pendingLocal && void replyLocal(allowLocalSession ? "allow_session" : "allow")}
                     >
                       Run
                     </AppButton>
                     <AppButton
                       type="button"
                       className="deny"
-                      onClick={() => void replyLocal("deny")}
+                      onClick={() => pendingLocal && void replyLocal("deny")}
                     >
                       Block
                     </AppButton>
@@ -5132,6 +5737,21 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                 </Dialog.Content>
               )}
             </Dialog.Root>
+            <ApprovalDialog
+              item={shownApproval}
+              botName={selectedBot?.name ?? "Your agent"}
+              queued={Math.max(0, pendingApprovals.length - 1)}
+              onDecide={decide}
+              onStop={(item) => {
+                setItems((old) => closeApprovals(old, { runId: item.runId }));
+                if (item.runId && item.runId !== activeRun)
+                  void window.agentOS
+                    .send({ type: "interrupt", agentId: item.agentId ?? botId, runId: item.runId })
+                    .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                else stopActiveRun(item.agentId ?? botId);
+              }}
+              onDismiss={(item) => setHiddenApproval(item.id)}
+            />
             {computerInMain && screenMode && screenBotId && (
               <AgentScreen
                 presentation="fullscreen"
@@ -5229,17 +5849,74 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                       ))}
                     </AppSelect>
                   </div>
-                  <label htmlFor="agentos-control-10">
-                    Model override (optional)
-                    <TextField.Root
-                      id="agentos-control-10"
-                      value={inferenceModel}
-                      onChange={(event) => setInferenceModel(event.target.value)}
-                      placeholder="Use provider default"
-                      maxLength={200}
-                      className="app-field"
-                    />
-                  </label>
+                  {inferenceProviderId === "colab-fast" ? (
+                    <>
+                      <label htmlFor="colab-fast-url">
+                        Base URL
+                        <TextField.Root
+                          id="colab-fast-url"
+                          value={colabBaseURL}
+                          onChange={(event) => setColabBaseURL(event.target.value)}
+                          placeholder="https://….trycloudflare.com/v1"
+                          maxLength={500}
+                          className="app-field"
+                        />
+                      </label>
+                      <label htmlFor="colab-fast-model">
+                        Model id
+                        <TextField.Root
+                          id="colab-fast-model"
+                          value={colabModel}
+                          onChange={(event) => setColabModel(event.target.value)}
+                          placeholder="RadixArk/Qwen4-35B-A3B-NVFP4"
+                          maxLength={200}
+                          className="app-field"
+                        />
+                      </label>
+                      <label htmlFor="colab-fast-key">
+                        API key
+                        <TextField.Root
+                          id="colab-fast-key"
+                          type="password"
+                          value={colabApiKey}
+                          onChange={(event) => setColabApiKey(event.target.value)}
+                          placeholder={colabKeySet ? "Key saved. Paste a new session key to replace it." : "Paste the session key"}
+                          maxLength={500}
+                          className="app-field"
+                          autoComplete="off"
+                        />
+                      </label>
+                      <div className="form-field">
+                        <span>Reasoning effort</span>
+                        <AppSelect
+                          aria-label="Colab Fast reasoning effort"
+                          value={colabEffort}
+                          onChange={(event) => setColabEffort(event.target.value)}
+                        >
+                          <option value="none">Off</option>
+                          <option value="low">Low</option>
+                          <option value="high">High</option>
+                          <option value="xhigh">Extra high</option>
+                        </AppSelect>
+                      </div>
+                      <AppButton type="button" onClick={() => void testColabFast()}>
+                        Test Connection
+                      </AppButton>
+                      {colabTestStatus ? <p>{colabTestStatus}</p> : null}
+                    </>
+                  ) : (
+                    <label htmlFor="agentos-control-10">
+                      Model override (optional)
+                      <TextField.Root
+                        id="agentos-control-10"
+                        value={inferenceModel}
+                        onChange={(event) => setInferenceModel(event.target.value)}
+                        placeholder="Use provider default"
+                        maxLength={200}
+                        className="app-field"
+                      />
+                    </label>
+                  )}
                   <div className="memory-actions">
                     <AppButton
                       type="button"
@@ -5514,72 +6191,12 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     Refresh
                   </AppButton>
                 </PanelHeader>
-                <div className="connector-grid">
-                  {CONNECTOR_CARDS.map((card) => {
-                    const connected = connectorItems.some(
-                      (item) =>
-                        item.service === card.id ||
-                        (card.oauth === "microsoft" && item.service === "microsoft"),
-                    );
-                    return (
-                      <article
-                        className={`memory-entry connector-card connector-card--${card.id} ${connected ? "is-on" : ""}`}
-                        key={card.id}
-                      >
-                        <div className="connector-card-head">
-                          <ConnectorBrandIcon service={card.id} size={28} title={card.label} />
-                          <div>
-                            <strong>{card.label}</strong>
-                            <small>{connected ? "Connected" : "Not connected"}</small>
-                          </div>
-                        </div>
-                        {card.oauth === "microsoft" && (
-                          <p>
-                            OneDrive, Outlook, Teams, and SharePoint share one Microsoft sign-in.
-                          </p>
-                        )}
-                        <div className="memory-actions">
-                          {connected ? (
-                            <AppButton
-                              type="button"
-                              onClick={() => void disconnectService(card.oauth)}
-                            >
-                              Disconnect
-                            </AppButton>
-                          ) : (
-                            <AppButton
-                              type="button"
-                              onClick={() => void connectService(card.oauth)}
-                            >
-                              Connect
-                            </AppButton>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-                {connectorItems.length > 0 && <h3>Connected accounts</h3>}
-                {connectorItems.map((connector) => (
-                  <article className="memory-entry connector-connected-row" key={connector.service}>
-                    <div className="connector-card-head">
-                      <ConnectorBrandIcon service={connector.service} size={24} />
-                      <div>
-                        <strong>{connectorServiceLabel(connector.service)}</strong>
-                        <small>Connected {new Date(connector.connectedAt).toLocaleString()}</small>
-                      </div>
-                    </div>
-                    <p>Scopes: {connector.scopes.join(", ") || "provider defaults"}</p>
-                    <div className="memory-actions">
-                      <AppButton
-                        type="button"
-                        onClick={() => void disconnectService(connector.service)}
-                      >
-                        Disconnect
-                      </AppButton>
-                    </div>
-                  </article>
-                ))}
+                <ConnectorCatalog
+                  items={connectorItems}
+                  onConnect={connectService}
+                  onConnectToken={connectWithToken}
+                  onDisconnect={(service) => void disconnectService(service)}
+                />
                 <h3>MCP servers</h3>
                 <p className="empty-note">
                   Connect an HTTPS MCP endpoint with a public hostname. API keys are encrypted
@@ -6699,6 +7316,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   }}
                 >
                   {signedIn && status !== "connected" ? <OfflineBanner /> : null}
+                  {hasOlder && items.length ? (
+                    <button
+                      type="button"
+                      className="history-older"
+                      disabled={olderPending}
+                      onClick={() => void loadOlderHistory()}
+                    >
+                      {olderPending ? "Loading earlier messages…" : "Show earlier messages"}
+                    </button>
+                  ) : null}
                   {historyPending && !items.length ? (
                     <div className="chat-skeleton">
                       <Skeleton lines={2} label="Loading conversation" />
@@ -6708,6 +7335,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     <ChatEmptyState
                       botName={selectedBot?.name}
                       disabled={!botId}
+                      needsBot={!botId && signedIn && status === "connected"}
                       onPick={(suggestion) => {
                         composerHandle.current?.setDraft(suggestion);
                         composerHandle.current?.focus();
@@ -6722,6 +7350,7 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     botId={botId}
                     baseUrl={baseUrl}
                     token={token}
+                    mood={kittyMood}
                     workingLabel={activeRun ? agentActivity || "Thinking…" : undefined}
                     activeRunId={activeRun || undefined}
                     turnDurationMs={turnDurationMs}
@@ -6774,25 +7403,106 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               onDismissError={() => setError("")}
               onDismissNotice={() => setNotice("")}
             />
-            {workspace === "chat" && activeRun ? (
-              <div className="dlb-run-narration" data-testid="run-narration">
-                <span className="dlb-live-dot" aria-hidden="true" />
-                <span>
-                  {pausedRun ? "Paused. You can take over." : agentActivity || "Working…"}
-                </span>
-                <button type="button" onClick={() => toggleRunPause()}>
-                  {pausedRun ? "Resume" : "Pause"}
-                </button>
-              </div>
+            {workspace === "chat" ? (
+              <WorkingStripSlot
+                open={Boolean(activeRun)}
+                destination={composerSurface}
+                action={agentActivity || "Working…"}
+                metrics={liveMetricsLabel || undefined}
+                owner={
+                  hostState?.phase === "paused" ||
+                  screenMode === "control" ||
+                  screenMode === "handoff"
+                    ? "user"
+                    : "bot"
+                }
+                paused={pausedRun}
+                resumeBlockedReason={
+                  hostState?.helper === "failed" || hostState?.gateway === "offline"
+                    ? "Reconnect the host helper before resuming."
+                    : undefined
+                }
+                onPause={() => toggleRunPause()}
+                onTakeOver={() => {
+                  if (!botId) return;
+                  setScreenMode("control");
+                  setScreenPresentation("fullscreen");
+                }}
+                onResume={() => {
+                  if (pausedRun) toggleRunPause();
+                  void window.agentOS.host.resume().then(setHostState);
+                }}
+                onStop={() => stopActiveRun()}
+              />
+            ) : null}
+            {workspace === "chat" &&
+            !activeRun &&
+            [...items]
+              .reverse()
+              .find((item) => item.role === "assistant")
+              ?.content.includes("INV-085") ? (
+              <EvidenceLinks
+                source={{ id: "invoice-source", status: "available" }}
+                draft={{ id: "invoice-draft", status: "available" }}
+                draftLabel="Added to draft"
+                values={[{ id: "balance", value: "$7", label: "$7" }]}
+                onViewSource={() => showWorkspace("chat")}
+                onViewDraft={() => showWorkspace("chat")}
+              />
             ) : null}
             {workspace === "chat" &&
               (!screenMode ||
-                (screenPresentation !== "fullscreen" &&
-                  screenMode !== "handoff" &&
-                  screenMode !== "control")) && (
+                screenPresentation !== "fullscreen" ||
+                screenMode === "control" ||
+                screenMode === "handoff") && (
+                <>
+                <HandoffBar
+                  active={Boolean(activeRun)}
+                  safeToShutdown={safeToShutdown}
+                  onContinueCloud={() => {
+                    if (!token || !activeRun) return;
+                    void window.agentOS
+                      .apiRequest({
+                        baseUrl,
+                        token,
+                        path: "/v1/handoff/start",
+                        method: "POST",
+                        body: { taskId: activeRun, destination: "local_vm", work: ["unit-1"], budget: 4 },
+                      })
+                      .then(() =>
+                        window.agentOS.apiRequest({
+                          baseUrl,
+                          token,
+                          path: "/v1/handoff/continue",
+                          method: "POST",
+                          body: { taskId: activeRun, destination: "cloud_vm", workerId: "gateway", epoch: 1 },
+                        }),
+                      )
+                      .then((payload) => {
+                        setSafeToShutdown(Boolean((payload as { safeToShutdown?: boolean }).safeToShutdown));
+                      })
+                      .catch(() => setSafeToShutdown(false));
+                  }}
+                  onContinueLocal={() => {
+                    if (!token || !activeRun) return;
+                    void window.agentOS
+                      .apiRequest({
+                        baseUrl,
+                        token,
+                        path: "/v1/handoff/continue",
+                        method: "POST",
+                        body: { taskId: activeRun, destination: "local_vm" },
+                      })
+                      .then((payload) => {
+                        setSafeToShutdown(Boolean((payload as { safeToShutdown?: boolean }).safeToShutdown));
+                      })
+                      .catch(() => setSafeToShutdown(false));
+                  }}
+                  onPause={() => toggleRunPause()}
+                  onCancel={() => stopActiveRun()}
+                />
                 <Composer
                   ref={composerHandle}
-                  conversationId={conversationId}
                   botId={botId}
                   botName={selectedBot?.name ?? "your agent"}
                   connected={status === "connected"}
@@ -6802,6 +7512,20 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   sendingPrompt={sendingPrompt}
                   queuedFollowUp={queuedFollowUp}
                   composerSurface={composerSurface}
+                  composerPlacement={composerPlacement}
+                  onPlacementChange={(placement) => {
+                    surfaceTouched.current = true;
+                    setComposerPlacement(placement);
+                  }}
+                  hostReady={chatHostStatus.ready}
+                  hostUnavailableReason={chatHostStatus.line}
+                  updateTask={Boolean(activeRun)}
+                  permissionMode={permissionModeFrom(
+                    selectedBot?.approvalSettings?.defaultLevel ?? approvalDefaultLevel,
+                    selectedBot?.localMachineAccess ?? localAccess,
+                  )}
+                  permissionBusy={approvalSaving}
+                  onPermissionMode={(mode) => void applyPermissionMode(mode)}
                   modelLabel={modelLabelFor(selectedBot)}
                   mentionOptions={[
                     ...bots.map((bot) => ({
@@ -6835,10 +7559,13 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                   onSurfaceChange={(surface) => {
                     surfaceTouched.current = true;
                     setComposerSurface(surface);
+                    setComposerPlacement(
+                      surface === "host" ? "on_my_pc" : surface === "vm" ? "local_vm" : "chat",
+                    );
                   }}
                   onOpenModel={() => showWorkspace("settings")}
                   onOpenAutomation={() => showWorkspace("automation")}
-                  onClearChat={() => void clearChat()}
+                  onClearChat={() => void clearHistory(botId)}
                   onSubmit={(prompt, attachments) => void sendPrompt(prompt, attachments)}
                   onStop={() => stopActiveRun()}
                   onQueueCancel={() => {
@@ -6868,30 +7595,46 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                     composerHandle.current?.appendDraft(text);
                   }}
                   onError={setError}
+                  previewEnabled={window.agentOS.previewEnabled === true}
+                  preview={previewTurn}
+                  onPreviewChange={setPreviewTurn}
+                  liveEnabled={window.agentOS.liveEnabled === true}
+                  onOpenLive={() => setLiveOpen(true)}
                 />
+                </>
               )}
+              {liveOpen ? (
+                <LivePanel
+                  key={botId}
+                  controlAgent={selectedBot?.hostMaster && hostState?.optedIn ? selectedBot.id : undefined}
+                  grokPinned={Boolean(selectedBot?.inferenceSettings?.providerId && selectedBot?.inferenceSettings?.model)}
+                  baseUrl={baseUrl}
+                  token={token}
+                  onClose={() => setLiveOpen(false)}
+                />
+              ) : null}
             <AlertDialog.Root
               open={confirmation !== null}
               onOpenChange={(open) => {
                 if (!open && confirmation) resolveConfirmation(false);
               }}
             >
-              {confirmation && (
+              {shownConfirmation && (
                 <AlertDialog.Content maxWidth="440px">
-                  <AlertDialog.Title>{confirmation.title}</AlertDialog.Title>
-                  <AlertDialog.Description>{confirmation.description}</AlertDialog.Description>
+                  <AlertDialog.Title>{shownConfirmation.title}</AlertDialog.Title>
+                  <AlertDialog.Description>{shownConfirmation.description}</AlertDialog.Description>
                   <div className="memory-actions">
                     <AlertDialog.Cancel>
                       <AppButton type="button">Cancel</AppButton>
                     </AlertDialog.Cancel>
                     <AppButton
                       type="button"
-                      className={confirmation.destructive ? "danger" : "primary"}
+                      className={shownConfirmation.destructive ? "danger" : "primary"}
                       variant="solid"
-                      color={confirmation.destructive ? "red" : undefined}
+                      color={shownConfirmation.destructive ? "red" : undefined}
                       onClick={() => resolveConfirmation(true)}
                     >
-                      {confirmation.confirmLabel}
+                      {shownConfirmation.confirmLabel}
                     </AppButton>
                   </div>
                 </AlertDialog.Content>
@@ -7130,11 +7873,36 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize agent panel"
-            onPointerDown={(event) => startPanelResize("right", event)}
+            onPointerDown={(event) => startPanelResize(event)}
           />
           <div className="sp-now">
+            <FrostedRail
+              name={selectedBot?.name ?? "Thor"}
+              status={frostedStatus({
+                pcReady: chatHostStatus.ready,
+                surface: composerSurface,
+                modelLabel: modelLabelFor(selectedBot),
+              })}
+              onPc={() => {
+                surfaceTouched.current = true;
+                setComposerSurface("host");
+                setComposerPlacement("on_my_pc");
+              }}
+              onVm={() => {
+                surfaceTouched.current = true;
+                setComposerSurface("vm");
+                setComposerPlacement("local_vm");
+              }}
+              onModel={() => showWorkspace("model")}
+              onMode={() => {
+                surfaceTouched.current = true;
+                setComposerSurface((surface) =>
+                  surface === "chat" ? "host" : surface === "host" ? "vm" : "chat",
+                );
+              }}
+            />
             <div className="sp-agent-top">
-              {rightTab === "library" ? (
+              {rightTab === "files" ? (
                 <button
                   type="button"
                   className="sp-agent-circle"
@@ -7175,7 +7943,16 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
               </button>
             </div>
             <div className="sp-agent-identity">
-              <AgentAvatar name={selectedBot?.name ?? "Agent"} size="md" />
+              {selectedBot ? (
+                <BotAvatar
+                  botId={selectedBot?.id ?? botId}
+                  mood={kittyMood}
+                  name={selectedBot.name}
+                  size="sm"
+                />
+              ) : (
+                <AgentAvatar name="Agent" size="sm" mood={kittyMood} />
+              )}
               <div className="sp-agent-identity-copy">
                 <h2 className="sp-agent-title">{selectedBot?.name ?? "Choose an agent"}</h2>
                 <p className="sp-agent-kicker">
@@ -7200,368 +7977,206 @@ function App({ clerk }: { clerk?: ClerkBridge } = {}) {
                         : "Pick an agent in the library"}
                 </p>
               </div>
-            </div>
-            <div className="sp-tabs" role="tablist" aria-label="Agent panel">
-              <button
-                type="button"
-                role="tab"
-                className={`sp-tab${rightTab === "activity" ? " is-active" : ""}`}
-                aria-selected={rightTab === "activity"}
-                onClick={() => setRightTab("activity")}
-              >
-                Activity
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className={`sp-tab${rightTab === "library" ? " is-active" : ""}`}
-                aria-selected={rightTab === "library"}
-                onClick={() => setRightTab("library")}
-              >
-                Library
-              </button>
-            </div>
-            <div className="sp-agent-scroll">
-              {rightTab === "activity" ? (
-                <>
-                  {showRunCard ? (
-                    <InspectorRunCard
-                      running={Boolean(activeRun)}
-                      paused={pausedRun}
-                      title={runPrompt || agentActivity || "Working on your request"}
-                      meta={
-                        activeRun
-                          ? `${pausedRun ? "Paused" : "Working"} ${elapsedLabel} · ${stepLabel} · ${runModel}`
-                          : `Finished · ${formatRunClock(turnDurationMs ?? 0)} · ${stepLabel} · ${runModel}`
-                      }
-                      onStop={() => stopActiveRun()}
-                      onTogglePause={toggleRunPause}
-                      onSaveSkill={
-                        !activeRun && !suggestionsHidden
-                          ? () => void saveCompletedRunAsSkill()
-                          : undefined
-                      }
-                      onSaveRoutine={
-                        !activeRun && !suggestionsHidden
-                          ? () =>
-                              openRoutineCreate("cron", {
-                                name: routineNameFromPrompt(runPrompt),
-                              })
-                          : undefined
-                      }
-                      onScheduleDaily={
-                        !activeRun && !suggestionsHidden
-                          ? () =>
-                              openRoutineCreate("cron", {
-                                name: routineNameFromPrompt(runPrompt),
-                                schedule: "0 9 * * *",
-                              })
-                          : undefined
-                      }
-                      onHideSuggestions={
-                        !activeRun && !suggestionsHidden
-                          ? () => setSuggestionsHidden(true)
-                          : undefined
-                      }
-                    />
-                  ) : null}
-                  {selectedBot?.hostMaster && hostState?.optedIn ? (
-                    <section className="sp-agent-section">
-                      <div className="sp-agent-label">This PC</div>
-                      <div className="sp-agent-card">
-                        <div className="sp-agent-row" style={{ cursor: "default" }}>
-                          <span className="sp-agent-row-copy">
-                            <span className="sp-agent-row-title">This computer</span>
-                            <span className="sp-agent-row-sub">{chatHostStatus.line}</span>
-                          </span>
-                          {hostState?.phase === "paused" ? (
-                            <button
-                              type="button"
-                              className="host-resume"
-                              onClick={() => void applyHostFix("resume")}
-                            >
-                              Resume
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </section>
-                  ) : null}
-                  <section className="sp-agent-section">
-                    <div className="sp-agent-label">
-                      {selectedBot?.hostMaster && hostState?.optedIn ? "VM" : "Computer"}
-                    </div>
-                    <div className="sp-agent-card">
-                      <div className="sp-agent-row sp-agent-row--computer">
-                        <button
-                          type="button"
-                          className="sp-agent-computer-hit"
-                          disabled={!botId}
-                          onClick={() => {
-                            if (!botId) return;
-                            setScreenMode((mode) => mode ?? "view");
-                            setScreenPresentation("fullscreen");
-                          }}
-                        >
-                          <span className="sp-agent-row-copy">
-                            <span className="sp-agent-row-title">
-                              {selectedBot?.hostMaster && hostState?.optedIn
-                                ? "VM browser"
-                                : `${selectedBot?.name ?? "Agent"}'s computer`}
-                            </span>
-                            <span className="sp-agent-row-sub">
-                              {computerInMain
-                                ? "Working"
-                                : pausedRun
-                                  ? "Asleep"
-                                  : screenPhase === "live" || activeRun
-                                    ? "Awake"
-                                    : "Asleep"}
-                            </span>
-                          </span>
-                        </button>
-                        <div className="sp-agent-thumb">
-                          {!computerInMain && screenMode && screenBotId ? (
-                            <LiveStage
-                              caption={agentActivity || screenStatus || "Watching the screen"}
-                              paused={pausedRun}
-                              onPause={() => toggleRunPause()}
-                              onResume={() => toggleRunPause()}
-                              onTakeOver={() => {
-                                if (!botId) return;
-                                setPausedRun(true);
-                                if (activeRun && botId) {
-                                  void window.agentOS.send({
-                                    type: "pause",
-                                    agentId: botId,
-                                    runId: activeRun,
-                                  });
-                                }
-                                setScreenMode("control");
-                                setScreenPresentation("fullscreen");
-                              }}
-                            >
-                              <AgentScreen
-                                chrome="stage"
-                                presentation="docked"
-                                mode={screenMode}
-                                phase={screenPhase}
-                                botName={
-                                  bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"
-                                }
-                                modelLabel={modelLabelFor(
-                                  bots.find((bot) => bot.id === screenBotId),
-                                )}
-                                status={agentActivity || screenStatus}
-                                error={screenError}
-                                reason={handoff?.reason}
-                                interactive={false}
-                                canvasRef={setScreenCanvas}
-                                paused={pausedRun}
-                                onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
-                                onClose={() => setScreenMode(null)}
-                                onSetMode={() => {}}
-                                onReturnControl={() => void returnControl()}
-                              />
-                            </LiveStage>
-                          ) : (
-                            <div className="sp-stage" aria-hidden="true" />
-                          )}
-                          {!computerInMain ? (
-                            <button
-                              type="button"
-                              className="sp-agent-takeover"
-                              disabled={!botId}
-                              aria-label="Take over"
-                              onClick={() => {
-                                if (!botId) return;
-                                setScreenMode("control");
-                                setScreenPresentation("fullscreen");
-                              }}
-                            >
-                              <span>Take over</span>
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                  <section className="sp-agent-section">
-                    <div className="sp-agent-label">Model</div>
-                    <div className="sp-agent-card">
-                      <div className="sp-agent-row" style={{ cursor: "default" }}>
-                        <span className="sp-agent-row-title">Model</span>
-                        <button
-                          type="button"
-                          className="sp-agent-pill"
-                          onClick={() => showWorkspace("model")}
-                          title={
-                            inferenceModel.trim() ||
-                            (inferenceProviderId ? providerLabel(inferenceProviderId) : "Default")
-                          }
-                        >
-                          <span>
-                            {inferenceModel.trim() ||
-                              (inferenceProviderId
-                                ? providerLabel(inferenceProviderId)
-                                : "Default")}
-                          </span>
-                          <ChevronDown size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                      <div className="sp-agent-row" style={{ cursor: "default" }}>
-                        <span className="sp-agent-row-title">Mode</span>
-                        <button
-                          type="button"
-                          className="sp-agent-pill"
-                          onClick={() => showWorkspace("model")}
-                        >
-                          <span>{retainData ? "Standard" : "Private"}</span>
-                          <ChevronDown size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-                </>
-              ) : (
-                <>
-                  <div className="sp-agent-filters">
-                    <div
-                      className="sp-agent-filters-list"
-                      role="tablist"
-                      aria-label="Library filters"
-                    >
-                      {(
-                        [
-                          ["all", "All"],
-                          ["pages", "Pages"],
-                          ["media", "Media"],
-                          ["files", "Files"],
-                        ] as const
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          className={`sp-agent-chip${libraryFilter === id ? " is-selected" : ""}`}
-                          aria-selected={libraryFilter === id}
-                          onClick={() => setLibraryFilter(id)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className="sp-agent-circle"
-                      aria-label="Sort library"
-                      title="Sort"
-                      onClick={() => setNotice("Library sort is coming soon")}
-                    >
-                      <MoreHorizontal size={18} aria-hidden="true" />
-                    </button>
-                  </div>
-                  {libraryFilter === "files" ? (
-                    <FileLibrary
-                      botId={botId}
-                      baseUrl={baseUrl}
-                      token={token}
-                      seedFiles={chatFiles}
-                      onAttach={(file) => {
-                        composerHandle.current?.attachLibrary(file);
-                        showWorkspace("chat");
-                      }}
-                      onOpen={(file) => {
-                        setOpenArtifact(file);
-                        showWorkspace("chat");
-                      }}
-                      onNotice={(message) => setNotice(message)}
-                      onError={(message) => setError(message)}
-                    />
-                  ) : (
-                    (["Today", "This week", "Earlier"] as const).map((group, groupIndex) => {
-                      const libraryItems = memoryEntries
-                        .filter((entry) => {
-                          if (libraryFilter === "all") return true;
-                          if (libraryFilter === "pages")
-                            return /url|page|link|web/i.test(entry.content ?? "");
-                          if (libraryFilter === "media")
-                            return /image|screenshot|photo|media/i.test(entry.content ?? "");
-                          return true;
-                        })
-                        .filter((_, index) => {
-                          if (groupIndex === 0) return index < 3;
-                          if (groupIndex === 1) return index >= 3 && index < 6;
-                          return index >= 6;
-                        });
-                      const visible = libraryExpanded ? libraryItems : libraryItems.slice(0, 5);
-                      if (!libraryItems.length && groupIndex > 0) return null;
-                      return (
-                        <section className="sp-agent-section" key={group}>
-                          <div className="sp-agent-label">{group}</div>
-                          <div className="sp-agent-card">
-                            {visible.length ? (
-                              visible.map((entry) => (
-                                <button
-                                  type="button"
-                                  className="sp-agent-row"
-                                  key={entry.id}
-                                  onClick={() => showWorkspace("memory")}
-                                >
-                                  <span className="sp-agent-file-icon" aria-hidden="true">
-                                    {/url|page|link|web/i.test(entry.content ?? "") ? (
-                                      <Globe size={14} />
-                                    ) : (
-                                      <FileText size={14} />
-                                    )}
-                                  </span>
-                                  <span className="sp-agent-row-copy">
-                                    <span className="sp-agent-row-title" title={entry.content}>
-                                      {entry.content}
-                                    </span>
-                                  </span>
-                                  {/url|page|link|web/i.test(entry.content ?? "") ? (
-                                    <Globe
-                                      className="sp-agent-chevron"
-                                      size={16}
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
-                                </button>
-                              ))
-                            ) : (
-                              <div className="sp-agent-row sp-agent-row--empty">
-                                <span className="sp-agent-row-copy">
-                                  <span className="sp-agent-row-title">
-                                    {groupIndex === 0
-                                      ? "Nothing saved from this chat yet"
-                                      : "No items"}
-                                  </span>
-                                  {groupIndex === 0 ? (
-                                    <span className="sp-agent-row-sub">
-                                      Files the agent keeps will show up here
-                                    </span>
-                                  ) : null}
-                                </span>
-                              </div>
-                            )}
-                            {!libraryExpanded && libraryItems.length > 5 ? (
-                              <button
-                                type="button"
-                                className="sp-agent-show-more"
-                                onClick={() => setLibraryExpanded(true)}
-                              >
-                                Show more
-                              </button>
-                            ) : null}
-                          </div>
-                        </section>
-                      );
-                    })
-                  )}
-                </>
+              {selectedBot && !botEdit && (
+                <button
+                  type="button"
+                  className="kitty-edit-button"
+                  aria-label="Edit bot name and color"
+                  onClick={() => setBotEdit({ id: selectedBot.id, name: selectedBot.name, fur: botFur(selectedBot.id) })}
+                >
+                  Edit
+                </button>
               )}
             </div>
+            {botEdit && botEdit.id === selectedBot?.id && (
+              <form className="kitty-edit-form" onSubmit={(event) => {
+                event.preventDefault();
+                void saveBotAppearance();
+              }}>
+                <label>
+                  Bot name
+                  <input
+                    className="app-field"
+                    required
+                    maxLength={80}
+                    disabled={savingBot || !token}
+                    value={botEdit.name}
+                    onChange={(event) => setBotEdit({ ...botEdit, name: event.target.value })}
+                  />
+                </label>
+                <KittyColorPicker color={botEdit.fur} onChange={(fur) => setBotEdit({ ...botEdit, fur })} />
+                <div>
+                  <button type="submit" disabled={savingBot || !botEdit.name.trim()}>Save</button>
+                  <button type="button" disabled={savingBot} onClick={() => setBotEdit(null)}>Cancel</button>
+                </div>
+              </form>
+            )}
+            <InspectorTabs
+              tab={rightTab}
+              onTabChange={setRightTab}
+              destination={composerSurface}
+              control={{
+                running: Boolean(activeRun),
+                owner:
+                  hostState?.phase === "paused" ||
+                  screenMode === "control" ||
+                  screenMode === "handoff"
+                    ? "user"
+                    : "bot",
+                paused: pausedRun,
+                action: agentActivity || "Working…",
+                resumeBlockedReason:
+                  hostState?.helper === "failed" || hostState?.gateway === "offline"
+                    ? "Reconnect the host helper before resuming."
+                    : undefined,
+                onPause: () => toggleRunPause(),
+                onTakeOver: () => {
+                  if (!botId) return;
+                  setScreenMode("control");
+                  setScreenPresentation("fullscreen");
+                },
+                onResume: () => {
+                  if (pausedRun) toggleRunPause();
+                  void window.agentOS.host.resume().then(setHostState);
+                },
+                onStop: () => stopActiveRun(),
+              }}
+              vm={{
+                live: Boolean(screenMode && screenBotId && (screenPhase === "live" || activeRun)),
+                status: agentActivity || screenStatus || undefined,
+                onOpen: botId
+                  ? () => {
+                      setScreenMode((mode) => mode ?? "view");
+                      setScreenPresentation("fullscreen");
+                    }
+                  : undefined,
+                stream:
+                  !computerInMain && screenMode && screenBotId ? (
+                    <LiveStage
+                      caption={agentActivity || screenStatus || "Watching the screen"}
+                      paused={pausedRun}
+                      onPause={() => toggleRunPause()}
+                      onResume={() => toggleRunPause()}
+                      onTakeOver={() => {
+                        if (!botId) return;
+                        setPausedRun(true);
+                        if (activeRun && botId) {
+                          void window.agentOS.send({
+                            type: "pause",
+                            agentId: botId,
+                            runId: activeRun,
+                          });
+                        }
+                        setScreenMode("control");
+                        setScreenPresentation("fullscreen");
+                      }}
+                    >
+                      <AgentScreen
+                        chrome="stage"
+                        presentation="docked"
+                        mode={screenMode}
+                        phase={screenPhase}
+                        botName={bots.find((bot) => bot.id === screenBotId)?.name ?? "Agent"}
+                        modelLabel={modelLabelFor(bots.find((bot) => bot.id === screenBotId))}
+                        status={agentActivity || screenStatus}
+                        error={screenError}
+                        reason={handoff?.reason}
+                        interactive={false}
+                        canvasRef={setScreenCanvas}
+                        paused={pausedRun}
+                        onRetry={() => setScreenAttempt((attempt) => attempt + 1)}
+                        onClose={() => setScreenMode(null)}
+                        onSetMode={() => {}}
+                        onReturnControl={() => void returnControl()}
+                      />
+                    </LiveStage>
+                  ) : undefined,
+              }}
+              pc={{
+                snapshot: latestPcSnapshot(hostLog),
+                status: chatHostStatus.line,
+                withheld:
+                  hostState?.phase === "paused" &&
+                  /password|sensitive/i.test(`${hostState.action} ${chatHostStatus.line}`),
+              }}
+              steps={inspectorSteps(items, {
+                running: Boolean(activeRun),
+                plan: livePlan,
+                current: agentActivity,
+              })}
+              stepsHeader={
+                showRunCard ? (
+                  <InspectorRunCard
+                    running={Boolean(activeRun)}
+                    paused={pausedRun}
+                    title={runPrompt || agentActivity || "Working on your request"}
+                    meta={
+                      activeRun
+                        ? `${pausedRun ? "Paused" : "Working"} ${elapsedLabel} · ${stepLabel} · ${runModel}`
+                        : `Finished · ${formatRunClock(turnDurationMs ?? 0)} · ${stepLabel} · ${runModel}`
+                    }
+                    onStop={() => stopActiveRun()}
+                    onTogglePause={toggleRunPause}
+                    onSaveSkill={
+                      !activeRun && !suggestionsHidden
+                        ? () => void saveCompletedRunAsSkill()
+                        : undefined
+                    }
+                    onSaveRoutine={
+                      !activeRun && !suggestionsHidden
+                        ? () =>
+                            openRoutineCreate("cron", {
+                              name: routineNameFromPrompt(runPrompt),
+                            })
+                        : undefined
+                    }
+                    onScheduleDaily={
+                      !activeRun && !suggestionsHidden
+                        ? () =>
+                            openRoutineCreate("cron", {
+                              name: routineNameFromPrompt(runPrompt),
+                              schedule: "0 9 * * *",
+                            })
+                        : undefined
+                    }
+                    onHideSuggestions={
+                      !activeRun && !suggestionsHidden
+                        ? () => setSuggestionsHidden(true)
+                        : undefined
+                    }
+                  />
+                ) : null
+              }
+              files={
+                <FileLibrary
+                  botId={botId}
+                  baseUrl={baseUrl}
+                  token={token}
+                  seedFiles={chatFiles}
+                  onAttach={(file) => {
+                    composerHandle.current?.attachLibrary(file);
+                    showWorkspace("chat");
+                  }}
+                  onOpen={(file) => {
+                    setOpenArtifact(file);
+                    showWorkspace("chat");
+                  }}
+                  onNotice={(message) => setNotice(message)}
+                  onError={(message) => setError(message)}
+                />
+              }
+              pro={
+                proMode
+                  ? {
+                      provider:
+                        routeTelemetry?.selectedProviderId || inferenceProviderId || undefined,
+                      fallback: routeTelemetry?.skipped,
+                      latencyMs:
+                        typeof stepWaterfall?.ttft_ms === "number" ? stepWaterfall.ttft_ms : null,
+                    }
+                  : undefined
+              }
+            />
           </div>
         </aside>
       </div>
@@ -7579,28 +8194,19 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-function parseConversation(value: unknown): ConversationListItem | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Record<string, unknown>;
-  if (typeof row.id !== "string" || typeof row.botId !== "string") return null;
-  if (typeof row.title !== "string") return null;
-  const createdAt = typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString();
-  const updatedAt = typeof row.updatedAt === "string" ? row.updatedAt : createdAt;
-  return {
-    id: row.id,
-    botId: row.botId,
-    title: row.title,
-    titleSource: row.titleSource === "user" ? "user" : "auto",
-    createdAt,
-    updatedAt,
-  };
+function pickBot(roster: readonly Bot[], preferred: string): string {
+  return roster.find((bot) => bot.id === preferred)?.id ?? roster[0]?.id ?? "";
 }
 
-function parseConversationList(value: unknown): ConversationListItem[] {
-  if (!value || typeof value !== "object" || !("items" in value)) return [];
-  const items = (value as { items: unknown }).items;
-  if (!Array.isArray(items)) return [];
-  return items.map(parseConversation).filter((row): row is ConversationListItem => Boolean(row));
+function stashDraft(botId: string, text: string) {
+  if (!text) return;
+  try {
+    const key = draftStorageKey(botId);
+    const saved = localStorage.getItem(key);
+    localStorage.setItem(key, saved ? `${text}\n${saved}` : text);
+  } catch {
+    // Ignore private-mode storage failures.
+  }
 }
 
 function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
@@ -7631,20 +8237,27 @@ function normalizeHistoryItems(items: ChatItem[]): ChatItem[] {
   });
 }
 
-function mergeHistoryWithLive(history: ChatItem[], current: ChatItem[]): ChatItem[] {
+function mergeHistoryWithLive(history: ChatItem[], current: ChatItem[], liveRun = ""): ChatItem[] {
   const seen = new Set(history.map((item) => `${item.id}:${item.role}`));
+  const savedRuns = new Set(history.map((item) => item.runId));
+  const oldest = history[0]?.createdAt ?? "";
   const live = deduplicateTranscriptItems(current).filter((item) => {
     const key = `${item.id}:${item.role}`;
     if (seen.has(key)) return false;
     seen.add(key);
-    if (item.role === "tool" && !history.some((saved) => saved.id === item.id)) return true;
-    if (item.nonce && history.some((saved) => saved.nonce === item.nonce)) return false;
+    if (item.approval) return true;
+    const saved = Boolean(item.runId && savedRuns.has(item.runId));
+    // Cached messages from before this page would land out of order.
+    if (!saved && item.runId && oldest && item.createdAt && item.createdAt < oldest) return false;
+    // The server already holds the tool steps of finished runs.
+    if (item.role === "tool") return !(saved && item.runId !== liveRun);
+    if (item.nonce && history.some((row) => row.nonce === item.nonce)) return false;
     return !history.some(
-      (saved) =>
-        saved.runId === item.runId &&
-        saved.role === item.role &&
-        (saved.content === item.content ||
-          (item.role === "assistant" && saved.content.startsWith(item.content))),
+      (row) =>
+        row.runId === item.runId &&
+        row.role === item.role &&
+        (row.content === item.content ||
+          (item.role === "assistant" && row.content.startsWith(item.content))),
     );
   });
   return [...history, ...live];
@@ -7726,6 +8339,26 @@ function modelLabelFor(bot: Bot | undefined): string {
 }
 
 function previewPayload(value: unknown): string {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as Record<string, unknown>;
+    const result = row.result && typeof row.result === "object" ? (row.result as Record<string, unknown>) : row;
+    if (result.previewed === true) {
+      const predicted =
+        result.predicted && typeof result.predicted === "object"
+          ? (result.predicted as Record<string, unknown>)
+          : {};
+      const target = [predicted.action, predicted.element, predicted.target, predicted.mark]
+        .filter((item) => item !== undefined && item !== "")
+        .join(" ");
+      const image = result.image;
+      const shot =
+        (typeof image === "string" && image) ||
+        (image && typeof image === "object" && typeof (image as { data?: unknown }).data === "string")
+          ? "masked screenshot attached"
+          : "no screenshot";
+      return `Preview only. No input was sent. ${target || "unknown action"}. ${shot}${result.stale === true ? ". Last preview is stale" : ""}.`;
+    }
+  }
   const text = JSON.stringify(value ?? {}, null, 2);
   return text.length > 800 ? `${text.slice(0, 800)}…` : text;
 }
@@ -7791,6 +8424,9 @@ const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("root mount node is missing");
 const isGallery =
   window.location.pathname === "/__gallery" || window.location.hash === "#/__gallery";
+bootstrapNightMail();
+migrateToSoftLook();
+bootstrapLook();
 applySizeSettings(readSizeSettings());
 mirrorAppearanceToCompanion();
 createRoot(rootElement).render(

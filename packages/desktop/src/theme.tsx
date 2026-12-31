@@ -283,29 +283,6 @@ export function ThemeController({ children }: { children: React.ReactNode }) {
     applyBrandTheme(brandTheme);
   }, [palette, chatBackground, companionMark, brandTheme]);
 
-  React.useEffect(() => {
-    let frame = 0;
-    const onMove = (event: PointerEvent) => {
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      const node = document.querySelector(".app-shell");
-      if (!(node instanceof HTMLElement)) return;
-      const rect = node.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const x = `${((event.clientX - rect.left) / rect.width) * 100}%`;
-      const y = `${((event.clientY - rect.top) / rect.height) * 100}%`;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        node.style.setProperty("--glass-mx", x);
-        node.style.setProperty("--glass-my", y);
-      });
-    };
-    window.addEventListener("pointermove", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-
   const specialEditionActive = brandTheme === "ultron" || isUltronSpecialEdition(palette);
   const monochrome = palette === "monochrome";
   const accentColor = monochrome ? "gray" : brandThemeById(brandTheme).radixAccent;

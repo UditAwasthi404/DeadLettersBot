@@ -44,12 +44,15 @@ function Harness() {
 }
 
 describe("settings drawer", () => {
-  it("shows four Simple groups and hides Pro instruments until the Pro toggle is on", () => {
+  it("shows Simple groups and hides Pro instruments until the Pro toggle is on", () => {
     render(<Harness />);
     expect(screen.getByRole("heading", { name: "Model & Provider" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "PC Control & Safety" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Appearance & Companion" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Updates & About" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Voice download" })).toBeInTheDocument();
+    expect(screen.getByTestId("provider-readiness")).toHaveTextContent("Requested Auto");
+    expect(screen.getByRole("button", { name: "Download speech model" })).toBeDisabled();
     expect(screen.queryByTestId("pro-telemetry")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Decision Router" })).toBeNull();
 

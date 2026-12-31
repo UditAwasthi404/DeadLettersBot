@@ -1,0 +1,49 @@
+{
+  "recordedAt": "2026-12-31T08:20:00.000Z",
+  "phase": "original",
+  "head": "0c2e4f5b5553ef9e6a1090532e94dcaa2823cb09",
+  "dirtyTreeLines": 374,
+  "runtime": { "node": "v26.14.0", "bun": "1.4.4", "electron": "42.11.16" },
+  "host": {
+    "hostname": "DESKTOP-QD2AHDC",
+    "os": "Microsoft Windows 11 Home Single Language",
+    "manufacturer": "HP",
+    "model": "Victus by HP Laptop 16-d0xxx",
+    "virtualMachine": false,
+    "displays": [{ "name": "\\\\.\\DISPLAY1", "bounds": "1536x864", "primary": true }],
+    "windowsSandbox": false,
+    "hyperVManager": "unavailable without elevation; Windows Home",
+    "wsl": ["docker-desktop running", "Ubuntu-24.04 stopped"]
+  },
+  "routing": {
+    "inferenceProviders": "google,groq,xai",
+    "autoRoute": "0",
+    "xaiModel": "grok-4.3",
+    "savedBotPins": { "kitty": {} },
+    "keysPresent": { "xai": true, "gemini": true, "groq": "provider listed", "nvidia": "key present but not in INFERENCE_PROVIDERS" },
+    "reproducedPin": {
+      "request": { "provider": "xai", "model": "grok-4.7" },
+      "main": { "providerIds": ["xai", "google", "groq"], "xaiModel": "grok-4.7", "fallbackModels": { "google": "gemini-3.8-flash", "groq": "openai/gpt-oss-120b" } },
+      "executor": { "providerIds": ["groq", "google", "xai"], "models": { "groq": "openai/gpt-oss-20b", "google": "gemini-3.5-flash-lite", "xai": "grok-4.3" } },
+      "intent": { "providerIds": ["google", "groq", "xai"], "note": "auxiliary role, pin ignored" },
+      "divergence": "Executor computer-control decisions ignore a grok-4.7 pin and select groq/openai/gpt-oss-20b. Main keeps grok-4.7 first but leaves google and groq in the fallback chain."
+    }
+  },
+  "localModel": { "hostOllama": "connection refused", "containerEndpoint": "http://host.docker.internal:11434", "configuredModel": "qwen2.5:7b-instruct" },
+  "liveWindows": {
+    "status": "blocked",
+    "reason": "This host is a physical HP laptop. Isolation refuses non-virtual hosts. No disposable Windows guest, Windows Sandbox, or VM adapter was attached. No keyboard or mouse tests were run on this desktop."
+  },
+  "sourceSha256": {
+    "packages/inference/src/role-router.ts": "eef0dda7c27332a1eb6ded4c234ce28c0700dd26021000a7aa9aaecdf2d36981",
+    "packages/inference/src/fallback.ts": "3076c94930121ce639f0961302a76decc775b8e1cd3643a416aefb839d4efff5",
+    "packages/box-host/src/worker.ts": "962152209f2316fd3fd1159ae6d975149be0feaf3302d551b681af52cef234e0",
+    "packages/box-host/src/runner.ts": "39c84a376ab832ec1ce959c605ba8d625e8944605967d4d55899d49834174fd7",
+    "packages/box-host/src/fast-host-lane.ts": "64847a82ce466779343851131f8e01dcf91c6e7f01e660fb014772d5a2c93c84",
+    "packages/desktop/src/host-session.ts": "37d7334ecde33ea590a28ee7283441e469cea5812b3012a845582a66596c9561",
+    "packages/desktop/src/host-observe.ts": "bb334208866cc905f43cc343c20567ce861befd75fce9941e2400009c26134c5",
+    "packages/tools/src/host-computer.ts": "fb4ad5c8ad0a9361ba515403c5780848b738e289cebfd7392402a6bf6e2b0d68",
+    "bench/windows-live.ts": "a307b8673be8f85fffc07a4eee6a305d3b37688182cb45fe74e33343130b8545",
+    "bench/windows-mini-30.json": "a1d09e07172ad00831ce25fa5e35372faec110e873d32ea3100ba146591003c7"
+  }
+}

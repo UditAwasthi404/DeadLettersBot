@@ -1,0 +1,48 @@
+/*
+  Night Mail swatches for isolated surfaces: the theme preview and the companion.
+  These only color the element that carries data-night-mail-swatch.
+*/
+
+[data-night-mail-swatch] {
+  --night-mail-font: "Figtree Variable", Figtree, "Segoe UI", sans-serif;
+  --night-mail-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --night-mail-radius-control: 8px;
+  --night-mail-radius-composer: 16px;
+  --night-mail-motion: 160ms;
+  --night-mail-ease: ease-out;
+  --night-mail-focus: var(--night-mail-signal);
+  --night-mail-hover: color-mix(in srgb, var(--night-mail-text) 6%, transparent);
+  --night-mail-selected: color-mix(in srgb, var(--night-mail-signal) 14%, transparent);
+  --night-mail-hairline: color-mix(in srgb, var(--night-mail-text) 10%, transparent);
+  --night-mail-hairline-strong: color-mix(in srgb, var(--night-mail-text) 18%, transparent);
+}
+
+[data-night-mail-swatch="dark"] {
+  --night-mail-bg: #0d1016;
+  --night-mail-surface: #141922;
+  --night-mail-raised: #1d2430;
+  --night-mail-text: #f5f2eb;
+  --night-mail-text-secondary: #b1bacc;
+  --night-mail-signal: #91b9ff;
+  --night-mail-signal-ink: #0d1016;
+  --night-mail-verified: #79dbb1;
+  --night-mail-awaiting: #ffd080;
+  --night-mail-stop: #ff8d86;
+  --night-mail-stop-ink: #0d1016;
+  --night-mail-shadow: rgba(0, 0, 0, 0.45);
+}
+
+[data-night-mail-swatch="light"] {
+  --night-mail-bg: #eeede8;
+  --night-mail-surface: #fffefa;
+  --night-mail-raised: #ffffff;
+  --night-mail-text: #181d27;
+  --night-mail-text-secondary: #525e70;
+  --night-mail-signal: #2256b6;
+  --night-mail-signal-ink: #ffffff;
+  --night-mail-verified: #116748;
+  --night-mail-awaiting: #895000;
+  --night-mail-stop: #b2292e;
+  --night-mail-stop-ink: #ffffff;
+  --night-mail-shadow: rgba(24, 29, 39, 0.16);
+}

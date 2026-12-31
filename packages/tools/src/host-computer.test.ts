@@ -14,6 +14,8 @@ import {
   classifyHostControl,
   classifyHostRisk,
   cleanControlLabel,
+  createHostActionLedger,
+  createHostLinkState,
   detectUserClick,
   detectUserKey,
   detectUserMouse,
@@ -23,12 +25,14 @@ import {
   filterCatalogForHostMaster,
   frameSample,
   gateHostAction,
+  hostApprovalDigest,
   hostControlAllowed,
   hostControlRedisValue,
   hostControlRefusal,
   hostPauseFollowup,
   hostRunOpensWindow,
   initialKillSwitch,
+  inspectDestinationBeforeRetry,
   isToggleControlLabel,
   isVmDesktopSubstitute,
   modelPointToPointer,
@@ -38,10 +42,16 @@ import {
   parseHostControlReport,
   parseHostRequest,
   reduceKillSwitch,
+  rejectDuplicateHostAction,
+  rememberHostAction,
   resolveHostSurface,
   routeComputerSurface,
   shouldAttachCapture,
   shouldAutoResumeHostPause,
+  verifyDragDrop,
+  verifyOpenRow,
+  verifyTypedRange,
+  waitForHostSettle,
 } from "./host-computer.ts";
 import { HOST_COMPUTER_PARAMETERS } from "./host-schema.ts";
 
@@ -415,7 +425,7 @@ describe("kill switch", () => {
     expect(detectUserKey({ at: 500, botTypedAt: 100 })).toBe(true);
   });
 
-  test("ignores the send click and the helper's own pointer, then resumes after idle", () => {
+  test("ignores the send click and the helper's own pointer, and stays paused until Resume", () => {
     const graceUntil = 3_000;
     expect(
       detectUserMouse({
@@ -462,7 +472,8 @@ describe("kill switch", () => {
     expect(detectUserClick({ at: 1_000, botClickedAt: 0, graceUntil })).toBe(false);
     expect(detectUserClick({ at: 4_000, botClickedAt: 3_900, graceUntil })).toBe(false);
     expect(detectUserClick({ at: 4_500, botClickedAt: 0, graceUntil })).toBe(true);
-    expect(shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 3_000 })).toBe(true);
+    expect(shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 3_000 })).toBe(false);
+    expect(shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 60_000 })).toBe(false);
     expect(shouldAutoResumeHostPause({ held: false, lastInputAt: 1_000, now: 2_500 })).toBe(false);
     expect(shouldAutoResumeHostPause({ held: true, lastInputAt: 1_000, now: 9_000 })).toBe(false);
     expect(hostPauseFollowup({ waits: 0, resumed: true }).result.retry).toBe(true);
@@ -746,7 +757,35 @@ describe("host execution with a fake actuator", () => {
     );
     expect(wrong.ok).toBe(false);
     expect(wrong.error).toContain('Mark 4 is "Start Recording", not "Stop Recording"');
+    expect(wrong.error).toContain('No current mark is named "Stop Recording"');
     expect(moves).toEqual([{ x: 960, y: 540 }]);
+  });
+
+  test("a wrong mark number clicks the one mark whose name matches", async () => {
+    const moves: Array<{ x: number; y: number }> = [];
+    const result = await executeHostRequest(
+      { action: "click", mark: 4, element: "API keys | Google AI Studio" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        marks: {
+          list: [
+            { id: 4, name: "Personal Profile", source: "uia", x: 100, y: 40 },
+            { id: 12, name: "API keys I Google Al Studio", source: "ocr", x: 640, y: 24 },
+          ],
+        },
+      }),
+      fakeActuator({
+        move: async (path) => {
+          const last = path[path.length - 1];
+          if (last) moves.push({ x: last.x, y: last.y });
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.summary).toContain("API keys I Google Al Studio");
+    expect(moves).toEqual([{ x: 960, y: 36 }]);
   });
 
   test("accepts an OCR mark whose leading glyph was misread", async () => {
@@ -827,6 +866,46 @@ describe("host execution with a fake actuator", () => {
     expect(typed).toEqual(["secret"]);
   });
 
+  test("an approval does not carry over when the target changes", async () => {
+    const clicks: string[] = [];
+    const actuator = fakeActuator({
+      frontWindow: async () => "Checkout",
+      button: async () => void clicks.push("click"),
+      elements: async () => [control("Pay now", "button", 40, 40)],
+    });
+    const blocked = await executeHostRequest(
+      { action: "click", element: "Pay now" },
+      readyState(),
+      actuator,
+    );
+    expect(blocked.needsConfirmation).toBe(true);
+    expect(blocked.approvalDigest).toBeTruthy();
+    const moved = await executeHostRequest(
+      { action: "click", element: "Pay later" },
+      readyState({
+        approved: true,
+        approvedCategory: "purchase",
+        approvalDigest: blocked.approvalDigest,
+      }),
+      fakeActuator({
+        frontWindow: async () => "Checkout",
+        button: async () => void clicks.push("click"),
+        elements: async () => [control("Pay later", "button", 40, 40)],
+      }),
+    );
+    expect(moved.needsConfirmation).toBe(true);
+    expect(moved.inputIssued).toBe(false);
+    expect(clicks).toEqual([]);
+    const same = hostApprovalDigest({
+      category: "purchase",
+      action: "click",
+      element: "Pay now",
+      windowTitle: "Checkout",
+      targetName: "Pay now",
+    });
+    expect(blocked.approvalDigest).toBe(same);
+  });
+
   test("runs a command and returns its output once terminal confirmation is off", async () => {
     const ran: string[] = [];
     const actuator = fakeActuator({
@@ -882,9 +961,14 @@ describe("host execution with a fake actuator", () => {
   test("presses enter when type includes key or submit, and flags unchanged clicks", async () => {
     const typed: string[] = [];
     const keys: string[][] = [];
+    let field = "";
     const actuator = fakeActuator({
-      typeText: async (text) => void typed.push(text),
+      typeText: async (text) => {
+        typed.push(text);
+        field = text;
+      },
       key: async (tokens) => void keys.push(tokens),
+      readField: async () => ({ id: "q", name: "Search", value: field, focused: true }),
       capture: async (display) => ({ ...shot(display), hash: "same" }),
     });
     const viaKey = await executeHostRequest(
@@ -894,6 +978,7 @@ describe("host execution with a fake actuator", () => {
     );
     expect(viaKey.ok).toBe(true);
     expect(viaKey.summary).toContain("Typed text and pressed enter.");
+    field = "";
     const viaSubmit = await executeHostRequest(
       { action: "type", text: "flights", submit: true },
       readyState({ frame: viaKey.frame, hash: "other" }),
@@ -974,6 +1059,229 @@ describe("host execution with a fake actuator", () => {
     expect(result.paused).toBe(true);
     expect(result.takeover).toBe("mouse");
     expect(result.completed.map((step) => step.action)).toEqual(["screenshot"]);
+  });
+});
+
+describe("host navigation latency", () => {
+  const frame = frameFor(primary, 1280, 720);
+
+  test("a slow launch uses fewer foreground checks without giving up its timeout", async () => {
+    let polls = 0;
+    let budget = 0;
+    const elapsed = Date.now();
+    const result = await waitForHostSettle(
+      fakeActuator({
+        frontWindow: async () => {
+          polls += 1;
+          return "Notepad";
+        },
+        wait: async (ms) => {
+          budget += ms;
+        },
+      }),
+      "Notepad",
+      1200,
+      { expectWindowChange: true },
+    );
+    expect(result).toBe("Notepad");
+    expect(polls).toBeLessThanOrEqual(17);
+    expect(budget + Date.now() - elapsed).toBeGreaterThanOrEqual(1200);
+  });
+
+  test("a settled same-title search skips the 350 ms title wait and verifies before submitting", async () => {
+    let waited = 0;
+    let value = "";
+    let submitted = false;
+    const events: string[] = [];
+    const result = await executeHostRequest(
+      { action: "type", text: "maps", submit: true },
+      readyState({ frame, hash: "prior" }),
+      fakeActuator({
+        frontWindow: async () => "Search - Google Chrome",
+        typeText: async (text) => {
+          value = text;
+        },
+        readField: async () => {
+          events.push(`read ${value}`);
+          return { id: "q", name: "Search", value, focused: true };
+        },
+        key: async (key) => {
+          events.push(key.join("+"));
+          value = "";
+          submitted = true;
+        },
+        wait: async (ms) => {
+          waited += ms;
+        },
+        settleScreen: async () => {
+          events.push("paint");
+          return "settled";
+        },
+        capture: async (display) => {
+          events.push("capture");
+          return {
+            ...shot(display),
+            hash: submitted ? "results" : "prior",
+            frontWindow: "Search - Google Chrome",
+            screenText: submitted ? "Search results for maps" : "",
+          };
+        },
+      }),
+    );
+    expect(result.verified).toBe(true);
+    expect(events).toEqual(["read ", "read maps", "enter", "paint", "capture"]);
+    expect(waited).toBe(0);
+  });
+
+  test("an unchanged paint still waits for a late browser title before capturing", async () => {
+    let elapsed = 0;
+    const title = () => (elapsed < 90 ? "Search - Edge" : "Results - Edge");
+    let value = "";
+    const result = await executeHostRequest(
+      { action: "type", text: "maps", submit: true },
+      readyState({ frame, hash: "prior" }),
+      fakeActuator({
+        frontWindow: async () => title(),
+        typeText: async (text) => {
+          value = text;
+        },
+        readField: async () => ({ id: "q", name: "Search", value, focused: true }),
+        key: async () => {
+          value = "";
+        },
+        wait: async (ms) => {
+          elapsed += ms;
+        },
+        settleScreen: async () => "unchanged",
+        capture: async (display) => ({ ...shot(display), frontWindow: title() }),
+      }),
+    );
+    expect(result.frontWindow).toBe("Results - Edge");
+    expect(elapsed).toBeGreaterThanOrEqual(90 + 150);
+    expect(result.verified).toBe(true);
+  });
+
+  test("a short click uses one fresh pre-input scan, one direct move and a separate readback", async () => {
+    let clicked = false;
+    const titleReads: boolean[] = [];
+    const scans: string[] = [];
+    const moves: Array<{ count: number; delay: number; x?: number; y?: number }> = [];
+    const result = await executeHostRequest(
+      { action: "click", element: "Filters" },
+      readyState({ frame, hash: "same", pointerSpace: "physical", link: createHostLinkState() }),
+      fakeActuator({
+        frontWindow: async () => {
+          titleReads.push(clicked);
+          return "Notepad";
+        },
+        elements: async () => {
+          scans.push(clicked ? "after" : "before");
+          return [control(clicked ? "Sort" : "Filters", "Button", 300, 300)];
+        },
+        pointer: async () => ({ x: 294, y: 294, dipX: 196, dipY: 196 }),
+        move: async (path, delay) => {
+          moves.push({ count: path.length, delay, x: path[0]?.x, y: path[0]?.y });
+        },
+        button: async () => {
+          clicked = true;
+        },
+        capture: async (display) => ({ ...shot(display), hash: "same" }),
+      }),
+    );
+    expect(scans).toEqual(["before", "after"]);
+    expect(titleReads.filter((afterClick) => !afterClick)).toHaveLength(1);
+    expect(moves).toEqual([{ count: 1, delay: 0, x: 300, y: 300 }]);
+    expect(result.verified).toBe(true);
+  });
+
+  test("never clicks an obsolete mark when a disconnected display prevents refreshing it", async () => {
+    let clicked = false;
+    const result = await executeHostRequest(
+      { action: "click", mark: 1, element: "Filters" },
+      readyState({
+        frame,
+        marks: { list: [{ id: 1, name: "Filters", source: "uia", role: "Button", x: 20, y: 20 }] },
+      }),
+      fakeActuator({
+        displays: () => [],
+        elements: async () => [control("Sort", "Button", 20, 20)],
+        button: async () => {
+          clicked = true;
+        },
+      }),
+    );
+    expect(result.verified).toBe(false);
+    expect(result.error).toContain("display is not connected");
+    expect(clicked).toBe(false);
+  });
+
+  test("the first document frame supplies the rows and preserves control roles", async () => {
+    let captures = 0;
+    const result = await executeHostRequest(
+      { action: "read_document", query: "Oranges" },
+      readyState({ marks: { list: [] } }),
+      fakeActuator({
+        capture: async (display) => {
+          captures += 1;
+          return {
+            ...shot(display),
+            rawElements: [control("Oranges", "ListItem", 400, 300)],
+            marks: [{ id: 1, name: "Next", source: "uia", role: "Button", x: 10, y: 10 }],
+          };
+        },
+      }),
+    );
+    expect(result.document?.matches).toEqual([1]);
+    expect(result.document?.rows[1]?.cells).toEqual(["Oranges"]);
+    expect(result.marks).toEqual([{ id: 1, name: "Next", role: "Button" }]);
+    expect(captures).toBe(1);
+  });
+
+  test("scrolling a native pane invalidates the initial frame before returning the latest text", async () => {
+    let moved = false;
+    const captures: boolean[] = [];
+    const result = await executeHostRequest(
+      { action: "read_document", element: "Fruit", query: "Oranges" },
+      readyState(),
+      fakeActuator({
+        capture: async (display) => {
+          captures.push(moved);
+          return {
+            ...shot(display),
+            hash: String(moved),
+            screenText: moved ? "Oranges" : "Apples",
+          };
+        },
+        scrollPanes: async () => [
+          {
+            id: "fruit",
+            name: "Fruit",
+            role: "List",
+            x: 0,
+            y: 0,
+            w: 400,
+            h: 100,
+            verticalPercent: moved ? 100 : 0,
+            verticalViewSize: 50,
+          },
+        ],
+        scrollPane: async () => {
+          moved = true;
+          return true;
+        },
+        readPane: async () =>
+          (moved ? ["Pears", "Oranges"] : ["Apples", "Pears"]).map((text, i) => ({
+            text,
+            x: 10,
+            y: 10 + 50 * i,
+            w: 100,
+            h: 20,
+          })),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(captures).toEqual([false, true]);
+    expect(result.screenText).toBe("Oranges");
   });
 });
 
@@ -1116,7 +1424,7 @@ describe("routing and mouse speed", () => {
     expect(modalBlocked.ok).toBe(false);
     expect(modalBlocked.error).toContain("OBS Studio Crash Detected");
 
-    // 5. Shifted marks hint the new mark ID and codicons match cleanly; run omits stale Marks legend.
+    // 5. A wrong mark number clicks the unique control with that name; codicons match cleanly; run omits stale Marks legend.
     const marks = {
       list: [
         { id: 21, name: "Accounts", source: "uia", x: 40, y: 500 },
@@ -1124,13 +1432,39 @@ describe("routing and mouse speed", () => {
         { id: 46, name: "\uE068 index.html", source: "uia", x: 120, y: 200 },
       ],
     };
+    const shiftedMoves: Array<{ x: number; y: number }> = [];
     const shifted = await executeHostRequest(
       { action: "click", mark: 21, element: "Trust" },
       readyState({ frame, pointerSpace: "physical", mouseSpeed: "instant", marks }),
+      fakeActuator({
+        move: async (path) => {
+          const last = path[path.length - 1];
+          if (last) shiftedMoves.push({ x: last.x, y: last.y });
+        },
+      }),
+    );
+    expect(shifted.ok).toBe(true);
+    expect(shifted.summary).toContain('Clicked "Trust"');
+    expect(shiftedMoves).toEqual([{ x: 900, y: 600 }]);
+
+    const ambiguous = await executeHostRequest(
+      { action: "click", mark: 21, element: "Trust" },
+      readyState({
+        frame,
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        marks: {
+          list: [
+            { id: 21, name: "Accounts", source: "uia", x: 40, y: 500 },
+            { id: 45, name: "Trust", source: "uia", x: 600, y: 400 },
+            { id: 47, name: "Trust", source: "uia", x: 700, y: 400 },
+          ],
+        },
+      }),
       fakeActuator(),
     );
-    expect(shifted.ok).toBe(false);
-    expect(shifted.error).toContain("mark:45");
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.error).toContain('More than one mark matches "Trust"');
 
     const codiconClick = await executeHostRequest(
       { action: "click", mark: 46, element: "index.html" },
@@ -1311,7 +1645,594 @@ describe("desktop bundle", () => {
     expect(result.batchStopped?.reason).toMatch(/digest changed/);
     expect(result.completed.length).toBeLessThan(2);
   });
+
+  test("scrolls a page from direction alone, at the middle of the screenshot", async () => {
+    expect(parseHostRequest({ action: "scroll", direction: "down", delta: 400 })).toEqual({
+      ok: true,
+      request: { action: "scroll", direction: "down", delta: 400 },
+    });
+    expect(parseHostRequest({ action: "scroll" })).toEqual({
+      ok: true,
+      request: { action: "scroll", direction: "down" },
+    });
+    const moves: Array<{ x: number; y: number }> = [];
+    const wheels: Array<{ dx: number; dy: number }> = [];
+    const result = await executeHostRequest(
+      { action: "scroll", direction: "down", delta: 400 },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "dip",
+        mouseSpeed: "instant",
+        confirmCategories: [],
+      }),
+      fakeActuator({
+        move: async (path) => {
+          const last = path[path.length - 1];
+          if (last) moves.push({ x: last.x, y: last.y });
+        },
+        scroll: async (dx, dy) => {
+          wheels.push({ dx, dy });
+        },
+        capture: async (display) => ({ ...shot(display), hash: `scrolled-${wheels.length}` }),
+        scrollPanes: async () => [
+          { id: "page", name: "Page", role: "Document", x: 0, y: 0, w: 1280, h: 720, verticalPercent: wheels.length * 20, verticalViewSize: 25 },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.error).toBeUndefined();
+    expect(moves).toEqual([{ x: 640, y: 360 }]);
+    expect(wheels).toEqual([{ dx: 0, dy: -400 }]);
+    expect(result.verified).toBe(true);
+  });
+
+  test("refuses a click whose point is outside the screenshot", async () => {
+    const clicks: number[] = [];
+    const result = await executeHostRequest(
+      { action: "click", x: 250, y: 1576 },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "dip",
+        mouseSpeed: "instant",
+        confirmCategories: [],
+      }),
+      fakeActuator({
+        button: async (_button, count) => void clicks.push(count),
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("outside the screenshot");
+    expect(result.error).toContain("Scroll until it is visible");
+    expect(clicks).toEqual([]);
+  });
+
+  test("scrolls a named control into view before clicking it", async () => {
+    let postsY = 1600;
+    const clicks: number[] = [];
+    const wheels: number[] = [];
+    const result = await executeHostRequest(
+      { action: "click", element: "Posts" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        confirmCategories: [],
+      }),
+      fakeActuator({
+        elements: async () => [
+          {
+            name: "Posts",
+            role: "Hyperlink",
+            scope: "window",
+            x: 200,
+            y: postsY,
+            w: 80,
+            h: 24,
+            enabled: true,
+          },
+        ],
+        scroll: async (_dx, dy) => {
+          wheels.push(dy);
+          postsY = 400;
+        },
+        button: async (_button, count) => void clicks.push(count),
+        capture: async (display) => ({ ...shot(display), hash: `revealed-${wheels.length}` }),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(wheels.length).toBeGreaterThan(0);
+    expect(clicks).toEqual([1]);
+    expect(result.summary).toContain('bring "Posts" into view');
+    expect(result.summary).toContain('Clicked "Posts"');
+  });
+
+  test("scrolls an off-screen mark into view before clicking it", async () => {
+    let postsY = 1600;
+    const clicks: number[] = [];
+    const wheels: number[] = [];
+    const result = await executeHostRequest(
+      { action: "click", mark: 3, element: "Posts" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        confirmCategories: [],
+        marks: {
+          list: [{ id: 3, name: "Posts", source: "uia", x: 250, y: 1576 }],
+          generation: 1,
+        },
+        captureGeneration: 1,
+      }),
+      fakeActuator({
+        elements: async () => [
+          {
+            name: "Posts",
+            role: "Hyperlink",
+            scope: "window",
+            x: 200,
+            y: postsY,
+            w: 80,
+            h: 24,
+            enabled: true,
+          },
+        ],
+        scroll: async (_dx, dy) => {
+          wheels.push(dy);
+          postsY = 400;
+        },
+        button: async (_button, count) => void clicks.push(count),
+        capture: async (display) => ({ ...shot(display), hash: `revealed-mark-${wheels.length}` }),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(wheels.length).toBeGreaterThan(0);
+    expect(clicks).toEqual([1]);
+    expect(result.summary).toContain('bring "Posts" into view');
+    expect(result.summary).toContain('Clicked "Posts"');
+    expect(result.summary).not.toContain("1576");
+  });
+
+  test("does not click a named control that stays below the screenshot", async () => {
+    const clicks: number[] = [];
+    const result = await executeHostRequest(
+      { action: "click", element: "Posts" },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "physical",
+        mouseSpeed: "instant",
+        confirmCategories: [],
+      }),
+      fakeActuator({
+        elements: async () => [
+          {
+            name: "Posts",
+            role: "Hyperlink",
+            scope: "window",
+            x: 200,
+            y: 1600,
+            w: 80,
+            h: 24,
+            enabled: true,
+          },
+        ],
+        button: async (_button, count) => void clicks.push(count),
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("outside the screenshot");
+    expect(clicks).toEqual([]);
+  });
+
+  test("refuses a made-up window id", async () => {
+    const result = await executeHostRequest(
+      { action: "focus", windowId: "1" },
+      readyState({ confirmCategories: [] }),
+      fakeActuator({
+        windows: async () => [{ id: "42", title: "Wikipedia - Microsoft Edge", app: "msedge" }],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('No window "1"');
+    expect(result.error).toContain("42:Wikipedia - Microsoft Edge");
+  });
+
+  test("verifies typing, focus, drag and window-opening runs from their intended effect", async () => {
+    const base = {
+      frame: frameFor(primary, 1280, 720),
+      hash: "before",
+      pointerSpace: "physical" as const,
+      mouseSpeed: "fast" as const,
+      confirmCategories: [],
+    };
+    let value = "Draft";
+    const field = () => [
+      {
+        name: "Title",
+        role: "Edit",
+        scope: "window" as const,
+        x: 100,
+        y: 100,
+        w: 300,
+        h: 30,
+        enabled: true,
+        value,
+      },
+    ];
+    const typed = await executeHostRequest(
+      { action: "type", element: "Title", text: "Quarterly plan" },
+      readyState(base),
+      fakeActuator({
+        elements: async () => field(),
+        typeText: async (text) => {
+          value = `${value}${text}`;
+        },
+        capture: async (display) => ({ ...shot(display), hash: "after", rawElements: field() }),
+      }),
+    );
+    expect(typed.verified).toBe(true);
+
+    let front = "Notes";
+    const focused = await executeHostRequest(
+      { action: "focus", windowId: "2" },
+      readyState(base),
+      fakeActuator({
+        windows: async () => [
+          { id: "1", title: "Notes", app: "notes" },
+          { id: "2", title: "Calendar", app: "calendar" },
+        ],
+        frontWindow: async () => front,
+        focusWindow: async () => {
+          front = "Calendar";
+        },
+      }),
+    );
+    expect(focused.verified).toBe(true);
+
+    const order: string[] = [];
+    let dropped = false;
+    const dragged = await executeHostRequest(
+      { action: "drag", x: 200, y: 200, toX: 600, toY: 400 },
+      readyState(base),
+      fakeActuator({
+        move: async () => void order.push("move"),
+        drag: async () => {
+          order.push("drag");
+          dropped = true;
+        },
+        elements: async () => [
+          control("report.pdf", "ListItem", dropped ? 900 : 300, dropped ? 600 : 300),
+        ],
+        capture: async (display) => ({ ...shot(display), hash: "after" }),
+      }),
+    );
+    expect(order).toEqual(["move", "drag"]);
+    expect(dragged.verified).toBe(true);
+
+    let opened = false;
+    const ran = await executeHostRequest(
+      { action: "run", command: "Start-Process calc" },
+      readyState(base),
+      fakeActuator({
+        runCommand: async () => {
+          opened = true;
+          return { exitCode: 0, output: "", timedOut: false };
+        },
+        frontWindow: async () => (opened ? "Calculator" : "Notes"),
+      }),
+    );
+    expect(ran.verified).toBe(true);
+  });
+
+  test("a scroll mark only chooses where the wheel turns", async () => {
+    const wheels: Array<{ dx: number; dy: number }> = [];
+    const result = await executeHostRequest(
+      { action: "scroll", direction: "down", mark: 4 },
+      readyState({
+        frame: frameFor(primary, 1280, 720),
+        pointerSpace: "dip",
+        mouseSpeed: "instant",
+        confirmCategories: [],
+        marks: {
+          list: [{ id: 4, name: "Feed", source: "uia", x: 500, y: 420 }],
+          generation: 1,
+        },
+        captureGeneration: 1,
+      }),
+      fakeActuator({
+        scroll: async (dx, dy) => {
+          wheels.push({ dx, dy });
+        },
+        capture: async (display) => ({ ...shot(display), hash: "after-mark-scroll" }),
+      }),
+    );
+    expect(result.ok).toBe(true);
+    expect(wheels).toEqual([{ dx: 0, dy: -480 }]);
+  });
 });
+
+describe("host action verification", () => {
+  const state = (patch: Partial<HostExecState> = {}) =>
+    readyState({
+      frame: frameFor(primary, 1280, 720),
+      hash: "before",
+      pointerSpace: "physical",
+      mouseSpeed: "instant",
+      confirmCategories: [],
+      ...patch,
+    });
+  const rows = () => [
+    control("INV-084", "DataItem", 300, 300),
+    control("View", "Button", 900, 300),
+    control("INV-085", "DataItem", 300, 450),
+    control("View", "Button", 900, 450),
+  ];
+  const openRow = async (after: () => HostElement[], request: Record<string, unknown>) => {
+    let clicked = false;
+    return executeHostRequest(
+      request,
+      state(),
+      fakeActuator({
+        button: async () => {
+          clicked = true;
+        },
+        elements: async () => (clicked ? after() : rows()),
+        capture: async (display) => ({ ...shot(display), hash: clicked ? "after" : "before" }),
+      }),
+    );
+  };
+
+  test("verifies opening a row only when the intended record is in the opened view", async () => {
+    const opened = await openRow(
+      () => [control("Invoice INV-085", "Text", 600, 200), control("Back", "Button", 200, 100)],
+      { action: "click", element: "INV-085" },
+    );
+    expect(opened.verified).toBe(true);
+
+    const wrong = await openRow(
+      () => [control("Invoice INV-084", "Text", 600, 200), control("Back", "Button", 200, 100)],
+      { action: "click", element: "INV-085" },
+    );
+    expect(wrong.ok).toBe(true);
+    expect(wrong.verified).toBe(false);
+
+    const repaint = await openRow(() => [...rows(), control("Filters", "Pane", 1500, 600)], {
+      action: "click",
+      element: "INV-085",
+    });
+    expect(repaint.verified).toBe(false);
+
+    const wrongPanel = await openRow(
+      () => [...rows(), control("Invoice INV-084", "Text", 1500, 700)],
+      { action: "click", x: 600, y: 300 },
+    );
+    expect(wrongPanel.verified).toBe(false);
+
+    const unreadable = await openRow(() => [control("Details", "Text", 600, 200)], {
+      action: "click",
+      element: "INV-085",
+    });
+    expect(unreadable.verified).toBe(false);
+
+    const unknown = await openRow(() => [control("Details", "Text", 600, 200)], {
+      action: "open_row",
+      x: 100,
+      y: 50,
+    });
+    expect(unknown.verified).toBe(false);
+
+    expect(
+      verifyOpenRow({
+        recordId: "INV-08",
+        before: { elements: rows() },
+        after: { elements: [control("Invoice INV-085", "Text", 600, 200)] },
+      }).verified,
+    ).toBe(false);
+  });
+
+  const typeInto = async (
+    request: Record<string, unknown>,
+    land: (before: string, text: string) => string,
+    initial = "Draft",
+  ) => {
+    let value = initial;
+    const keys: string[][] = [];
+    const result = await executeHostRequest(
+      { action: "type", element: "Notes", ...request },
+      state(),
+      fakeActuator({
+        elements: async () => [{ ...control("Notes", "Edit", 400, 300), value }],
+        key: async (tokens) => void keys.push(tokens),
+        typeText: async (text) => {
+          value = land(value, text);
+        },
+        capture: async (display) => ({ ...shot(display), hash: "after", screenText: value }),
+      }),
+    );
+    return { result, keys };
+  };
+
+  test("verifies an append only when the original text is kept before the new suffix", async () => {
+    const suffix = " INV-085 · $7 due 9 May";
+    const good = await typeInto({ typeMode: "append", text: suffix }, (b, t) => b + t);
+    expect(good.result.verified).toBe(true);
+    expect(good.keys).toEqual([["ctrl", "end"]]);
+
+    const lost = await typeInto({ typeMode: "append", text: suffix }, (_b, t) => t);
+    expect(lost.result.verified).toBe(false);
+
+    const front = await typeInto({ typeMode: "append", text: suffix }, (b, t) => t + b);
+    expect(front.result.verified).toBe(false);
+  });
+
+  test("reads back the inserted range and tells append apart from replace", async () => {
+    const inserted = verifyTypedRange({ before: "ab", after: "aXb", text: "X" });
+    expect(inserted).toMatchObject({ verified: true, mode: "insert", range: { start: 1, end: 2 } });
+    expect(verifyTypedRange({ before: "ab", after: "X", text: "X" }).verified).toBe(false);
+    expect(
+      verifyTypedRange({ before: "ab", after: "X", text: "X", mode: "replace" }).verified,
+    ).toBe(true);
+    expect(
+      verifyTypedRange({ before: "ab", after: "abX", text: "X", mode: "replace" }).verified,
+    ).toBe(false);
+    expect(
+      verifyTypedRange({
+        before: "Draft",
+        after: "Draft line two",
+        text: "\nline two",
+        uiaValue: true,
+      }).verified,
+    ).toBe(true);
+    const long = "x".repeat(80);
+    expect(
+      verifyTypedRange({ before: long, after: long, text: "more", uiaValue: true }).verified,
+    ).toBe(false);
+
+    const replaced = await typeInto({ typeMode: "replace", text: "New" }, (_b, t) => t);
+    expect(replaced.result.verified).toBe(true);
+    expect(replaced.keys).toEqual([["ctrl", "a"]]);
+  });
+
+  test("does not verify typing from screen text alone", async () => {
+    let typed = "";
+    const result = await executeHostRequest(
+      { action: "type", element: "Notes", text: "Quarterly plan" },
+      state({ marks: { list: [{ id: 1, name: "Notes", source: "uia", x: 100, y: 100 }] } }),
+      fakeActuator({
+        elements: async () => [control("Notes", "Document", 400, 300)],
+        typeText: async (text) => {
+          typed = text;
+        },
+        capture: async (display) => ({
+          ...shot(display),
+          hash: "after",
+          screenText: `Notes ${typed}`,
+          marks: [{ id: 1, name: typed, source: "ocr", x: 100, y: 100 }],
+        }),
+      }),
+    );
+    expect(typed).toBe("Quarterly plan");
+    expect(result.verified).toBe(false);
+
+    let value = "Draft";
+    const full = await executeHostRequest(
+      { action: "append", text: "\nINV-085" },
+      state(),
+      fakeActuator({
+        readField: async () => ({ id: "draft", name: "Editor", value }),
+        typeText: async (text) => {
+          value += text;
+        },
+      }),
+    );
+    expect(full.verified).toBe(true);
+  });
+
+  test("verifies a drag only when the item reaches the destination", async () => {
+    const drag = async (after: HostElement[], extra: Record<string, unknown> = {}) => {
+      let done = false;
+      return executeHostRequest(
+        { action: "drag", x: 200, y: 200, toX: 600, toY: 400, ...extra },
+        state(),
+        fakeActuator({
+          drag: async () => {
+            done = true;
+          },
+          elements: async () => (done ? after : [control("report.pdf", "ListItem", 300, 300)]),
+          capture: async (display) => ({ ...shot(display), hash: done ? "after" : "before" }),
+        }),
+      );
+    };
+    const source = control("report.pdf", "ListItem", 300, 300);
+    const landed = control("report.pdf", "ListItem", 900, 600);
+    expect((await drag([source, control("Clock", "Text", 900, 600)])).verified).toBe(false);
+    expect((await drag([control("report.pdf", "ListItem", 400, 350)])).verified).toBe(false);
+    expect((await drag([landed], { dragMode: "move" })).verified).toBe(true);
+    expect((await drag([source, landed], { dragMode: "copy" })).verified).toBe(true);
+    expect((await drag([source, landed], { dragMode: "move" })).verified).toBe(false);
+    expect(
+      verifyDragDrop({
+        before: [source, landed],
+        after: [source, landed],
+        source: { x: 300, y: 300 },
+        destination: { x: 900, y: 600 },
+      }).verified,
+    ).toBe(false);
+  });
+
+  test("rejects a second execution of the same actionId", () => {
+    const ledger = createHostActionLedger();
+    expect(rejectDuplicateHostAction(ledger, "act-1")).toMatchObject({
+      ok: true,
+      record: { status: "pending" },
+    });
+    rememberHostAction(ledger, "act-1", "issued");
+    expect(rejectDuplicateHostAction(ledger, "act-1")).toMatchObject({
+      ok: false,
+      duplicate: true,
+      record: { status: "issued" },
+    });
+    rememberHostAction(ledger, "act-1", "verified");
+    expect(rememberHostAction(ledger, "act-1", "pending").status).toBe("verified");
+    expect(rejectDuplicateHostAction(ledger, "act-1").ok).toBe(false);
+    expect(rejectDuplicateHostAction(ledger, "act-2").ok).toBe(true);
+  });
+
+  test("requires a destination read-back before retrying an uncertain write", async () => {
+    const write = {
+      reason: "timeout" as const,
+      before: "Draft",
+      text: " INV-085",
+      mode: "append" as const,
+    };
+    expect(await inspectDestinationBeforeRetry(write)).toMatchObject({
+      allowInput: false,
+      decision: "inspect",
+    });
+    expect(
+      await inspectDestinationBeforeRetry(write, async () => {
+        throw new Error("lost");
+      }),
+    ).toMatchObject({ allowInput: false, decision: "inspect" });
+    expect(await inspectDestinationBeforeRetry(write, "Draft INV-085")).toMatchObject({
+      allowInput: false,
+      decision: "already_landed",
+    });
+    expect(await inspectDestinationBeforeRetry(write, async () => "Draft")).toMatchObject({
+      allowInput: true,
+      decision: "retry",
+    });
+    expect(await inspectDestinationBeforeRetry(write, "Something else")).toMatchObject({
+      allowInput: false,
+      decision: "conflict",
+    });
+  });
+
+  test("does not type an already-landed suffix twice after a lost acknowledgement", async () => {
+    let value = "Draft";
+    let writes = 0;
+    const uncertainWrite = { pending: null };
+    const actuator = fakeActuator({
+      readField: async () => ({ id: "draft", name: "Editor", value }),
+      typeText: async (text) => {
+        writes += 1;
+        value += text;
+        throw new Error("timed out");
+      },
+    });
+    const request = { action: "type", typeMode: "append", text: " INV-085" };
+    const first = await executeHostRequest(request, state({ uncertainWrite }), actuator);
+    expect(first.ok).toBe(false);
+    expect(uncertainWrite.pending).not.toBeNull();
+    const second = await executeHostRequest(request, state({ uncertainWrite }), actuator);
+    expect(second.verified).toBe(true);
+    expect(writes).toBe(1);
+    expect(value).toBe("Draft INV-085");
+  });
+});
+
+function control(name: string, role: string, cx: number, cy: number): HostElement {
+  return { name, role, scope: "window", x: cx - 60, y: cy - 15, w: 120, h: 30, enabled: true };
+}
 
 function shot(display: HostDisplay) {
   return {

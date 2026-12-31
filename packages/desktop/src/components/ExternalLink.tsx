@@ -1,6 +1,7 @@
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Copy, External } from "../design/icons/index.ts";
+import { useHeightTween, usePresence, useRetained } from "../design/motion.ts";
 import { linkLabel, openInBrowser, splitLinks } from "../links.ts";
 
 type OnError = (error: unknown) => void;
@@ -15,19 +16,22 @@ function LinkMenu({
   url,
   x,
   y,
+  closing,
   onClose,
   onError,
 }: {
   url: string;
   x: number;
   y: number;
+  closing: boolean;
   onClose: () => void;
   onError?: OnError;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    ref.current?.querySelector("button")?.focus();
+    if (closing) return;
+    ref.current?.querySelector("button")?.focus({ preventScroll: true });
     const outside = (event: Event) => {
       if (!ref.current?.contains(event.target as Node)) onClose();
     };
@@ -46,13 +50,14 @@ function LinkMenu({
       window.removeEventListener("blur", onClose);
       document.removeEventListener("scroll", onClose, true);
     };
-  }, [onClose]);
+  }, [onClose, closing]);
 
   const host = document.querySelector(".radix-themes") ?? document.body;
   return createPortal(
     <div
       ref={ref}
       className="link-menu"
+      data-closing={closing ? "" : undefined}
       role="menu"
       aria-label="Link options"
       style={{
@@ -102,6 +107,8 @@ export function ExternalLink({
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setMenu(null), []);
+  const presence = usePresence(menu !== null, 130);
+  const at = useRetained(menu);
 
   return (
     <>
@@ -130,7 +137,16 @@ export function ExternalLink({
       >
         {children}
       </a>
-      {menu ? <LinkMenu url={url} x={menu.x} y={menu.y} onClose={close} onError={onError} /> : null}
+      {presence.mounted && at ? (
+        <LinkMenu
+          url={url}
+          x={at.x}
+          y={at.y}
+          closing={presence.closing}
+          onClose={close}
+          onError={onError}
+        />
+      ) : null}
     </>
   );
 }
@@ -159,11 +175,12 @@ const SHOWN_LINKS = 4;
 /** Always-visible controls that open a message's links in the browser. */
 export function LinkActions({ links, onError }: { links: readonly string[]; onError?: OnError }) {
   const [all, setAll] = useState(false);
+  const list = useHeightTween(all);
   if (links.length === 0) return null;
   const shown = all ? links : links.slice(0, SHOWN_LINKS);
   const hosts = links.map((url) => linkLabel(url));
   return (
-    <div className="link-actions">
+    <div className="link-actions" ref={list.ref}>
       {links.length > 1 ? <span className="link-actions-label">Open in browser</span> : null}
       {shown.map((url, index) => {
         const host = hosts[index] ?? linkLabel(url);
@@ -187,7 +204,10 @@ export function LinkActions({ links, onError }: { links: readonly string[]; onEr
           type="button"
           className="link-action"
           aria-expanded={all}
-          onClick={() => setAll((value) => !value)}
+          onClick={() => {
+            list.capture();
+            setAll((value) => !value);
+          }}
         >
           {all ? "Show fewer" : `+${links.length - SHOWN_LINKS} more`}
         </button>

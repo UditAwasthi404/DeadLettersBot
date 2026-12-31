@@ -9,6 +9,7 @@ import {
   type BrowserContext,
   type Dialog,
   type Download,
+  type ElementHandle,
   type FileChooser,
   type Page,
   type Request,
@@ -31,7 +32,6 @@ import {
   chooseModality,
   diffOutlines,
   findConsentRef,
-  findRefByName,
   freshInteractive,
   fullOutlineText,
   looksLikeConsentWall,
@@ -59,6 +59,30 @@ import {
   setMarkSource,
 } from "./browser-actions.ts";
 import {
+  type DocumentCoverage,
+  type PageState,
+  absenceReport,
+  boxMoved,
+  contextMatches,
+  coverageOf,
+  dialogAppeared,
+  documentKey,
+  heldFiles,
+  identityChanged,
+  landedFile,
+  noiseOnlyDiff,
+  readLiveRefs,
+  readPageState,
+  scanDocument,
+  scanUntil,
+  stateEffect,
+  uniqueTextLocator,
+  uploadAccepted,
+  uploadNames,
+  visibleCoverage,
+  withEffectStage,
+} from "./browser-verify.ts";
+import {
   CHANGE_OBS_INSTALL,
   type MutationStatus,
   applyObservationMode,
@@ -76,6 +100,7 @@ import {
   credentialWall,
   expectRecoverySteps,
   needsUser,
+  targetRefusal,
   zoomClip,
 } from "./computer-recovery.ts";
 import {
@@ -84,6 +109,7 @@ import {
   actionSignature,
   assembleComputerBatch,
   batchSignature,
+  chooseUniqueTarget,
   computerBatchStopReason,
   cssToScreen,
   emptyStuck,
@@ -97,6 +123,7 @@ import {
   refActionSignature,
   screenFingerprint,
   treeStuckFingerprint,
+  uniqueTwin,
 } from "./computer-use.ts";
 import {
   clearMarkOverlay,
@@ -107,7 +134,6 @@ import {
   paintMarksForShot,
   readClipboard,
   readerText,
-  scrollUntil,
   setZoom,
   settlePage,
   waitForText,
@@ -170,7 +196,8 @@ export function swapDomRefs(
   row.elements = undefined;
   const byName = (name: unknown): AxRef | null => {
     if (!refs || typeof name !== "string" || !name.trim()) return null;
-    const hit = findRefByName(refs, name);
+    const choice = chooseUniqueTarget(refs, name);
+    const hit = choice.kind === "unique" && choice.reason !== "role" ? choice.target : null;
     return hit?.name.toLowerCase().includes(name.trim().toLowerCase()) ? hit : null;
   };
   const markOf = (ref: string) => Number(/(\d+)$/.exec(ref)?.[1] ?? 0) || undefined;
@@ -183,6 +210,12 @@ export function swapDomRefs(
     row.nextAction = swapped
       ? { ...rest, ref: swapped.ref, mark: markOf(swapped.ref) }
       : { action: "snapshot" };
+  }
+  if (Array.isArray(row.candidates)) {
+    row.candidates = (row.candidates as Array<Record<string, unknown>>).map((item) => {
+      const { ref: _ref, ...rest } = item;
+      return rest;
+    });
   }
   const target = row.target;
   if (target && typeof target === "object" && "ref" in target) {
@@ -335,6 +368,15 @@ export class BrowserSession {
   private reportedDownload: { name: string; path: string; bytes: number } | null = null;
   private downloadQueue: Promise<void> = Promise.resolve();
   private downloadStarted = false;
+  /** Downloads whose save has not finished. */
+  private downloadsInFlight = 0;
+  private downloadFailure: string | null = null;
+  /** The action that opened the held dialog. */
+  private dialogOpener: { action: string; expect?: string; state: PageState | null } | null = null;
+  private actionState: PageState | null = null;
+  /** Document each accessibility snapshot was taken on. */
+  private axOrigin: { snapshotId: string; url: string } | null = null;
+  private visualOrigin = { x: 0, y: 0 };
   private lastRingSeq = 0;
   /** Tab opened as a popup during the last action (not auto-focused). */
   private lastPopupTabId: string | null = null;
@@ -716,12 +758,56 @@ export class BrowserSession {
     }
     const request = normalized.request;
     const first = await this.dispatchComputer(request);
-    if (!isDisconnectResult(first)) return this.finishAction(request, first);
+    if (!isDisconnectResult(first)) return this.stageResult(request, await this.finishAction(request, first));
     const recovered = await this.recoverPage();
     if (!recovered) return terminalResult(first);
     const second = await this.dispatchComputer(request);
     if (isDisconnectResult(second)) return terminalResult(second);
-    return this.finishAction(request, second);
+    return this.stageResult(request, await this.finishAction(request, second));
+  }
+
+  private stageResult(request: ComputerRequest, result: unknown): unknown {
+    if (this.axSnapshot && this.page && !this.page.isClosed()) {
+      if (this.axOrigin?.snapshotId !== this.axSnapshot.snapshotId) {
+        this.axOrigin = { snapshotId: this.axSnapshot.snapshotId, url: this.page.url() };
+      }
+    }
+    if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+    let row = result as Record<string, unknown>;
+    if (!this.pendingDialog) this.dialogOpener = null;
+    if (this.pendingDialog && request.action !== "dialog" && request.action !== "batch") {
+      if (!this.dialogOpener && !String(row.error ?? "").startsWith("DIALOG_PENDING")) {
+        this.dialogOpener = {
+          action: request.action,
+          ...(request.expect ? { expect: request.expect } : {}),
+          state: this.actionState,
+        };
+      }
+    }
+    if (this.pendingDialog && request.action !== "plan" && !row.pendingDialog && "ok" in row) {
+      const { pendingDialog, lastDialog, hint } = this.pendingDialogResult(request.action);
+      row = { ...row, pendingDialog, lastDialog, ...mergedHint(row.hint, hint), verified: false };
+    }
+    if (typeof row.snapshotId === "string" && row.observationId === undefined) {
+      row = { ...row, observationId: `vm:${this.currentTabId ?? "tab"}:${row.snapshotId}` };
+    }
+    if (request.action === "batch") {
+      const steps = Array.isArray(row.steps) ? (row.steps as Array<Record<string, unknown>>) : [];
+      const inputIssued = steps.some((step) => step.inputIssued === true);
+      const taskCompleted = row.ok === true && row.taskCompleted === true && !row.pendingDialog;
+      return {
+        ...row,
+        ...(row.pendingDialog ? { verified: false } : {}),
+        inputIssued,
+        taskCompleted,
+        stage: taskCompleted
+          ? "task_completed"
+          : row.stage === "task_completed"
+            ? "effect_observed"
+            : (row.stage ?? (inputIssued ? "input_dispatched" : "not_issued")),
+      };
+    }
+    return withEffectStage(request, row);
   }
 
   private noteTokens(result: unknown): void {
@@ -769,39 +855,42 @@ export class BrowserSession {
         result = { ...result, settle: settle.why, settleMs: settle.ms };
       }
     }
+    const batched = request.action === "batch" || (request.actions?.length ?? 0) >= 1;
+    if (!batched) return this.waitForLateDialog(request, result);
+    return result;
+  }
+
+  /**
+   * A confirm can open after the click returns. Wait briefly so the next action,
+   * including the next batch step, does not run behind that dialog.
+   */
+  private async waitForLateDialog(request: ComputerRequest, result: unknown): Promise<unknown> {
     const mutatingClick =
       request.action === "click" ||
       request.action === "double_click" ||
       request.action === "right_click";
-    const batched = request.action === "batch" || (request.actions?.length ?? 0) >= 1;
+    const waitingOnDialog =
+      Boolean(this.pendingDialog) ||
+      (result !== null && typeof result === "object" && "pendingDialog" in result);
     const failed =
-      result &&
+      result !== null &&
       typeof result === "object" &&
       ("budget" in result || "error" in result) &&
       !("ok" in result && (result as { ok?: boolean }).ok);
-    if (
-      mutatingClick &&
-      !batched &&
-      !waitingOnDialog &&
-      !failed &&
-      !this.pendingDialog &&
-      this.page &&
-      !this.page.isClosed()
-    ) {
-      const lateWatch = this.watchDialogHold();
-      const late = await this.raceDialog(
-        new Promise<null>((resolve) => {
-          setTimeout(() => resolve(null), 350);
-        }),
-        lateWatch,
-      );
-      if (late.kind === "dialog") {
-        if (!result || typeof result !== "object") return result;
-        const { pendingDialog, lastDialog, hint } = this.pendingDialogResult(request.action);
-        return { ...result, pendingDialog, lastDialog, hint, verified: false };
-      }
+    if (!mutatingClick || waitingOnDialog || failed || !this.page || this.page.isClosed()) {
+      return result;
     }
-    return result;
+    const lateWatch = this.watchDialogHold();
+    const late = await this.raceDialog(
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), 350);
+      }),
+      lateWatch,
+    );
+    if (late.kind !== "dialog") return result;
+    if (!result || typeof result !== "object") return result;
+    const { pendingDialog, lastDialog, hint } = this.pendingDialogResult(request.action);
+    return { ...result, pendingDialog, lastDialog, hint, verified: false };
   }
 
   private async dispatchComputer(request: ComputerRequest): Promise<unknown> {
@@ -824,12 +913,14 @@ export class BrowserSession {
       return result;
     }
     if (typeof row.error === "string" && row.error) return result;
+    if (row.downloadFailed || row.refused) return result;
     const page = this.page;
     if (!page || page.isClosed()) return result;
     const seen = await this.waitForExpect(page, request.expect, 1_500);
+    const fileAction = request.action === "upload" || request.action === "download" || request.action === "dialog";
     return {
       ...row,
-      verified: seen,
+      verified: fileAction ? seen && row.verified === true : seen,
       expectation: seen ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`,
       ...(seen ? {} : { nextAction: row.nextAction ?? { action: "snapshot" } }),
     };
@@ -948,7 +1039,9 @@ export class BrowserSession {
         break;
       }
       if (index > 0) await this.settleBatchGap();
-      const result = await this.runComputerStep({ ...step });
+      const stepped = await this.runComputerStep({ ...step });
+      const waited = await this.waitForLateDialog(step, stepped);
+      const result = waited === stepped ? stepped : this.stageResult(step, waited);
       results.push(result);
       const reason = computerBatchStopReason(step, result);
       if (reason) {
@@ -1019,10 +1112,12 @@ export class BrowserSession {
 
   private async runComputerStep(step: ComputerRequest): Promise<unknown> {
     const first = await this.dispatchComputerOne(step);
-    if (!isDisconnectResult(first)) return this.enforceExpect(step, first);
+    if (!isDisconnectResult(first)) return this.stageResult(step, await this.enforceExpect(step, first));
     const recovered = await this.recoverPage();
     if (!recovered) return first;
-    return this.enforceExpect(step, await this.dispatchComputerOne(step));
+    const second = await this.dispatchComputerOne(step);
+    if (isDisconnectResult(second)) return second;
+    return this.stageResult(step, await this.enforceExpect(step, second));
   }
 
   /** Short quiet wait so the next micro-step sees the previous click or keystroke. */
@@ -1124,15 +1219,16 @@ export class BrowserSession {
       ) {
         return await this.runFormHarness(request);
       }
-      const bound = await this.bindTreeRef(request);
+      this.actionState =
+        this.perception === "screenshot" && (targetAction(request.action) || request.action === "key")
+          ? await readPageState(this.requirePage())
+          : null;
+      const binding = await this.bindTreeRef(request);
+      if ("refusal" in binding) return binding.refusal;
+      const bound = binding.request;
       const visual = this.visualAction(bound);
       if (visual === "stale") {
-        return {
-          ok: false,
-          action: bound.action,
-          error: "STALE_REF: take a new snapshot",
-          modality: "text",
-        };
+        return await this.reobserve(targetRefusal(bound.action, "stale", "STALE_REF: take a new snapshot"));
       }
       if (visual) return await this.actVisualViaCoordinates(visual);
       // hover/drag/key/move with @eN: resolve box then use the coordinate action path.
@@ -1143,9 +1239,9 @@ export class BrowserSession {
           bound.action === "key" ||
           bound.action === "move")
       ) {
-        return await this.actRefViaCoordinates(bound);
+        return await this.actRefViaCoordinates(bound, binding.byQuery);
       }
-      if (this.usesAxRef(bound)) return await this.actByRef(bound);
+      if (this.usesAxRef(bound)) return await this.actByRef(bound, binding.byQuery);
       if (this.perception === "screenshot" && targetAction(bound.action)) {
         const seen = await this.perceive(
           this.requirePage(),
@@ -1287,6 +1383,7 @@ export class BrowserSession {
         treeNeedsVisualFallback({ poor: tree.poor, refCount: tree.refs.length });
       if (needsVisual) {
         this.visualTargets = await visualGrounding(page, boxes).catch(() => this.visualTargets);
+        this.visualOrigin = await this.scrollOrigin(page);
       }
       const visual = needsVisual ? visualTargetsToMarks(this.visualTargets) : [];
       if (boxes.length || visual.length)
@@ -1326,6 +1423,7 @@ export class BrowserSession {
       const occupied = tree.refs.length > 0 ? await refBoxes(page, tree.refs) : [];
       const targets = await visualGrounding(page, occupied);
       this.visualTargets = targets;
+      this.visualOrigin = await this.scrollOrigin(page);
       if (!targets.length) return null;
       const axMarks = occupied
         .filter((box) => box.width >= 2 && box.height >= 2)
@@ -1347,6 +1445,44 @@ export class BrowserSession {
       this.visualTargets = [];
       return null;
     }
+  }
+
+  private async scrollOrigin(page: Page): Promise<{ x: number; y: number }> {
+    return page.evaluate(() => ({ x: scrollX, y: scrollY })).catch(() => ({ x: 0, y: 0 }));
+  }
+
+  /** Attach a fresh observation to a refused target so the next choice uses current refs. */
+  private async reobserve(refusal: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const page = this.page;
+    if (!page || page.isClosed() || this.pendingDialog) return refusal;
+    if (this.perception === "screenshot") {
+      const seen = await this.look(page, "look").catch(() => null);
+      return seen ? { ...seen, ...refusal, modality: "screenshot" } : refusal;
+    }
+    const view = await snapshotPage(page).catch(() => null);
+    if (!view) return refusal;
+    this.axSnapshot = view;
+    this.axOutline = view.outline;
+    this.axOrigin = { snapshotId: view.snapshotId, url: page.url() };
+    const visual = await this.collectVisualFallback(page, view);
+    return {
+      ...refusal,
+      snapshotId: view.snapshotId,
+      outline: view.outline,
+      outlineMode: "full",
+      refCount: view.refs.length,
+      truncated: view.truncated,
+      observationBytes: view.outline.length,
+      observationTokens: view.tokens,
+      ...(visual
+        ? {
+            modality: "screenshot",
+            elements: visual.elements,
+            marks: visual.marks,
+            image: { mediaType: "image/jpeg", data: visual.image.data },
+          }
+        : {}),
+    };
   }
 
   private invalidateAx(): void {
@@ -1682,6 +1818,7 @@ export class BrowserSession {
     if (!snap) {
       return { ok: false, action: request.action, error: "no accessibility snapshot" };
     }
+    if (request.direction === "down") return this.scanQuery(page, request, snap);
     if (request.action === "find") {
       const matches = searchSnapshot(snap, {
         ...(request.text ? { text: request.text } : {}),
@@ -1697,6 +1834,8 @@ export class BrowserSession {
             )
             .join("\n")
         : "no matches";
+      const coverage = await this.treeCoverage(page, snap);
+      const needle = request.text || request.query || request.role || "";
       return {
         ok: true,
         action: "find",
@@ -1705,6 +1844,8 @@ export class BrowserSession {
         matches,
         matchCount: matches.length,
         outline,
+        coverage,
+        ...(!matches.length && needle ? { absence: absenceReport(needle, coverage) } : {}),
         observationBytes: outline.length,
         observationTokens: Math.ceil(outline.length / 4),
       };
@@ -1725,12 +1866,24 @@ export class BrowserSession {
       }
       expectation = expected ? `Saw "${request.expect}".` : `Did not see "${request.expect}".`;
     }
+    let coverage = await this.treeCoverage(page, snap, text, target === "main" ? "" : target);
+    if (request.expect && !expected && coverage.complete && (await this.expectOnPage(page, snap, request.expect))) {
+      coverage = coverageOf({
+        stop: "visible",
+        container: coverage.container,
+        rowsRead: coverage.rowsRead,
+        scrolls: 0,
+        gaps: ["the expected text is elsewhere on the page"],
+      });
+    }
     if (request.expect && !expected) {
       const marked = await this.paintShotMarks(page);
       const image = await this.captureShot(page);
       return {
         ok: true,
         action: "read",
+        coverage,
+        absence: absenceReport(request.expect, coverage),
         modality: "screenshot",
         modalityReason: "expectation missed after text read",
         snapshotId: snap.snapshotId,
@@ -1753,11 +1906,86 @@ export class BrowserSession {
       snapshotId: snap.snapshotId,
       target,
       text,
+      coverage,
       poor: text.trim().length === 0,
       ...(text.trim().length === 0 ? { poorReason: "no readable main content in tree" } : {}),
       ...(request.expect ? { verified: expected, expectation } : {}),
       observationBytes: text.length,
       observationTokens: Math.ceil(text.length / 4),
+    };
+  }
+
+  private async treeCoverage(page: Page, snap: AxSnapshot, text?: string, part = ""): Promise<DocumentCoverage> {
+    const body = text ?? fullOutlineText(snap);
+    const rowsRead = body.split("\n").filter((line) => line.trim()).length;
+    const coverage = await visibleCoverage(page, { rowsRead, poor: snap.poor });
+    const gap = part
+      ? `only "${part.slice(0, 60)}" was read`
+      : text === undefined && snap.truncated
+        ? "the accessibility snapshot was truncated"
+        : "";
+    if (!gap || !coverage.complete) return coverage;
+    return coverageOf({
+      stop: "visible",
+      container: coverage.container,
+      rowsRead,
+      scrolls: 0,
+      gaps: [gap],
+      ...(coverage.range ? { range: coverage.range } : {}),
+    });
+  }
+
+  /** read/find with direction down: walk the document's scroll container. */
+  private async scanQuery(
+    page: Page,
+    request: ComputerRequest,
+    snap: AxSnapshot,
+  ): Promise<Record<string, unknown>> {
+    const finding = request.action === "find";
+    const needle = (finding ? request.text || request.query || request.expect : request.expect) ?? "";
+    if (finding && !needle.trim()) {
+      return { ok: false, action: "find", error: "find with direction down needs text or query" };
+    }
+    const role = finding ? request.role : undefined;
+    const scan = await scanDocument(page, {
+      ...(needle ? { needle } : {}),
+      ...(request.scope ? { scope: request.scope } : {}),
+      allContainers: Boolean(needle) && !request.scope,
+      restore: !needle,
+      ...(role
+        ? {
+            locate: async () => {
+              const now = await snapshotPage(page).catch(() => null);
+              return now ? searchSnapshot(now, { text: needle, role }).length > 0 : false;
+            },
+          }
+        : {}),
+    });
+    const view = (await snapshotPage(page).catch(() => null)) ?? snap;
+    this.axSnapshot = view;
+    this.axOutline = view.outline;
+    const matches = finding && scan.found ? searchSnapshot(view, { text: needle, ...(role ? { role } : {}) }) : [];
+    const verdict = needle
+      ? {
+          verified: scan.found,
+          expectation: scan.found ? `Saw "${needle}".` : `Did not see "${needle}".`,
+          ...(scan.found ? {} : { absence: absenceReport(needle, scan.coverage) }),
+        }
+      : {};
+    return {
+      ok: scan.rows.length > 0,
+      action: request.action,
+      modality: "text",
+      snapshotId: view.snapshotId,
+      ...(finding ? { matches, matchCount: matches.length, outline: view.outline } : { target: "document" }),
+      text: scan.text,
+      coverage: scan.coverage,
+      ...verdict,
+      ...(scan.coverage.complete || scan.found
+        ? {}
+        : { hint: `Coverage is incomplete: ${scan.coverage.detail}.` }),
+      observationBytes: scan.text.length,
+      observationTokens: Math.ceil(scan.text.length / 4),
     };
   }
 
@@ -2076,10 +2304,19 @@ export class BrowserSession {
 
   /** Attach dialog / popup / download side effects that fired during an action. */
   private async withChromeEffects(result: unknown): Promise<unknown> {
-    if (this.downloadStarted) {
+    const navigatingDownload =
+      Boolean(result) && typeof result === "object" && (result as { download?: unknown }).download === true;
+    if (navigatingDownload && !this.downloadStarted) {
+      const until = Date.now() + 1_000;
+      while (!this.downloadStarted && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    const started = this.downloadStarted;
+    if (started) {
       await Promise.race([
         this.downloadQueue,
-        new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+        new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
       ]).catch(() => {});
       this.downloadStarted = false;
     }
@@ -2087,6 +2324,7 @@ export class BrowserSession {
     const row = { ...(result as Record<string, unknown>) };
     if (this.lastDialog) row.lastDialog = this.lastDialog;
     if (this.pendingDialog) {
+      row.verified = false;
       row.pendingDialog = {
         type: this.pendingDialog.type(),
         message: this.pendingDialog.message().slice(0, 240),
@@ -2110,8 +2348,29 @@ export class BrowserSession {
         .join(" ");
     }
     if (this.lastDownload && this.lastDownload !== this.reportedDownload) {
-      row.download = this.lastDownload;
+      const landed = landedFile(this.lastDownload.path);
       this.reportedDownload = this.lastDownload;
+      if (landed.ok) {
+        row.download = { ...this.lastDownload, bytes: landed.bytes };
+        row.downloadLanded = true;
+        if (!row.expectation && !this.pendingDialog && !row.blockedSignature && row.ok !== false) {
+          row.verified = true;
+          row.observedEffect = { status: "verified", detail: `downloaded ${this.lastDownload.name}` };
+        }
+      } else {
+        this.downloadFailure = landed.reason;
+      }
+    }
+    if (this.downloadFailure || (started && this.downloadsInFlight > 0) || (navigatingDownload && !row.downloadLanded)) {
+      const why =
+        this.downloadFailure ??
+        (this.downloadsInFlight > 0 ? "download is still in progress" : "no downloaded file landed");
+      this.downloadFailure = null;
+      row.downloadFailed = why;
+      row.verified = false;
+      row.observedEffect = { status: "none", detail: why };
+      row.nextAction = { action: "download" };
+      Object.assign(row, mergedHint(row.hint, `Download not confirmed: ${why}. Call download to check again.`));
     }
     if (this.lastPopupTabId) {
       row.popupTabId = this.lastPopupTabId;
@@ -2140,6 +2399,7 @@ export class BrowserSession {
     if (!held) return;
     if (reason === "timeout") {
       this.expiredDialog = { type: held.type(), message: held.message().slice(0, 240) };
+      this.dialogOpener = null;
     }
     // timeout/replace: dismiss so Playwright does not hang; resolve already accepted/dismissed.
     if (reason === "timeout" || reason === "replace") {
@@ -2268,25 +2528,31 @@ export class BrowserSession {
     if (!held) return false;
     this.clearPendingDialog("resolve");
     this.lastDialog = { type: held.type(), message: held.message().slice(0, 240) };
-    if (accept) {
-      await held.accept(held.type() === "prompt" ? text : undefined).catch(() => {});
-    } else {
-      await held.dismiss().catch(() => {});
+    try {
+      if (accept) await held.accept(held.type() === "prompt" ? text : undefined);
+      else await held.dismiss();
+      return true;
+    } catch {
+      return false;
     }
-    return true;
   }
 
-  /** Did answering the dialog change the page? Screenshot mode has no outline to compare. */
+  /** Did answering the dialog change the page? Screenshot mode compares page state. */
   private async observeAfterDialog(
     before: string,
     urlBefore: string,
+    stateBefore: PageState | null,
   ): Promise<{ changed: boolean; fields: Record<string, unknown> } | null> {
     const page = this.page;
     if (!page || page.isClosed()) return null;
     await settlePage(page, 1_500, 120).catch(() => null);
     const url = page.url();
     const moved = url !== urlBefore;
-    if (this.perception !== "tree") return { changed: true, fields: { url } };
+    if (this.perception !== "tree") {
+      const effect = stateEffect(stateBefore, await readPageState(page), "click");
+      const changed = moved || effect.status === "verified";
+      return { changed, fields: { url, changed } };
+    }
     const prevSnapshotId = this.axSnapshot?.snapshotId ?? null;
     const view = await snapshotPage(page).catch(() => null);
     if (!view) return { changed: moved, fields: { url } };
@@ -2294,7 +2560,7 @@ export class BrowserSession {
     this.axOutline = view.outline;
     const diff = diffOutlines(before, view.outline);
     const fresh = freshInteractive(diff);
-    const changed = moved || diff !== "no change";
+    const changed = moved || (diff !== "no change" && !noiseOnlyDiff(diff, true));
     const compact = this.compactPostActionOutline({
       prevSnapshotId,
       prevUrl: urlBefore,
@@ -2320,14 +2586,17 @@ export class BrowserSession {
     };
   }
 
-  private async bindTreeRef(request: ComputerRequest): Promise<ComputerRequest> {
+  private async bindTreeRef(
+    request: ComputerRequest,
+  ): Promise<{ request: ComputerRequest; byQuery: boolean } | { refusal: Record<string, unknown> }> {
+    const keep = { request, byQuery: false };
     // Tree outlines print @eN; a bare eN would otherwise hit the DOM list, which numbers differently.
     const bare =
       this.perception === "tree" && request.ref ? /^e(\d+)$/i.exec(request.ref.trim()) : null;
     if (bare?.[1] && this.axSnapshot?.refs.some((ref) => ref.ref === `@e${bare[1]}`)) {
-      return { ...request, ref: `@e${bare[1]}` };
+      return { request: { ...request, ref: `@e${bare[1]}` }, byQuery: false };
     }
-    if (this.perception !== "tree" || request.ref || !request.query) return request;
+    if (this.perception !== "tree" || request.ref || !request.query) return keep;
     if (
       ![
         "click",
@@ -2348,19 +2617,108 @@ export class BrowserSession {
         "move",
       ].includes(request.action)
     ) {
-      return request;
+      return keep;
     }
+    const query = request.query.trim();
+    if (/^[#.[]/.test(query)) return keep;
+    const page = this.requirePage();
     if (!this.axSnapshot) {
-      const seen = await this.perceive(
-        this.requirePage(),
-        { action: "snapshot" },
-        { explicit: true },
-      );
+      const seen = await this.perceive(page, { action: "snapshot" }, { explicit: true });
       this.pendingBytes += Number(seen.observationBytes ?? 0);
+    } else if (this.axOrigin && documentKey(this.axOrigin.url) !== documentKey(page.url())) {
+      const fresh = await snapshotPage(page).catch(() => null);
+      if (fresh) {
+        this.axSnapshot = fresh;
+        this.axOutline = fresh.outline;
+        this.axOrigin = { snapshotId: fresh.snapshotId, url: page.url() };
+      }
     }
-    const found = this.axSnapshot ? findRefByName(this.axSnapshot.refs, request.query) : null;
-    if (!found) return request;
-    return { ...request, ref: found.ref };
+    const refs = this.axSnapshot?.refs ?? [];
+    const options = { action: request.action, ...(request.role ? { role: request.role } : {}) };
+    let choice = chooseUniqueTarget(refs, query, options);
+    if (request.scope && choice.kind !== "none") {
+      const pool = choice.kind === "unique" ? [choice.target] : choice.candidates;
+      const live = await readLiveRefs(page, pool);
+      const scope = request.scope;
+      const inside = pool.filter((ref) => contextMatches(live.get(ref.ref)?.context ?? "", scope));
+      if (inside.length === 1 && inside[0]) {
+        choice = { kind: "unique", target: inside[0], reason: choice.kind === "unique" ? choice.reason : "exact" };
+      } else if (inside.length > 1) {
+        choice = { kind: "ambiguous", candidates: inside, reason: `${inside.length} controls match "${query}" in "${scope}"` };
+      } else {
+        return {
+          refusal: await this.reobserve(
+            targetRefusal(request.action, "stale", `no "${query}" inside "${scope}"`),
+          ),
+        };
+      }
+    }
+    if (choice.kind === "none") return keep;
+    if (choice.kind === "unique") return { request: { ...request, ref: choice.target.ref }, byQuery: true };
+    const refusal = await this.reobserve(targetRefusal(request.action, "ambiguous", choice.reason));
+    const again = chooseUniqueTarget(this.axSnapshot?.refs ?? [], query, options);
+    const candidates =
+      again.kind === "ambiguous" ? again.candidates : again.kind === "unique" ? [again.target] : [];
+    const live = await readLiveRefs(page, candidates);
+    const listed = targetRefusal(
+      request.action,
+      "ambiguous",
+      choice.reason,
+      candidates.map((ref) => ({ ...ref, context: live.get(ref.ref)?.context ?? "" })),
+    );
+    return { refusal: { ...refusal, ...(listed.candidates ? { candidates: listed.candidates } : {}) } };
+  }
+
+  /** Refuse an explicit ref whose document or label changed since it was observed. */
+  private async movedRef(request: ComputerRequest, target: AxRef): Promise<Record<string, unknown> | null> {
+    const page = this.requirePage();
+    if (this.axOrigin && this.axOrigin.snapshotId === this.axSnapshot?.snapshotId) {
+      if (documentKey(this.axOrigin.url) !== documentKey(page.url())) {
+        return this.reobserve(
+          targetRefusal(request.action, "moved", `the page changed since ${target.ref} was observed`),
+        );
+      }
+    }
+    const live = (await readLiveRefs(page, [target])).get(target.ref);
+    if (live?.connected && identityChanged(target.name, live.name)) {
+      return this.reobserve(
+        targetRefusal(
+          request.action,
+          "moved",
+          `${target.ref} was "${target.name.slice(0, 60)}" and is now "${live.name.slice(0, 60)}"`,
+        ),
+      );
+    }
+    return null;
+  }
+
+  /** A query-bound ref that changed is looked up again by its label; an explicit ref is refused. */
+  private async checkedRef(
+    request: ComputerRequest,
+    target: AxRef,
+    byQuery: boolean,
+  ): Promise<{ target: AxRef } | { refusal: Record<string, unknown> }> {
+    if (!byQuery || !request.query) {
+      const moved = await this.movedRef(request, target);
+      return moved ? { refusal: moved } : { target };
+    }
+    const page = this.requirePage();
+    const live = (await readLiveRefs(page, [target])).get(target.ref);
+    if (!live?.connected || !identityChanged(target.name, live.name)) return { target };
+    const fresh = await snapshotPage(page).catch(() => null);
+    if (!fresh) return { refusal: targetRefusal(request.action, "moved", `${target.ref} changed`) };
+    this.axSnapshot = fresh;
+    this.axOutline = fresh.outline;
+    this.axOrigin = { snapshotId: fresh.snapshotId, url: page.url() };
+    const again = await this.bindTreeRef({ ...request, ref: undefined });
+    if ("refusal" in again) return again;
+    const next = again.byQuery ? fresh.refs.find((ref) => ref.ref === again.request.ref) : undefined;
+    if (next) return { target: next };
+    return {
+      refusal: await this.reobserve(
+        targetRefusal(request.action, "moved", `"${request.query}" is no longer on the page`),
+      ),
+    };
   }
 
   private usesAxRef(request: ComputerRequest): boolean {
@@ -2396,12 +2754,7 @@ export class BrowserSession {
     const parsed = parseVisualRef(request.ref ?? "");
     const target = parsed ? this.visualTargets.find((item) => item.ref === parsed.key) : undefined;
     if (!parsed || !target) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: take a new snapshot",
-        modality: "text",
-      };
+      return this.reobserve(targetRefusal(request.action, "stale", "STALE_REF: take a new snapshot"));
     }
     if (
       (request.action === "click" || request.action === "double_click") &&
@@ -2426,14 +2779,31 @@ export class BrowserSession {
     // The box is from the last screenshot; the page may have scrolled or reflowed since.
     const live = await refreshVisualTarget(this.requirePage(), target).catch(() => undefined);
     if (live === null) {
-      return {
-        ok: false,
-        action: request.action,
-        error: `STALE_REF: ${target.ref} "${target.name}" moved off screen or is gone; take a new snapshot`,
-        modality: "text",
-      };
+      return this.reobserve(
+        targetRefusal(
+          request.action,
+          "stale",
+          `STALE_REF: ${target.ref} "${target.name}" moved off screen or is gone; take a new snapshot`,
+        ),
+      );
     }
     const box = live ?? target;
+    if (live) {
+      const now = await this.scrollOrigin(this.requirePage());
+      const expected = {
+        ...target,
+        x: target.x - (now.x - this.visualOrigin.x),
+        y: target.y - (now.y - this.visualOrigin.y),
+      };
+      const twins = this.visualTargets.filter(
+        (item) => item.name === target.name && item.role === target.role && item.tag === target.tag,
+      );
+      if (boxMoved(expected, live) && (twins.length > 1 || boxMoved(target, live))) {
+        return this.reobserve(
+          targetRefusal(request.action, "moved", `${target.ref} "${target.name}" moved since it was observed`),
+        );
+      }
+    }
     const cssX = Math.round(box.x + box.width / 2);
     const cssY = Math.round(box.y + box.height / 2);
     this.aim(cssX, cssY);
@@ -2461,6 +2831,7 @@ export class BrowserSession {
     const raced = await this.raceActionWithDialog(() =>
       runComputerAction(this.requirePage(), coordinated, this.runtime, {
         movePointer: (point) => this.aim(point.x, point.y),
+        pinned: true,
       }),
     );
     if (raced.kind === "dialog") {
@@ -2478,45 +2849,26 @@ export class BrowserSession {
   }
 
   /** Resolve @eN to CSS coords, then run the coordinate/keyboard path in browser-actions. */
-  private async actRefViaCoordinates(request: ComputerRequest): Promise<Record<string, unknown>> {
+  private async actRefViaCoordinates(
+    request: ComputerRequest,
+    byQuery = false,
+  ): Promise<Record<string, unknown>> {
     const parsed = parseRef(request.ref ?? "");
     const current = this.axSnapshot;
-    if (!parsed || !current) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: take a new snapshot",
-        modality: "text",
-      };
-    }
+    const stale = (detail: string) =>
+      this.reobserve(targetRefusal(request.action, "stale", `STALE_REF: ${detail}`));
+    if (!parsed || !current) return stale("take a new snapshot");
     if (parsed.snapshotId && parsed.snapshotId !== current.snapshotId) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: that ref belongs to an older snapshot",
-        modality: "text",
-        modalityReason: "stale ref",
-      };
+      return stale("that ref belongs to an older snapshot");
     }
-    const target = current.refs.find((ref) => ref.ref === parsed.key);
-    if (!target) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: ref is not in the latest snapshot",
-        modality: "text",
-      };
-    }
+    const found = current.refs.find((ref) => ref.ref === parsed.key);
+    if (!found) return stale("ref is not in the latest snapshot");
+    const checked = await this.checkedRef(request, found, byQuery);
+    if ("refusal" in checked) return checked.refusal;
+    const target = checked.target;
     const boxes = await refBoxes(this.requirePage(), [target]).catch(() => []);
     const box = boxes[0];
-    if (!box || box.width < 2 || box.height < 2) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: could not resolve ref box",
-        modality: "text",
-      };
-    }
+    if (!box || box.width < 2 || box.height < 2) return stale("could not resolve ref box");
     const cssX = Math.round(box.x + box.width / 2);
     const cssY = Math.round(box.y + box.height / 2);
     this.aim(cssX, cssY);
@@ -2542,6 +2894,7 @@ export class BrowserSession {
     const raced = await this.raceActionWithDialog(() =>
       runComputerAction(page, coordinated, this.runtime, {
         movePointer: (point) => this.aim(point.x, point.y),
+        pinned: true,
       }),
     ).finally(() => marks?.stop());
     if (raced.kind === "dialog") {
@@ -2559,36 +2912,21 @@ export class BrowserSession {
     return (await this.withChromeEffects(this.withPending(result))) as Record<string, unknown>;
   }
 
-  private async actByRef(request: ComputerRequest): Promise<Record<string, unknown>> {
+  private async actByRef(request: ComputerRequest, byQuery = false): Promise<Record<string, unknown>> {
     const parsed = parseRef(request.ref ?? "");
     const current = this.axSnapshot;
-    if (!parsed || !current) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: take a new snapshot",
-        modality: "text",
-      };
-    }
+    const stale = (detail: string) =>
+      this.reobserve(targetRefusal(request.action, "stale", `STALE_REF: ${detail}`));
+    if (!parsed || !current) return stale("take a new snapshot");
     if (parsed.snapshotId && parsed.snapshotId !== current.snapshotId) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: that ref belongs to an older snapshot",
-        modality: "text",
-        modalityReason: "stale ref",
-      };
+      return stale("that ref belongs to an older snapshot");
     }
     const foundTarget = current.refs.find((ref) => ref.ref === parsed.key);
-    if (!foundTarget) {
-      return {
-        ok: false,
-        action: request.action,
-        error: "STALE_REF: ref is not in the latest snapshot",
-        modality: "text",
-      };
-    }
-    let target: AxRef = foundTarget;
+    if (!foundTarget) return stale("ref is not in the latest snapshot");
+    const checked = await this.checkedRef(request, foundTarget, byQuery);
+    if ("refusal" in checked) return checked.refusal;
+    let target: AxRef = checked.target;
+    const observedRefs = this.axSnapshot?.refs ?? current.refs;
     const preActionUrl = this.requirePage().url();
     const prevSnapshotId = current.snapshotId;
     let reboundFromStale = false;
@@ -2706,9 +3044,7 @@ export class BrowserSession {
         const livePage = this.requirePage();
         if (isDetachedRef && target.name.trim().length > 0 && livePage.url() === preActionUrl) {
           const refreshed = await snapshotPage(livePage).catch(() => null);
-          const rebound = refreshed?.refs.find(
-            (candidate) => candidate.role === target.role && candidate.name === target.name,
-          );
+          const rebound = refreshed ? uniqueTwin(observedRefs, refreshed.refs, target) : null;
           if (refreshed && rebound) {
             this.axSnapshot = refreshed;
             this.axOutline = refreshed.outline;
@@ -2740,16 +3076,22 @@ export class BrowserSession {
         message.startsWith("TYPE_MISSED") ||
         message.startsWith("SELECT_MISSED") ||
         message.startsWith("submit blocked");
+      if (message.startsWith("OCCLUDED")) {
+        return this.reobserve(targetRefusal(kind, "occluded", message));
+      }
+      if (!known || message.startsWith("STALE_REF")) {
+        const error = known ? message : `STALE_REF: ${message}`;
+        if (isDisconnectResult({ error })) {
+          return { ok: false, action: kind, error, modality: "text", modalityReason: "stale ref" };
+        }
+        return this.reobserve(targetRefusal(kind, "stale", error));
+      }
       return {
         ok: false,
         action: kind,
-        error: known ? message : `STALE_REF: ${message}`,
+        error: message,
         modality: "text",
-        modalityReason: message.startsWith("OCCLUDED")
-          ? "occluded"
-          : /^(TYPE|SELECT)_MISSED/.test(message)
-            ? "input did not land"
-            : "stale ref",
+        modalityReason: /^(TYPE|SELECT)_MISSED/.test(message) ? "input did not land" : "stale ref",
       };
     }
     const page = this.requirePage();
@@ -2761,6 +3103,9 @@ export class BrowserSession {
     this.axSnapshot = view;
     this.axOutline = view.outline;
     let diff = diffOutlines(before, view.outline);
+    const realChange = (outlineDiff: string) =>
+      page.url() !== preActionUrl ||
+      (outlineDiff !== "no change" && !noiseOnlyDiff(outlineDiff, kind !== "focus" && kind !== "scroll"));
     let expected = request.expect
       ? await this.expectOnPage(page, view, request.expect)
       : diff !== "no change";
@@ -2880,9 +3225,28 @@ export class BrowserSession {
       poor: view.poor,
       forceFull: reboundFromStale || expectMissed || noopLoop || url !== preActionUrl,
     });
+    const opened = dialogAppeared(diff);
+    const observed = !noopLoop && realChange(diff);
     const base = {
       action: kind,
       ref: target.ref,
+      inputIssued: true,
+      observedEffect: noopLoop
+        ? { status: "none", detail: "repeated action left the page unchanged" }
+        : observed
+          ? { status: "verified", detail: url !== preActionUrl ? "url changed" : "page content changed" }
+          : request.expect && expected
+            ? { status: "verified", detail: `saw "${request.expect}"` }
+          : {
+              status: "none",
+              detail: diff === "no change" ? "no page change" : "only focus, a clock, or a progress indicator changed",
+            },
+      ...(opened
+        ? {
+            dialogOpened: true,
+            hint: "A dialog opened on the page. Finish or dismiss it before treating the task as done.",
+          }
+        : {}),
       ...(reboundFromStale ? { reboundFromStale: true } : {}),
       ...(settled ? { settle: settled.why, settleMs: settled.ms } : {}),
       url,
@@ -2891,7 +3255,7 @@ export class BrowserSession {
       outlineMode: compact.outlineMode,
       snapshotId: view.snapshotId,
       ...(css ? { css } : {}),
-      verified: expected && !noopLoop,
+      verified: expected && !noopLoop && (Boolean(request.expect) || observed),
       // A loop changed nothing; diff may still show what the harness's own scroll/Tab did.
       changed: !noopLoop && diff !== "no change",
       diff,
@@ -3050,7 +3414,16 @@ export class BrowserSession {
     });
     page.on("download", (download) => {
       this.downloadStarted = true;
-      this.downloadQueue = this.downloadQueue.then(() => this.saveDownload(download));
+      this.downloadsInFlight += 1;
+      this.downloadQueue = this.downloadQueue
+        .then(() => this.saveDownload(download))
+        .catch((err) => {
+          this.lastDownload = null;
+          this.downloadFailure = errMsg(err).slice(0, 160);
+        })
+        .finally(() => {
+          this.downloadsInFlight -= 1;
+        });
     });
     page.on("filechooser", (chooser) => {
       this.pendingChooser = chooser;
@@ -3072,13 +3445,22 @@ export class BrowserSession {
         .replace(/[^\w.\- ]+/g, "_")
         .slice(0, 80) || "download";
     const dir = this.options.downloadDir ?? tmpdir();
-    mkdirSync(dir, { recursive: true });
     const target = join(dir, `kitty-${Date.now()}-${name}`);
     try {
+      mkdirSync(dir, { recursive: true });
       await download.saveAs(target);
-      this.lastDownload = { name, path: target, bytes: statSync(target).size };
-    } catch {
+      const failure = await download.failure().catch(() => null);
+      const landed = landedFile(target);
+      if (failure || !landed.ok) {
+        this.lastDownload = null;
+        this.downloadFailure = `${name}: ${failure ?? (landed.ok ? "" : landed.reason)}`.slice(0, 160);
+        return;
+      }
+      this.downloadFailure = null;
+      this.lastDownload = { name, path: target, bytes: landed.bytes };
+    } catch (err) {
       this.lastDownload = null;
+      this.downloadFailure = `${name}: ${errMsg(err).split("\n")[0]}`.slice(0, 160);
     }
   }
 
@@ -3244,28 +3626,65 @@ export class BrowserSession {
     }
     if (request.action === "dialog") {
       const accept = request.accept === true;
+      if (this.pendingDialog && request.accept === undefined) {
+        const held = this.pendingDialogResult("dialog");
+        return {
+          ...held,
+          ok: false,
+          resolved: false,
+          inputIssued: false,
+          error: "dialog needs accept true or false to answer the waiting dialog",
+          nextAction: { action: "dialog" },
+        };
+      }
       this.promptReply = request.text ?? "";
       if (this.pendingDialog) {
         const before = this.axOutline;
         const urlBefore = this.page?.url() ?? "";
+        const opener = this.dialogOpener;
+        this.dialogOpener = null;
         const resolved = await this.resolveDialog(accept, request.text);
         // The step the dialog interrupted resumes now; let it land before observing.
         await this.drainInflight(3_000);
-        const seen = resolved ? await this.observeAfterDialog(before, urlBefore) : null;
-        const verified = resolved && (!accept || (seen?.changed ?? true));
+        const seen = resolved
+          ? await this.observeAfterDialog(before, urlBefore, opener?.state ?? null)
+          : null;
+        const expectText = request.expect ?? (accept ? opener?.expect : undefined);
+        const page = this.page && !this.page.isClosed() ? this.page : null;
+        const expected =
+          resolved && expectText && page && !this.pendingDialog
+            ? await this.waitForExpect(page, expectText, 1_500)
+            : undefined;
+        const verified =
+          resolved &&
+          !this.pendingDialog &&
+          (expected !== undefined ? expected : !expectText && (!accept || seen?.changed === true));
         return {
           ok: resolved,
           action: "dialog",
           accept,
-          resolved: true,
+          resolved,
+          inputIssued: resolved,
           lastDialog: this.lastDialog,
           ...(seen?.fields ?? {}),
           verified,
-          message: !accept
-            ? "Dismissed the waiting dialog."
+          ...(expectText && expected !== undefined
+            ? { expectation: expected ? `Saw "${expectText}".` : `Did not see "${expectText}".` }
+            : {}),
+          observedEffect: !resolved
+            ? { status: "none", detail: "the dialog could not be answered" }
             : verified
-              ? "Accepted the waiting dialog."
-              : "Accepted the waiting dialog, but the page did not change. Check with snapshot or wait_for before claiming the result.",
+              ? { status: "verified", detail: accept ? "dialog accepted and the page changed" : "dialog dismissed" }
+              : { status: "none", detail: expectText ? `did not see "${expectText}"` : "no page change after accepting" },
+          message: !resolved
+            ? "The waiting dialog could not be answered."
+            : !accept
+              ? "Dismissed the waiting dialog."
+              : verified
+                ? "Accepted the waiting dialog."
+                : expectText
+                  ? `Accepted the waiting dialog, but did not see "${expectText}".`
+                  : "Accepted the waiting dialog, but the page did not change. Check with snapshot or wait_for before claiming the result.",
         };
       }
       this.dialogPolicy = accept ? "accept" : "dismiss";
@@ -3294,7 +3713,7 @@ export class BrowserSession {
           : "The next alert/confirm/prompt will be dismissed. Confirm/prompt without this arm are held for 15s.",
       };
     }
-    if (request.action === "upload") return this.uploadFiles(request.paths ?? []);
+    if (request.action === "upload") return this.uploadFiles(request.paths ?? [], request.query);
     if (request.action === "download") return this.collectDownload();
     return null;
   }
@@ -3605,27 +4024,44 @@ export class BrowserSession {
     const page = this.requirePage();
     if (request.action === "reader") {
       const text = await readerText(page);
-      return { ok: text.length > 0, action: "reader", text, modality: "text" };
+      const rowsRead = text.split("\n").filter((line) => line.trim()).length;
+      const coverage = await visibleCoverage(page, { rowsRead, wholeDom: true });
+      return { ok: text.length > 0, action: "reader", text, coverage, modality: "text" };
     }
     if (request.action === "scroll_until") {
       const needle = request.text || request.query || request.expect || "";
       if (!needle) return { ok: false, action: "scroll_until", error: "scroll_until needs text" };
-      const scrolled = await scrollUntil(page, needle);
+      const scrolled = await scanUntil(page, needle, request.scope ? { scope: request.scope } : {});
       await settlePage(page).catch(() => null);
       const seen = await this.perceive(page, { action: "snapshot" }, { explicit: true });
       return {
         ...seen,
         action: "scroll_until",
-        ok: scrolled.ok,
-        scrolls: scrolled.scrolls,
+        ok: scrolled.found,
+        verified: scrolled.found,
+        inputIssued: scrolled.coverage.scrolls > 0,
+        scrolls: scrolled.coverage.scrolls,
+        coverage: scrolled.coverage,
+        expectation: scrolled.found ? `Saw "${needle}".` : `Did not see "${needle}".`,
         url: page.url(),
-        ...(scrolled.ok ? {} : { error: `Did not find "${needle}" after scrolling` }),
+        ...(scrolled.found
+          ? {}
+          : {
+              error: `Did not find "${needle}" after scrolling`,
+              absence: absenceReport(needle, scrolled.coverage),
+            }),
       };
     }
     if (request.action === "wait_for") {
       const needle = request.expect || request.text || request.query || "";
       const ok = needle ? await waitForText(page, needle) : false;
-      return { ok, action: "wait_for", ...(ok ? {} : { error: `Did not see ${needle}` }) };
+      return {
+        ok,
+        action: "wait_for",
+        verified: ok,
+        ...(needle ? { expectation: ok ? `Saw "${needle}".` : `Did not see "${needle}".` } : {}),
+        ...(ok ? {} : { error: `Did not see ${needle}` }),
+      };
     }
     if (request.action === "dismiss_overlays") {
       const dismissed = await dismissOverlays(page);
@@ -3639,7 +4075,19 @@ export class BrowserSession {
         maxItems: request.maxItems,
       });
       if (structured) {
-        const extracted = await extractStructured(page, structured, this.options.askExtract);
+        const rowsOut = await extractStructured(page, structured, this.options.askExtract);
+        const seen = await visibleCoverage(page, { rowsRead: rowsOut.count, wholeDom: true });
+        const capped = rowsOut.count >= rowsOut.maxItems;
+        const coverage = capped
+          ? coverageOf({
+              stop: "budget",
+              container: seen.container,
+              rowsRead: rowsOut.count,
+              scrolls: rowsOut.scrolls,
+              gaps: [`stopped at maxItems ${rowsOut.maxItems}`],
+            })
+          : { ...seen, scrolls: rowsOut.scrolls };
+        const extracted = { ...rowsOut, coverage };
         if (extracted.count < structured.maxItems) {
           // Vision companion: capture the viewport so the model can read visible cards.
           const buffer = await page.screenshot({ type: "jpeg", quality: 55 }).catch(() => null);
@@ -3657,7 +4105,18 @@ export class BrowserSession {
         return extracted;
       }
       const rows = await extractTables(page);
-      return { ok: rows.length > 0, action: "extract", rows, modality: "text", method: "tables" };
+      const seen = await visibleCoverage(page, { rowsRead: rows.length, wholeDom: true });
+      const coverage =
+        rows.length >= 40
+          ? coverageOf({
+              stop: "budget",
+              container: seen.container,
+              rowsRead: rows.length,
+              scrolls: 0,
+              gaps: ["table extraction stops at 40 rows"],
+            })
+          : seen;
+      return { ok: rows.length > 0, action: "extract", rows, coverage, modality: "text", method: "tables" };
     }
     if (request.action === "print_pdf") {
       const dir = this.options.downloadDir ?? tmpdir();
@@ -3728,7 +4187,16 @@ export class BrowserSession {
       const dir = this.options.downloadDir ?? tmpdir();
       mkdirSync(dir, { recursive: true });
       const path = join(dir, `kitty-el-${Date.now()}.png`);
-      await page.getByText(request.query, { exact: false }).first().screenshot({ path });
+      const picked = await uniqueTextLocator(page, request.query);
+      if (picked.kind === "ambiguous") {
+        return this.reobserve(
+          targetRefusal("screenshot", "ambiguous", `${picked.count} elements show "${request.query}"`),
+        );
+      }
+      if (picked.kind === "none") {
+        return { ok: false, action: "screenshot", error: `no visible element shows "${request.query}"` };
+      }
+      await picked.locator.screenshot({ path });
       return { ok: true, action: "screenshot", element: request.query, path };
     }
     if (request.action === "replay") {
@@ -3842,45 +4310,122 @@ export class BrowserSession {
     };
   }
 
-  private async uploadFiles(paths: string[]): Promise<unknown> {
+  private async uploadFiles(paths: string[], query?: string): Promise<unknown> {
     if (!paths.length) return { ok: false, action: "upload", message: "upload requires paths" };
-    if (this.pendingChooser) {
-      const chooser = this.pendingChooser;
-      this.pendingChooser = null;
-      await chooser.setFiles(paths);
-      return {
-        ok: true,
-        action: "upload",
-        via: "filechooser",
-        files: paths.length,
-        verified: true,
-      };
-    }
     if (paths.length > 3)
       return { ok: false, action: "upload", message: "upload accepts at most 3 files" };
     for (const path of paths) {
       if (path.includes("\0") || !existsSync(path))
         return { ok: false, action: "upload", message: `file not found: ${path.slice(0, 180)}` };
     }
-    await this.requirePage()
-      .locator("input[type=file]")
-      .first()
-      .setInputFiles(paths, { timeout: 4_000 });
-    return { ok: true, action: "upload", files: paths.length, verified: true };
+    const page = this.requirePage();
+    const bodyText = () =>
+      page.evaluate(() => (document.body?.innerText ?? "").slice(0, 200_000)).catch(() => "");
+    const chooser = this.pendingChooser;
+    this.pendingChooser = null;
+    let input: ElementHandle | null = chooser?.element() ?? null;
+    if (!input) {
+      const inputs = await page.locator("input[type=file]").elementHandles();
+      if (!inputs.length) {
+        return {
+          ok: false,
+          action: "upload",
+          verified: false,
+          error: "no file input on this page; click the upload control first",
+        };
+      }
+      if (inputs.length === 1) input = inputs[0] ?? null;
+      else {
+        const labels = await Promise.all(
+          inputs.map((handle, index) =>
+            handle
+              .evaluate((node) => {
+                const field = node as HTMLInputElement;
+                const label = field.labels?.[0]?.textContent ?? "";
+                return (field.getAttribute("aria-label") || label || field.name || field.id || "").trim();
+              })
+              .then((name) => ({ ref: String(index), role: "button", name }))
+              .catch(() => ({ ref: String(index), role: "button", name: "" })),
+          ),
+        );
+        const choice = query ? chooseUniqueTarget(labels, query) : null;
+        if (choice?.kind !== "unique") {
+          return targetRefusal(
+            "upload",
+            "ambiguous",
+            `${inputs.length} file inputs are on this page; click the upload control first or name one with query`,
+          );
+        }
+        input = inputs[Number(choice.target.ref)] ?? null;
+      }
+    }
+    if (!input) return { ok: false, action: "upload", verified: false, error: "no file input" };
+    const before = await bodyText();
+    if (chooser) await chooser.setFiles(paths);
+    else await input.setInputFiles(paths, { timeout: 4_000 });
+    await settlePage(page, 600, 80).catch(() => null);
+    const accepted = uploadAccepted({
+      wanted: uploadNames(paths),
+      held: await heldFiles(input),
+      before,
+      after: await bodyText(),
+    });
+    return {
+      ok: accepted.ok,
+      action: "upload",
+      ...(chooser ? { via: "filechooser" } : {}),
+      files: paths.length,
+      inputIssued: true,
+      verified: accepted.ok,
+      observedEffect: { status: accepted.ok ? "verified" : "none", detail: accepted.detail },
+      ...(accepted.ok ? {} : { error: `upload not confirmed: ${accepted.detail}` }),
+    };
   }
 
   private async collectDownload(): Promise<unknown> {
-    const started = Date.now();
-    while (Date.now() - started < 5_000) {
-      await this.downloadQueue.catch(() => {});
-      if (this.lastDownload)
-        return { ok: true, action: "download", verified: true, ...this.lastDownload };
+    const deadline = Date.now() + 5_000;
+    let failure: string | null = null;
+    while (Date.now() < deadline) {
+      await Promise.race([
+        this.downloadQueue,
+        new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now()))),
+      ]).catch(() => {});
+      if (this.downloadsInFlight === 0 && this.lastDownload) {
+        const landed = landedFile(this.lastDownload.path);
+        this.reportedDownload = this.lastDownload;
+        this.downloadStarted = false;
+        this.downloadFailure = null;
+        if (!landed.ok) {
+          failure = `${this.lastDownload.name}: ${landed.reason}`;
+          this.lastDownload = null;
+          break;
+        }
+        return {
+          ok: true,
+          action: "download",
+          verified: true,
+          downloadLanded: true,
+          observedEffect: { status: "verified", detail: `downloaded ${this.lastDownload.name}` },
+          ...this.lastDownload,
+          bytes: landed.bytes,
+        };
+      }
+      if (this.downloadsInFlight === 0 && this.downloadFailure) {
+        failure = this.downloadFailure;
+        this.downloadFailure = null;
+        this.downloadStarted = false;
+        break;
+      }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    if (!failure && this.downloadsInFlight > 0) failure = "download is still in progress";
     return {
       ok: false,
       action: "download",
-      message: "No download started. Click the download control, then call download again.",
+      verified: false,
+      ...(failure
+        ? { error: `download not confirmed: ${failure}` }
+        : { message: "No download started. Click the download control, then call download again." }),
     };
   }
 

@@ -4,7 +4,8 @@
  * capture an ROI or a delta against the previous frame.
  */
 
-import { type CropBox, screenshotCrop } from "./token-hygiene.ts";
+import { type HostRegionCandidate, decideHostRegion } from "./host-region-policy.ts";
+import type { CropBox } from "./token-hygiene.ts";
 
 export type HostCaptureMode = "skip" | "delta" | "roi" | "full";
 
@@ -18,6 +19,10 @@ export interface HostWindowBounds {
 export function hostScreenshotPolicy(input: {
   grounding: "native" | "cdp" | "uia" | "ocr" | "vision" | "cache" | "human";
   explicitScreenshot?: boolean;
+  /** Grounding actually failed. Choosing OCR or vision alone does not imply this. */
+  groundingFailed?: boolean;
+  /** Trusted, fresh pane or control rectangle in viewport coordinates. */
+  region?: HostRegionCandidate | null;
   windowHash?: string | null;
   previousWindowHash?: string | null;
   bounds?: HostWindowBounds | null;
@@ -27,6 +32,9 @@ export function hostScreenshotPolicy(input: {
 }): { mode: HostCaptureMode; crop: CropBox | null; reason: string } {
   if (input.explicitScreenshot) {
     return { mode: "full", crop: null, reason: "explicit screenshot" };
+  }
+  if (input.groundingFailed) {
+    return { mode: "full", crop: null, reason: "grounding failed; full frame required" };
   }
   if (
     input.grounding === "native" ||
@@ -54,13 +62,23 @@ export function hostScreenshotPolicy(input: {
   if (sameHash && sameBounds) {
     return { mode: "delta", crop: null, reason: "active window hash and bounds unchanged" };
   }
-  if (input.viewport) {
-    const crop = screenshotCrop({
-      viewport: input.viewport,
-      marks: input.marks,
-      groundingFailed: input.grounding === "vision" || input.grounding === "ocr",
+  if (input.viewport && input.region) {
+    const decision = decideHostRegion({
+      enabled: true,
+      viewport: { x: 0, y: 0, w: input.viewport.width, h: input.viewport.height },
+      hint: { kind: input.region.kind, id: input.region.id },
+      candidate: input.region,
+      groundingFailed: Boolean(input.groundingFailed),
     });
-    if (crop) return { mode: "roi", crop, reason: "vision ROI around candidate marks" };
+    if (decision.mode === "region") {
+      const { x, y, w, h } = decision.rect;
+      return {
+        mode: "roi",
+        crop: { x, y, width: w, height: h },
+        reason: `${input.grounding} ROI around a trusted ${input.region.kind}`,
+      };
+    }
+    return { mode: "full", crop: null, reason: `full frame required: ${decision.reason}` };
   }
   return { mode: "full", crop: null, reason: "vision step needs a full frame" };
 }

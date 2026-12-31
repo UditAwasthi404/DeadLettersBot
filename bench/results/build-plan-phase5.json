@@ -1,0 +1,894 @@
+{
+  "schema": "build-plan-phase5/1",
+  "recordedAt": "2026-12-29T15:08:39.947Z",
+  "gitHead": "0c2e4f5",
+  "environment": {
+    "liveGateway": {
+      "url": "http://127.0.0.1:8787",
+      "health": "ok",
+      "ready": "ok",
+      "metrics": "404 (METRICS_ENABLED=0)",
+      "openapiPaths": 53,
+      "docs": 200
+    },
+    "liveConfig": {
+      "NODE_ENV": "development",
+      "CLERK_MOCK": "1",
+      "INFERENCE_MOCK": "0",
+      "INFERENCE_PROVIDERS": "xai",
+      "BOT_AUTO_ALLOW_ALL": "1",
+      "API_RATE_LIMIT_PER_MINUTE": 120,
+      "MODEL_CONTEXT_TOKENS": 128000,
+      "VM_BACKEND": "docker",
+      "VM_PREWARM_POOL_SIZE": 1,
+      "VM_PIDS_LIMIT": 2048,
+      "VM_EGRESS_POLICY": "allow_all",
+      "MEMORY_SYNTHESIS_ENABLED": "0",
+      "MCP_STRICT_MODE": "0",
+      "BOT_STEP_BUDGET": 250
+    },
+    "liveData": {
+      "accounts": 1,
+      "bots": 1,
+      "turns": 105,
+      "turnStates": {
+        "settled": 47,
+        "error": 29,
+        "cancelled": 29
+      },
+      "memories": 2,
+      "memoryExtractionJobs": 46,
+      "skills": 0,
+      "routines": 0,
+      "routineRuns": 0,
+      "subagents": 0,
+      "mcpServers": 0,
+      "connectorAccounts": 0
+    },
+    "liveLatency": {
+      "getBotsMs": {
+        "n": 40,
+        "p50": 4.4,
+        "p95": 7.21
+      },
+      "readyMs": {
+        "n": 40,
+        "p50": 0.7,
+        "p95": 1.73
+      },
+      "settledTurnSeconds": {
+        "n": 46,
+        "p50": 72.56,
+        "p95": 250.34
+      },
+      "threeStepTurnSeconds": {
+        "n": 2,
+        "p50": 48.57,
+        "p95": 71.05
+      },
+      "upToThreeStepTurnSeconds": {
+        "n": 7,
+        "p50": 14.2,
+        "p95": 65.66
+      }
+    },
+    "isolatedHarness": {
+      "boxHostImage": "deadlettersbot-box-host sha256:88269bb98d11 (same image as the live gateway)",
+      "network": "phase5-accept (removed after measurement)",
+      "services": [
+        "postgres:16-alpine",
+        "redis:7-alpine",
+        "pgsty/silo",
+        "agentos/vm-manager:latest"
+      ],
+      "hostLimits": "4 CPU, 4 GiB",
+      "inference": "scripted mock provider",
+      "auth": "CLERK_MOCK=1",
+      "BOT_AUTO_ALLOW_ALL": "0 unless noted",
+      "API_RATE_LIMIT_PER_MINUTE": 100000,
+      "vmAdapter": "Harness VM manager that forwarded exec to a disposable VM and connected to its CDP and VNC ports",
+      "scratch": "tmp/phase5/"
+    },
+    "tools": {
+      "node": "v26.14.0",
+      "pnpm": "9.15.0",
+      "bun": "1.4.4",
+      "k6": "not installed"
+    },
+    "caveat": "Harness results reflect the running box-host image. Concurrent uncommitted working-tree edits were not part of that image."
+  },
+  "checks": [
+    {
+      "id": "dockerVm.smoke",
+      "group": "dockerVm",
+      "status": "passed",
+      "buildPlanLine": 124,
+      "evidence": "agentos/vm-manager:latest is present. A disposable networkless VM ran exec and CDP browser checks, and the existing account VM answered CDP on 9224. The agentos network was left untouched.",
+      "image": "agentos/vm-manager:latest sha256:bba5c9048af0 built 2026-12-27T08:00:27Z",
+      "vmTemplate": "deadlettersbot-vm-template-1 exited 0 on older image sha256:4d472352edc7",
+      "existingVm": {
+        "name": "agentOS-vm-a0b8ede4-d3a5-4d01-b322-b291e520084a",
+        "image": "sha256:4d472352edc7",
+        "network": "agentos-vm-26a7a24762e222b2",
+        "cdpPort": 9224,
+        "browser": "Chrome/156.0.8078.4"
+      },
+      "emptyVmNetworks": [
+        "agentos-vm-b91d5f9a4993de31",
+        "agentos-vm-d55a265e495b6bbb"
+      ],
+      "disposableVm": {
+        "os": "Ubuntu 22.04.5 LTS",
+        "user": "agent",
+        "node": "v22.24.0",
+        "npm": "10.9.9",
+        "playwright": "1.64.1",
+        "x11Dir": "1777",
+        "binaries": [
+          "Xvfb",
+          "x11vnc",
+          "openbox",
+          "agentos-file",
+          "agentos-shell",
+          "agentos-ensure-browser",
+          "agentos-ensure-vnc"
+        ],
+        "browserA": {
+          "port": 9223,
+          "display": 100,
+          "startMs": 1556,
+          "reusePort": 9223
+        },
+        "browserB": {
+          "port": 9224,
+          "display": 101,
+          "startMs": 1201
+        },
+        "cdpPageRendered": true,
+        "vnc": {
+          "port": 7000,
+          "banner": "RFB 003.008"
+        },
+        "pidsWithTwoBrowsers": "322/512"
+      },
+      "freshImageRebuild": false
+    },
+    {
+      "id": "dockerVm.runShell",
+      "group": "dockerVm",
+      "status": "failed",
+      "buildPlanLine": 124,
+      "evidence": "RunShell exits 127 on both the disposable and the existing VM with 'setpriv: apply bounding set: Operation not permitted'. packages/tools/src/shell-tool.ts passes --bounding-set=-all while the VM drops all capabilities and execs as agent. The audit log still records the call as success."
+    },
+    {
+      "id": "phase2.memoryAcrossTurns",
+      "group": "phase2",
+      "status": "passed",
+      "buildPlanLine": 219,
+      "evidence": "Turn 1 queued one extraction job and stored an automatic_extraction fact linked to turn 1. That fact appeared in the system prompt of turn 2 in a fresh conversation. Live stack also holds 2 automatic_extraction memories from 46 extraction jobs."
+    },
+    {
+      "id": "phase2.memoryCrud",
+      "group": "phase2",
+      "status": "passed",
+      "buildPlanLine": 220,
+      "evidence": "Create, list, PATCH, export (200), and DELETE succeeded. A second DELETE returned 404. Live GET memory and export returned 200."
+    },
+    {
+      "id": "phase2.approval",
+      "group": "phase2",
+      "status": "failed",
+      "buildPlanLine": 221,
+      "evidence": "With BOT_AUTO_ALLOW_ALL=0, RunShell produced needsApproval. allow_once dispatched the command and deny blocked it. The dispatched command failed with exit 127. The live stack and the Compose default use BOT_AUTO_ALLOW_ALL=1, which dispatched RunShell without any approval prompt.",
+      "liveUi": "skipped",
+      "desktopSource": "renderer.tsx handles needsApproval and ChatMessage.tsx sends allow_once, always_allow, and deny"
+    },
+    {
+      "id": "phase2.secureHandoff",
+      "group": "phase2",
+      "status": "passed",
+      "buildPlanLine": 222,
+      "evidence": "secureHandoff frame arrived and the turn stayed running while paused. /vnc?botId relayed RFB 003.008. returnToBot resumed the run with a screenshot result, BrowserNavigate then succeeded, and the turn settled.",
+      "liveUi": "skipped",
+      "note": "Protocol-level check through a harness VM adapter. No interactive user input was sent over VNC."
+    },
+    {
+      "id": "phase2.compaction",
+      "group": "phase2",
+      "status": "passed",
+      "buildPlanLine": 223,
+      "evidence": "50 turns plus a query at MODEL_CONTEXT_TOKENS=64000 compacted at turns 16, 24, 32, 40, and 48. The original turn 1 text was gone from context, a 171745-byte summary archive was stored, and the query answered ZEBRA-7731 from the summary.",
+      "note": "The scripted summarizer carried the fact forward. Recall quality with a live model was not measured."
+    },
+    {
+      "id": "phase2.subagent",
+      "group": "phase2",
+      "status": "failed",
+      "buildPlanLine": 224,
+      "evidence": "CreateSubagent spawned a child that ran BrowserNavigate and BrowserExtractContent and stored 'Subagent found ORCHID-42'. Completion then failed on subagents_completion_turn_id_fkey because packages/box-host/src/worker.ts sets completionTurnId before inserting that turn. The subagent stayed running and the parent never resumed."
+    },
+    {
+      "id": "phase2.twoBots",
+      "group": "phase2",
+      "status": "passed",
+      "buildPlanLine": 218,
+      "evidence": "Bot A sent a task with SendToAgent. Bot B settled a peer turn and replied with SendToAgent. Bot A ran a new peer turn and answered 'Bot A resumed with result=84'.",
+      "note": "SendToAgent is asynchronous. Bot A resumes in a new peer turn after Bot B replies."
+    },
+    {
+      "id": "phase2.integrationTest",
+      "group": "phase2",
+      "status": "failed",
+      "buildPlanLine": 449,
+      "evidence": "packages/box-host/src/integration.test.ts timed out waiting for RUN_SHELL after 5 passing expectations. Its scripted model only calls SendToUser during the skill, so the routine failed, and RUN_SHELL was folded into the still-active turn. The test also omits AccountFrameRouter and uses trigger.expression, which the API rejects with 400 'trigger Invalid input'. The API expects trigger.schedule."
+    },
+    {
+      "id": "phase3.skillFromDescription",
+      "group": "phase3",
+      "status": "passed",
+      "buildPlanLine": 312,
+      "evidence": "POST /v1/skills/draft returned two steps with approvalRequired on step 2. The saved skill ran both steps, paused at 'Skill checkpoint: Drafted fixture, step 2', and settled.",
+      "note": "Drafting and execution used the scripted model. Live-provider acceptance remains open."
+    },
+    {
+      "id": "phase3.teachTask",
+      "group": "phase3",
+      "status": "passed",
+      "buildPlanLine": 313,
+      "evidence": "Browser recording captured navigation, click, and type events. A draft was saved and edited to version 2, and the edited steps were executed to settlement."
+    },
+    {
+      "id": "phase3.cron",
+      "group": "phase3",
+      "status": "passed",
+      "buildPlanLine": 314,
+      "evidence": "Schedule '3 15 * * *' UTC fired at 2026-12-29T15:03:00.053Z with no early or duplicate fire. The routine turn settled and history recorded settled.",
+      "note": "The harness polled runScheduledRoutines directly. Production polls every 15 seconds."
+    },
+    {
+      "id": "phase3.webhook",
+      "group": "phase3",
+      "status": "passed",
+      "buildPlanLine": 315,
+      "evidence": "A wrong X-Routine-Secret returned 401. The correct secret returned 202, the turn settled, and routine history recorded settled in 415 ms.",
+      "note": "Routine history outputSummary was empty."
+    },
+    {
+      "id": "phase3.gmail",
+      "group": "phase3",
+      "status": "blocked",
+      "buildPlanLine": 316,
+      "evidence": "Google OAuth client id and secret are configured, but connector_accounts has no rows. No connected Gmail account exists."
+    },
+    {
+      "id": "phase3.googleCalendar",
+      "group": "phase3",
+      "status": "blocked",
+      "buildPlanLine": 317,
+      "evidence": "Google OAuth client id and secret are configured, but connector_accounts has no rows. No connected Calendar account exists."
+    },
+    {
+      "id": "phase3.salesforce",
+      "group": "phase3",
+      "status": "blocked",
+      "buildPlanLine": 318,
+      "evidence": "Salesforce OAuth client settings are empty and no connector account exists."
+    },
+    {
+      "id": "phase3.mcp",
+      "group": "phase3",
+      "status": "passed",
+      "buildPlanLine": 319,
+      "evidence": "A local fixture MCP server was registered. GetDynamicTools discovered echo and CallDynamicTool returned echo:hello inside an untrusted_external_data envelope.",
+      "note": "The live stack has no MCP servers configured. MCP_STRICT_MODE=0."
+    },
+    {
+      "id": "phase3.routineError",
+      "group": "phase3",
+      "status": "failed",
+      "buildPlanLine": 321,
+      "evidence": "A failing routine queued a wake turn and delivered a live message frame. The wake turn has a null conversation_id, and GET /v1/bots/:botId/history only returns turns in the latest conversation, so the notice is absent from chat history."
+    },
+    {
+      "id": "checkpoint.write",
+      "group": "checkpoint",
+      "status": "failed",
+      "buildPlanLine": 424,
+      "evidence": "Isolated integration Postgres was reachable. Sequential checkpoint P95 was 18.39 ms and 10-way concurrency was 41.12 ms. At 100 concurrent turns P95 rose to 686.43 ms, above the 500 ms target.",
+      "target": "P95 < 500ms"
+    },
+    {
+      "id": "latency.threeStepMock",
+      "group": "latency",
+      "status": "passed",
+      "buildPlanLine": 147,
+      "evidence": "40 sequential three-step turns with scripted inference: P50 116.98 ms, P95 164.37 ms."
+    },
+    {
+      "id": "latency.threeStepLive",
+      "group": "latency",
+      "status": "failed",
+      "buildPlanLine": 147,
+      "evidence": "Historical live turns with exactly 3 steps: n=2, P50 48.57 s, P95 71.05 s. Turns with at most 3 steps: n=7, P50 14.20 s, P95 65.66 s.",
+      "note": "Observational sample from the user's history. No new live-model turns were started."
+    },
+    {
+      "id": "latency.load",
+      "group": "latency",
+      "status": "passed",
+      "buildPlanLine": 453,
+      "evidence": "100 concurrent three-step turns on 100 bots: n=400, P50 5533 ms, P95 7735 ms, 0 errors. The built-in one-step mock provider at 100 concurrency: n=500, P95 3985 ms.",
+      "note": "Measured with a substitute harness because k6 is not installed and infra/load/turns.js is unreliable."
+    },
+    {
+      "id": "owasp.parameterizedSql",
+      "group": "owasp",
+      "status": "passed",
+      "buildPlanLine": 409,
+      "evidence": "Queries use Drizzle parameters. sql.raw appears only in app-publisher.ts, where the schema identifier comes from a validated slug."
+    },
+    {
+      "id": "owasp.bodyCap",
+      "group": "owasp",
+      "status": "passed",
+      "buildPlanLine": 409,
+      "evidence": "Oversized /v1 and webhook bodies returned 413 and malformed JSON returned 400. The published-app records API on port 8790 has no body cap."
+    },
+    {
+      "id": "owasp.pathTraversal",
+      "group": "owasp",
+      "status": "passed",
+      "buildPlanLine": 409,
+      "evidence": "agentos-file accepted normal writes, reads, and deletes. Outside and prefix paths exited 126. Dot-dot, symlink read, symlink write, and symlink directory access were rejected. Deleting a symlink removed only the link, and deleting the workspace root was rejected."
+    },
+    {
+      "id": "owasp.routeReview",
+      "group": "owasp",
+      "status": "failed",
+      "buildPlanLine": 409,
+      "evidence": "Route ownership looks consistent, but several API defects remain: invalid UUIDs return 500, deleting a bot with history returns 500, and published-app records are unauthenticated."
+    },
+    {
+      "id": "owasp.desktopXss",
+      "group": "owasp",
+      "status": "failed",
+      "buildPlanLine": 409,
+      "evidence": "Markdown rendering is filtered and Electron windows are sandboxed. The PDF preview loads an unsandboxed blob iframe whose type comes from a caller-supplied mimeType, and CSP allows script-src 'unsafe-inline'."
+    },
+    {
+      "id": "readme.quickstart",
+      "group": "readme",
+      "status": "failed",
+      "buildPlanLine": 455,
+      "evidence": "Following the README with .env.example leaves NODE_ENV at the Compose default of production. validateRuntimeConfig rejects the all-zero CONNECTOR_ENCRYPTION_KEY and the missing Clerk keys. Setting NODE_ENV=development passes validation."
+    },
+    {
+      "id": "eval.suite",
+      "group": "other",
+      "status": "passed",
+      "buildPlanLine": 450,
+      "evidence": "scripts/run-eval-suite.mjs completed 3/3 seed fixtures (100%).",
+      "note": "Three fixtures are too few to establish task completion rate."
+    },
+    {
+      "id": "unit.selected",
+      "group": "other",
+      "status": "passed",
+      "buildPlanLine": 449,
+      "evidence": "114 selected unit tests passed across 8 packages in the isolated host container."
+    },
+    {
+      "id": "liveWindowsEval",
+      "group": "other",
+      "status": "skipped",
+      "buildPlanLine": null,
+      "evidence": "AGENTOS_LIVE_WINDOWS_EVAL was left unset so the user's desktop was not driven."
+    }
+  ],
+  "httpGuards": {
+    "bodyCap": 413,
+    "webhookBodyCap": 413,
+    "malformedJson": 400,
+    "unauthenticated": 401,
+    "forgedJwt": 401,
+    "readOnlyKeyWrite": 403,
+    "invalidUuidBot": 500,
+    "invalidUuidWebhook": 500,
+    "deleteBotWithHistory": 500,
+    "deleteEmptyBot": 200
+  },
+  "performance": {
+    "method": "In-process gateway and WebSocket load generator on the isolated stack. One bot per worker, chat surface, NoopVMManager, 200 ms pause between turns. Three-step turn is ReadMemory, ReadMemory, SendToUser. Checkpoint time covers the step-N.json blob write plus the turns update.",
+    "threeStepSequential": {
+      "concurrency": 1,
+      "wallSeconds": 12.9,
+      "turnMs": {
+        "n": 40,
+        "p50": 116.98,
+        "p95": 164.37,
+        "p99": 188.13,
+        "max": 188.13
+      },
+      "errors": {},
+      "toolEndsPerTurn": {
+        "3": 40
+      },
+      "turnsPerSecond": 3.09,
+      "checkpointMs": {
+        "n": 120,
+        "p50": 12.42,
+        "p95": 18.39,
+        "p99": 19.85,
+        "max": 27.31
+      },
+      "checkpointBytes": {
+        "n": 120,
+        "p50": 41227,
+        "p95": 55681,
+        "p99": 56983,
+        "max": 57287
+      }
+    },
+    "threeStep10": {
+      "concurrency": 10,
+      "wallSeconds": 15.4,
+      "turnMs": {
+        "n": 303,
+        "p50": 259.61,
+        "p95": 582.56,
+        "p99": 641.87,
+        "max": 714.81
+      },
+      "errors": {},
+      "toolEndsPerTurn": {
+        "3": 303
+      },
+      "turnsPerSecond": 19.63,
+      "checkpointMs": {
+        "n": 909,
+        "p50": 20.89,
+        "p95": 41.12,
+        "p99": 57.7,
+        "max": 114.22
+      },
+      "checkpointBytes": {
+        "n": 909,
+        "p50": 38031,
+        "p95": 69336,
+        "p99": 78984,
+        "max": 81396
+      }
+    },
+    "threeStep100": {
+      "concurrency": 100,
+      "wallSeconds": 24.6,
+      "turnMs": {
+        "n": 400,
+        "p50": 5533.27,
+        "p95": 7735.03,
+        "p99": 7876.43,
+        "max": 7931.32
+      },
+      "errors": {},
+      "toolEndsPerTurn": {
+        "3": 400
+      },
+      "turnsPerSecond": 16.26,
+      "checkpointMs": {
+        "n": 1200,
+        "p50": 332.49,
+        "p95": 686.43,
+        "p99": 1011.41,
+        "max": 1250.72
+      },
+      "checkpointBytes": {
+        "n": 1200,
+        "p50": 26240,
+        "p95": 50589,
+        "p99": 52501,
+        "max": 84610
+      }
+    },
+    "mockProvider100": {
+      "concurrency": 100,
+      "wallSeconds": 16.4,
+      "turnMs": {
+        "n": 500,
+        "p50": 2943.7,
+        "p95": 3985.16,
+        "p99": 4089.91,
+        "max": 4105.57
+      },
+      "errors": {},
+      "toolEndsPerTurn": {
+        "1": 500
+      },
+      "turnsPerSecond": 30.41,
+      "checkpointMs": {
+        "n": 500,
+        "p50": 321.75,
+        "p95": 686.41,
+        "p99": 720.33,
+        "max": 743.03
+      },
+      "checkpointBytes": {
+        "n": 500,
+        "p50": 28735,
+        "p95": 53214,
+        "p99": 54391,
+        "max": 86500
+      }
+    },
+    "fixedCheckpoint": {
+      "32KiB_c1": {
+        "totalMs": {
+          "n": 200,
+          "p50": 10.21,
+          "p95": 13.43,
+          "p99": 15.82,
+          "max": 16.31
+        },
+        "postgresUpdateMs": {
+          "n": 200,
+          "p50": 2.81,
+          "p95": 3.61,
+          "p99": 4.36,
+          "max": 5.39
+        }
+      },
+      "32KiB_c20": {
+        "totalMs": {
+          "n": 200,
+          "p50": 52.53,
+          "p95": 119.77,
+          "p99": 140.38,
+          "max": 155.21
+        },
+        "postgresUpdateMs": {
+          "n": 200,
+          "p50": 37.9,
+          "p95": 105.39,
+          "p99": 128.36,
+          "max": 139.72
+        }
+      },
+      "128KiB_c1": {
+        "totalMs": {
+          "n": 200,
+          "p50": 15.08,
+          "p95": 18.55,
+          "p99": 20.72,
+          "max": 23.72
+        },
+        "postgresUpdateMs": {
+          "n": 200,
+          "p50": 2.78,
+          "p95": 4.45,
+          "p99": 5.7,
+          "max": 7.49
+        }
+      },
+      "128KiB_c20": {
+        "totalMs": {
+          "n": 200,
+          "p50": 66.74,
+          "p95": 123.38,
+          "p99": 154.09,
+          "max": 164.9
+        },
+        "postgresUpdateMs": {
+          "n": 200,
+          "p50": 32.5,
+          "p95": 90.73,
+          "p99": 113.6,
+          "max": 142.12
+        }
+      },
+      "512KiB_c1": {
+        "totalMs": {
+          "n": 200,
+          "p50": 20.34,
+          "p95": 33.82,
+          "p99": 41.09,
+          "max": 61.76
+        },
+        "postgresUpdateMs": {
+          "n": 200,
+          "p50": 2.9,
+          "p95": 4.83,
+          "p99": 7.98,
+          "max": 9.49
+        }
+      },
+      "512KiB_c20": {
+        "totalMs": {
+          "n": 200,
+          "p50": 172.73,
+          "p95": 399.76,
+          "p99": 522.96,
+          "max": 673.36
+        },
+        "postgresUpdateMs": {
+          "n": 200,
+          "p50": 86.55,
+          "p95": 296.24,
+          "p99": 446.69,
+          "max": 589.26
+        }
+      }
+    },
+    "postgres": {
+      "fsync": "on",
+      "max_connections": "100",
+      "shared_buffers": "16384",
+      "synchronous_commit": "on"
+    },
+    "poolDefault": "postgres.js default max 10 (createDb passes no pool options)",
+    "runtimeHistogram": [
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.005\"} 0",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.01\"} 2",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.025\"} 745",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.05\"} 1034",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.1\"} 1097",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.25\"} 1497",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"0.5\"} 2447",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"1\"} 2718",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"2.5\"} 2732",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"5\"} 2732",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"10\"} 2732",
+      "agentos_checkpoint_write_duration_seconds_bucket{le=\"+Inf\"} 2732",
+      "agentos_checkpoint_write_duration_seconds_count 2732",
+      "agentos_checkpoint_write_duration_seconds_sum 622.8656494170016"
+    ],
+    "fixedCheckpointNote": "The fixed-size concurrent runs updated one shared turns row, so row-lock contention inflates those numbers.",
+    "k6Script": "infra/load/turns.js sends every virtual user to one BOT_ID and treats any settled frame as its own. Concurrent prompts to one bot are folded into the active turn, and account-wide frame fanout can settle another user's wait. STEPS only changes prompt text."
+  },
+  "unitTests": {
+    "agent-core": 16,
+    "memory": 3,
+    "inference": 7,
+    "routines": 10,
+    "connectors": 8,
+    "vm-manager": 9,
+    "box-host": 35,
+    "tools": 26,
+    "failed": 0
+  },
+  "owaspNotes": {
+    "scope": "Targeted source review plus the HTTP and file-helper probes above. This is not a full audit.",
+    "sql": "Drizzle-parameterized queries. app-publisher.ts uses sql.raw with a validated app_<slug> identifier.",
+    "bodyCap": "16 MiB bodyLimit on /v1/*. Published-app /api/records has no cap or rate limit.",
+    "pathTraversal": "file-tools workspacePath plus agentos-file O_NOFOLLOW. App assets pass through sanitizeAssetPath. Attachment ids must be UUIDs. Downloads use safeDownloadName.",
+    "routes": "A scan of /v1 routes found accountId scoping everywhere except parse-schedule, webhooks, and inference providers. Slack and Teams channel routes require their secrets.",
+    "desktop": "Markdown skips raw HTML and filters links. The only dangerouslySetInnerHTML renders static icon markup. HTML preview uses sandbox=\"\". Electron windows set contextIsolation, disable nodeIntegration, and enable sandbox. Popup allowlist includes github.com and *.clerk.accounts.dev.",
+    "priorAudit": "docs/SECURITY_AUDIT.md (2026-11-27) is a partial static review and lists no critical or high findings."
+  },
+  "readmeNotes": {
+    "verified": [
+      "http://localhost:8787/health and http://127.0.0.1:8787/health both answered",
+      "Desktop dev and electron scripts exist",
+      "Vite on 5173 returned 200 and Electron was running",
+      "Create account and I already have a token labels exist in the desktop source"
+    ],
+    "gaps": [
+      ".env.example has no NODE_ENV, and Compose defaults to production. The documented setup fails runtime validation.",
+      "README says the all-zero CONNECTOR_ENCRYPTION_KEY is enough locally, which only holds with NODE_ENV=development.",
+      "The health check and desktop launch steps sit under 'Choosing a model provider'.",
+      "The quickstart uses localhost:8787 while the connector section warns that localhost can fail on Windows.",
+      "Several commands hardcode D:\\CODE\\DeadLettersBot.",
+      "After the first account is created, README does not explain how to obtain a token for 'I already have a token'.",
+      "The pnpm db:migrate instruction is redundant for Compose because box-host migrates on start.",
+      "The 'Download the latest release' link points to a repository with no published releases.",
+      "A Windows user-level XAI_API_KEY is present on this machine, and shell environment variables take precedence over .env in Compose."
+    ],
+    "freshTester": "No fresh tester was involved."
+  },
+  "safetyIssues": [
+    {
+      "severity": "high",
+      "area": "approvals",
+      "finding": "Compose defaults BOT_AUTO_ALLOW_ALL to 1 and the live stack uses 1, so RunShell and other gated tools run without an approval prompt."
+    },
+    {
+      "severity": "medium",
+      "area": "published apps",
+      "finding": "The records API is unauthenticated with no body cap or rate limit. Local mode serves every app from one origin, /apps/:slug/api/records stays reachable in subdomain mode, all apps share the agentos_app_runner role, and PublishApp has permission level 0."
+    },
+    {
+      "severity": "medium",
+      "area": "desktop",
+      "finding": "ArtifactPanel renders a PDF preview in an unsandboxed iframe from a blob typed with the supplied mimeType. previewKind treats any .pdf name as PDF, and the attachment endpoint echoes the requested mimeType. The current CSP frame-src omits blob:, which may block this preview. CSP also allows script-src 'unsafe-inline'."
+    },
+    {
+      "severity": "medium",
+      "area": "auth",
+      "finding": "In mock auth mode, /v1/auth/session exchanges an API key for a 24-hour JWT with the same scopes that survives key revocation. An admin API key can mint more admin keys, and a read-write key can revoke any API key."
+    },
+    {
+      "severity": "medium",
+      "area": "mcp",
+      "finding": "packages/tools/src/mcp.ts allows HTTP loopback MCP endpoints regardless of NODE_ENV."
+    },
+    {
+      "severity": "low",
+      "area": "audit",
+      "finding": "A RunShell command that exits 127 is recorded as success in the audit log."
+    },
+    {
+      "severity": "low",
+      "area": "compose",
+      "finding": "Compose uses default Postgres and MinIO credentials and an unauthenticated Redis. Ports are bound to 127.0.0.1. box-host mounts the Docker socket."
+    },
+    {
+      "severity": "low",
+      "area": "vm",
+      "finding": "Live VM_EGRESS_POLICY is allow_all."
+    }
+  ],
+  "defects": [
+    "RunShell fails with exit 127 because of setpriv --bounding-set=-all (packages/tools/src/shell-tool.ts).",
+    "Subagent completion violates subagents_completion_turn_id_fkey (packages/box-host/src/worker.ts).",
+    "Routine failure notices are missing from chat history because the wake turn has no conversationId (packages/box-host/src/worker.ts).",
+    "DELETE /v1/bots/:botId returns 500 for a bot with history (audit_log_turn_id_turns_id_fk).",
+    "Malformed UUIDs on bot and webhook routes return 500.",
+    "packages/box-host/src/integration.test.ts is stale and fails.",
+    "infra/load/turns.js cannot produce a valid load measurement.",
+    "The vm-template container and the existing account VM run an older VM image than agentos/vm-manager:latest."
+  ],
+  "buildPlan": {
+    "candidatesWithEvidence": [
+      {
+        "line": 218,
+        "item": "Two-bot coordination",
+        "caveat": "Scripted model; resume happens in a new peer turn"
+      },
+      {
+        "line": 219,
+        "item": "Memory across turns",
+        "caveat": "Scripted extraction; live stack also stores extracted memories"
+      },
+      {
+        "line": 220,
+        "item": "Memory view, edit, delete API",
+        "caveat": null
+      },
+      {
+        "line": 222,
+        "item": "Secure Handoff",
+        "caveat": "Protocol level only; no interactive VNC control"
+      },
+      {
+        "line": 223,
+        "item": "Compaction",
+        "caveat": "Scripted summarizer at 64000 context tokens"
+      },
+      {
+        "line": 313,
+        "item": "Teach a task",
+        "caveat": "Scripted model"
+      },
+      {
+        "line": 314,
+        "item": "Cron routine",
+        "caveat": "Harness drove the scheduler poll"
+      },
+      {
+        "line": 315,
+        "item": "Webhook trigger",
+        "caveat": null
+      },
+      {
+        "line": 319,
+        "item": "MCP server",
+        "caveat": "Local fixture server"
+      },
+      {
+        "line": 453,
+        "item": "P95 turn latency under load",
+        "caveat": "Substitute harness with mock inference"
+      }
+    ],
+    "cannotBeMarkedDone": [
+      {
+        "line": 124,
+        "item": "Docker-based VM (dev)",
+        "reason": "RunShell fails and no fresh image rebuild was run"
+      },
+      {
+        "line": 147,
+        "item": "3-step latency P95 < 10s",
+        "reason": "Only mock inference met the target; live history is far slower"
+      },
+      {
+        "line": 221,
+        "item": "Approval",
+        "reason": "Allowed RunShell exits 127; default config skips approval; UI not exercised"
+      },
+      {
+        "line": 224,
+        "item": "Subagent",
+        "reason": "Completion fails on a foreign key"
+      },
+      {
+        "line": 312,
+        "item": "Skill from description",
+        "reason": "Live-provider acceptance remains"
+      },
+      {
+        "line": 316,
+        "item": "Gmail",
+        "reason": "No connected account"
+      },
+      {
+        "line": 317,
+        "item": "Google Calendar",
+        "reason": "No connected account"
+      },
+      {
+        "line": 318,
+        "item": "Salesforce",
+        "reason": "No credentials"
+      },
+      {
+        "line": 321,
+        "item": "Routine error notification",
+        "reason": "Notice missing from chat history"
+      },
+      {
+        "line": 409,
+        "item": "OWASP checks",
+        "reason": "Open route and desktop findings"
+      },
+      {
+        "line": 424,
+        "item": "Checkpoint write P95 < 500ms",
+        "reason": "686 ms P95 at 100 concurrent turns"
+      },
+      {
+        "line": 441,
+        "item": "GitHub release",
+        "reason": "Out of scope"
+      },
+      {
+        "line": 442,
+        "item": "Docker Hub publish",
+        "reason": "Out of scope"
+      },
+      {
+        "line": 443,
+        "item": "npm publish",
+        "reason": "Out of scope"
+      },
+      {
+        "line": 448,
+        "item": "Desktop installer",
+        "reason": "Out of scope"
+      },
+      {
+        "line": 449,
+        "item": "Complete E2E test suite",
+        "reason": "integration.test.ts fails and the full suite was not run"
+      },
+      {
+        "line": 450,
+        "item": "Eval suite >= 80%",
+        "reason": "Only 3 seed fixtures exist"
+      },
+      {
+        "line": 452,
+        "item": "Helm on a fresh cluster",
+        "reason": "Out of scope"
+      },
+      {
+        "line": 454,
+        "item": "Security audit",
+        "reason": "Open findings and no full audit"
+      },
+      {
+        "line": 455,
+        "item": "README fresh tester",
+        "reason": "Documented quickstart fails validation and no fresh tester ran it"
+      }
+    ]
+  }
+}

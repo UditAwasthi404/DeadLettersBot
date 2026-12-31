@@ -1,0 +1,763 @@
+/* Bot rail and the workspace hub inside Settings. Loaded after every look. */
+@import "./bot-rail-tokens.css";
+
+:root {
+  --rail-w: 64px;
+  --rail-item: 44px;
+  --rail-bg: var(--dlb-bg);
+  --rail-surface: var(--dlb-surface-solid);
+  --rail-hover: var(--dlb-surface-hover);
+  --rail-selected: var(--dlb-surface-selected);
+  --rail-text: var(--dlb-text);
+  --rail-muted: var(--dlb-text-secondary);
+  --rail-line: var(--dlb-hairline);
+  --rail-line-strong: var(--dlb-hairline-strong);
+  --rail-accent: var(--dlb-accent);
+  --rail-accent-ink: var(--dlb-accent-ink);
+  --rail-accent-soft: color-mix(in srgb, var(--dlb-accent) 16%, transparent);
+  --rail-live: var(--dlb-live);
+  --rail-warn: var(--dlb-warn);
+  --rail-danger: var(--dlb-danger);
+  --rail-radius: 10px;
+}
+
+:root[data-look="obsidian"] {
+  --rail-bg: var(--obs-surface);
+  --rail-surface: var(--obs-elevated);
+  --rail-hover: var(--obs-hover);
+  --rail-selected: var(--obs-press);
+  --rail-line-strong: var(--obs-hairline-strong);
+  --rail-accent-ink: var(--obs-accent-ink);
+  --rail-accent-soft: var(--obs-accent-soft);
+  --rail-live: var(--obs-cyan);
+  --rail-warn: var(--obs-warn);
+  --rail-danger: var(--obs-danger);
+  --rail-radius: var(--obs-radius-md);
+}
+
+:root[data-look="obsidian"][data-theme="light"] {
+  --rail-danger: color-mix(in srgb, var(--obs-danger) 70%, var(--obs-text));
+}
+
+:root[data-look="frosted"] {
+  --rail-item: 52px;
+  --rail-bg: var(--frost-surface-b);
+  --rail-surface: var(--frost-fill);
+  --rail-hover: var(--frost-rim);
+  --rail-selected: var(--frost-highlight);
+  --rail-text: var(--frost-slate-deep);
+  --rail-muted: var(--frost-slate);
+  --rail-line: var(--frost-rim);
+  --rail-line-strong: var(--frost-highlight);
+  --rail-accent: var(--frost-ink);
+  --rail-accent-ink: var(--frost-white);
+  --rail-accent-soft: var(--frost-user);
+  --rail-live: var(--frost-dot);
+  --rail-warn: var(--frost-slate);
+  --rail-danger: var(--bot-danger-on-glass);
+  --rail-radius: 14px;
+}
+
+/* Shell: a fixed icon rail at every width. */
+:root .app-shell.has-bot-rail .sp-body {
+  --left-w: var(--rail-w);
+}
+
+@media (max-width: 800px) {
+  :root[data-look="obsidian"] .app-shell.has-bot-rail.is-sidebar-collapsed .sp-body {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) !important;
+  }
+
+  :root[data-look="obsidian"] .app-shell.has-bot-rail.is-sidebar-collapsed .sp-left {
+    display: flex !important;
+    position: relative;
+    inset: auto;
+    width: auto;
+    z-index: auto;
+  }
+}
+
+.bot-rail {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  color: var(--rail-muted);
+}
+
+.bot-rail-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 0;
+  list-style: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.bot-rail-list li {
+  flex: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bot-rail button.bot-rail-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--rail-item);
+  height: var(--rail-item);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--rail-muted);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.bot-rail button.bot-rail-item:hover:not(:disabled) {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+
+.bot-rail button.bot-rail-item.is-selected {
+  background: var(--rail-selected);
+  border-color: var(--rail-line-strong);
+  color: var(--rail-text);
+}
+
+.bot-rail button.bot-rail-item.is-selected::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--rail-accent);
+}
+
+.bot-rail button.bot-rail-item.is-drop-target {
+  border-color: var(--rail-accent);
+}
+
+.bot-rail button.bot-rail-item:focus-visible {
+  outline: 2px solid var(--rail-accent);
+  outline-offset: 1px;
+}
+
+.bot-rail .agent-avatar {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.bot-tint-0 {
+  --bot-tint: var(--bot-tint-0);
+}
+
+.bot-tint-1 {
+  --bot-tint: var(--bot-tint-1);
+}
+
+.bot-tint-2 {
+  --bot-tint: var(--bot-tint-2);
+}
+
+.bot-tint-3 {
+  --bot-tint: var(--bot-tint-3);
+}
+
+.bot-tint-4 {
+  --bot-tint: var(--bot-tint-4);
+}
+
+.bot-tint-5 {
+  --bot-tint: var(--bot-tint-5);
+}
+
+.bot-tint-6 {
+  --bot-tint: var(--bot-tint-6);
+}
+
+.bot-tint-7 {
+  --bot-tint: var(--bot-tint-7);
+}
+
+.bot-tint-8 {
+  --bot-tint: var(--bot-tint-8);
+}
+
+:root .agent-avatar.bot-tint {
+  color: var(--bot-tint);
+  --kitty-face: var(--bot-face);
+  --kitty-ink: var(--bot-ink);
+  --kitty-blush: var(--bot-blush);
+}
+
+:root .agent-avatar.bot-tint .kitty-mark-fur {
+  fill: var(--bot-tint);
+}
+
+.bot-rail button.bot-rail-add {
+  border: 1px dashed var(--rail-line-strong);
+}
+
+.bot-rail button.bot-rail-add:hover:not(:disabled) {
+  border-style: solid;
+}
+
+.bot-rail button:is(.bot-rail-add, .bot-rail-page):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bot-rail-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding: 12px 0;
+}
+
+.bot-rail svg.bot-rail-glyph {
+  display: block;
+  width: 32px;
+  height: 32px;
+  overflow: visible;
+}
+
+.bot-rail-initial {
+  display: none;
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--rail-accent);
+  color: var(--rail-accent-ink);
+  font-size: calc(10px * var(--font-scale, 1));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bot-rail-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--rail-accent);
+  box-shadow: 0 0 0 2px var(--rail-bg);
+}
+
+.bot-rail-item.is-running .bot-rail-dot {
+  background: var(--rail-live);
+  animation: bot-rail-pulse 1.6s ease-in-out infinite;
+}
+
+.bot-rail-item:is(.is-controlling, .is-offline) .bot-rail-dot {
+  background: var(--rail-warn);
+}
+
+@keyframes bot-rail-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Frosted keeps its bots in a row above the chat card. */
+:root[data-look="frosted"] .app-shell.has-bot-rail .sp-left {
+  display: flex !important;
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  right: 360px;
+  z-index: 7;
+  overflow: visible;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  contain: none;
+}
+
+:root[data-look="frosted"] .bot-rail {
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+
+:root[data-look="frosted"] .bot-rail-footer {
+  flex-direction: row;
+  gap: 10px;
+  margin: 0 0 0 auto;
+  padding: 6px;
+}
+
+:root[data-look="frosted"] .bot-rail svg.bot-rail-glyph {
+  width: 36px;
+  height: 36px;
+}
+
+:root[data-look="frosted"] .bot-rail-list {
+  flex-direction: row;
+  gap: 10px;
+  padding: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+:root[data-look="frosted"] .bot-rail button.bot-rail-item {
+  border-radius: 16px;
+  border-color: var(--frost-rim);
+  background: var(--frost-fill-soft);
+  box-shadow: inset 0 1px 0 var(--frost-highlight);
+}
+
+:root[data-look="frosted"] .bot-rail button.bot-rail-item.is-selected {
+  background: var(--frost-rim-strong);
+  border-color: var(--frost-highlight);
+  box-shadow:
+    inset 0 1px 0 var(--frost-highlight),
+    0 6px 14px var(--frost-shadow-soft);
+}
+
+:root[data-look="frosted"] .bot-rail button.bot-rail-item.is-selected::before {
+  display: none;
+}
+
+:root[data-look="frosted"] .bot-rail button.bot-rail-add {
+  border: 1px dashed var(--frost-dot);
+}
+
+:root[data-look="frosted"] .bot-rail .agent-avatar,
+:root[data-look="frosted"] .bot-rail .thor-mark {
+  width: 36px;
+  height: 36px;
+}
+
+.bot-rail.has-initials .bot-rail-initial,
+:root[data-look="frosted"] .bot-rail-initial {
+  display: grid;
+}
+
+:root[data-look="frosted"] .header-actions {
+  opacity: 0.85;
+}
+
+/* Header and thread. */
+.has-bot-rail .chat-identity {
+  min-width: 0;
+}
+
+.has-bot-rail .chat-pill {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.has-bot-rail .chat-pill > * {
+  flex: none;
+}
+
+.has-bot-rail .chat-pill > strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.has-bot-rail .chat-header > .header-actions {
+  margin-left: auto;
+}
+
+.transcript-spacer {
+  flex: none;
+}
+
+.workspace-crumb button.workspace-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rail-muted);
+  font: inherit;
+  -webkit-app-region: no-drag;
+}
+
+.workspace-crumb button.workspace-back:hover {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+
+button.history-older {
+  flex: none;
+  align-self: center;
+  display: block;
+  margin: 0 auto 16px;
+  padding: 6px 14px;
+  border: 1px solid var(--rail-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rail-muted);
+  font: inherit;
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+button.history-older:hover:not(:disabled) {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+
+/* Settings hub. */
+.dlb-settings-drawer.has-workspace {
+  width: min(760px, 100%);
+  max-width: 760px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dlb-settings-drawer.has-workspace > * {
+  flex-shrink: 0;
+}
+
+:root[data-look="frosted"] .app-shell .dlb-settings-drawer.has-workspace {
+  width: min(760px, 100%) !important;
+  margin: 0 auto !important;
+}
+
+:root[data-look="frosted"] .dlb-settings-drawer.has-workspace .dlb-settings-group {
+  background: var(--frost-fill);
+  border-color: var(--frost-rim);
+  box-shadow: none;
+  color: var(--frost-slate-deep);
+}
+
+:root[data-look="frosted"] .dlb-settings-drawer.has-workspace :is(h2, h3, label, p, .dlb-settings-hint) {
+  color: var(--frost-slate-deep);
+}
+
+:root[data-look="frosted"] .dlb-settings-drawer.has-workspace :is(input:not([type="checkbox"]), select) {
+  background: var(--frost-rim);
+  border-color: var(--frost-highlight);
+  color: var(--frost-slate-deep);
+}
+
+:root[data-look="frosted"] .dlb-settings-drawer.has-workspace .dlb-mode-toggle button {
+  border-color: var(--frost-highlight);
+  color: var(--frost-slate-deep);
+}
+
+:root[data-look="frosted"] .dlb-settings-drawer.has-workspace .dlb-mode-toggle button.is-selected {
+  background: var(--frost-highlight);
+}
+
+.dlb-settings-group .ws-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dlb-settings-group :is(button.ws-page, button.ws-btn, button.ws-icon, button.ws-bot-open, button.ws-result) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--rail-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--rail-text);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out;
+}
+
+.dlb-settings-group :is(button.ws-page, button.ws-btn, button.ws-icon, button.ws-bot-open, button.ws-result):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dlb-settings-group button.ws-page {
+  gap: 10px;
+  padding: 10px 12px;
+  border-color: var(--rail-line);
+  background: var(--rail-surface);
+}
+
+.dlb-settings-group button.ws-page:hover:not(:disabled) {
+  background: var(--rail-hover);
+  border-color: var(--rail-line-strong);
+}
+
+.dlb-settings-group button.ws-page > svg {
+  flex: none;
+  color: var(--rail-muted);
+}
+
+.ws-page-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--rail-accent-soft);
+  color: var(--rail-accent);
+}
+
+.ws-page-icon .glyph {
+  width: 16px;
+  height: 16px;
+}
+
+.ws-copy {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ws-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 560;
+  color: var(--rail-text);
+}
+
+.ws-copy small {
+  color: var(--rail-muted);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.dlb-settings-group input.ws-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+}
+
+.ws-toolbar,
+.ws-rename,
+.ws-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-toolbar {
+  margin: 12px 0;
+}
+
+.ws-rename {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dlb-settings-group :is(.ws-toolbar, .ws-rename) input.ws-input {
+  flex: 1 1 140px;
+  width: auto;
+}
+
+.dlb-settings-group button.ws-btn {
+  flex: none;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-color: var(--rail-line-strong);
+  white-space: nowrap;
+}
+
+.dlb-settings-group button.ws-btn:hover:not(:disabled),
+.dlb-settings-group button.ws-icon:hover,
+.dlb-settings-group button.ws-result:hover {
+  background: var(--rail-hover);
+}
+
+.dlb-settings-group button.ws-btn.is-on {
+  background: var(--rail-accent-soft);
+  border-color: var(--rail-accent);
+}
+
+.dlb-settings-group button.ws-btn.is-danger {
+  color: var(--rail-danger);
+}
+
+.dlb-settings-group ul.ws-bots {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dlb-settings-group li.ws-bot {
+  margin: 0;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--rail-radius);
+}
+
+.dlb-settings-group li.ws-bot.is-selected {
+  background: var(--rail-surface);
+  border-color: var(--rail-line);
+}
+
+.ws-bot-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dlb-settings-group button.ws-bot-open {
+  flex: 1 1 auto;
+  gap: 10px;
+  padding: 6px 8px;
+}
+
+.ws-bot-open .agent-avatar {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dlb-settings-group button.ws-icon {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--rail-muted);
+}
+
+.ws-actions {
+  padding: 8px;
+}
+
+.dlb-settings-group h3.ws-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ws-results {
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.dlb-settings-group .ws-results p {
+  margin: 6px 2px 0;
+}
+
+.dlb-settings-group button.ws-result {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.ws-result-meta {
+  color: var(--rail-muted);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+mark.ws-hit {
+  border-radius: 3px;
+  background: var(--rail-accent-soft);
+  color: inherit;
+  font-weight: 600;
+}
+
+.dlb-settings-group p.ws-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-status i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--rail-warn);
+}
+
+.ws-status i.is-online {
+  background: var(--dlb-live);
+}
+
+.dlb-settings-group .connect-form {
+  gap: 0;
+}
+
+.dlb-settings-group .connect-form .rt-TextFieldRoot input {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.dlb-settings-group .connect-form .popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fixture-rail {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 600px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-rail-item.is-running .bot-rail-dot {
+    animation: none;
+  }
+}

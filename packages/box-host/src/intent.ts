@@ -27,6 +27,8 @@ export interface TaskBrief {
   surface: TaskSurface;
   /** True when the user asked to see it done (open an app, click, browse) rather than just get an answer. */
   onScreen: boolean;
+  /** How PC work gets done: background shell commands, or the screen with mouse and keyboard. */
+  method?: "command" | "screen";
   /** App the user named or clearly implied, e.g. "Microsoft Edge". */
   app?: string;
   /** The steps a person would take, in order. */
@@ -67,11 +69,13 @@ How a person would read common requests:
 - "what's the weather": a quick answer is fine; no need to open several sites.
 - "search the web for X and save a summary to notes.md in the workspace": no screen is needed. Use the assistant's built-in web search and workspace file tools. surface "none", onScreen false, app "".
 - "email Rahul that I'm late": draft the email and confirm before sending.
+- "organize my downloads folder", "download the captions of this playlist into a text file on my desktop", "install ffmpeg", "check my system health", "run the tests in my project": method "command", surface "host", onScreen false, app "". Plan shell or script steps only; never open File Explorer, a browser or a visible terminal.
 
 Rules:
 - surface: "host" when they name an app on their own PC (Edge, Brave, OBS Studio, Kiro, VS Code, Excel, File Explorer, Notepad, Spotify desktop, "this PC", "my computer") or when host control is available and the task is clearly about this PC; "vm" for web work that does not need their PC; "split" when both are needed; "none" for pure chat, knowledge answers, plain web searches, and files in the assistant's workspace.
 - "workspace" means the assistant's own file area, not a folder on the user's PC, unless the user says otherwise.
-- onScreen: true when they ask to open, click, browse, show, play, fill, book, record, or otherwise operate something.
+- method: "command" whenever shell commands or a short script can finish the whole task without anyone seeing a screen: files and folders, downloads, installs, conversions, media and caption extraction, scraping public pages, code, scripts, processes, and system information. "screen" when the user wants an app or page operated or shown, or the task needs clicking, typing into an app, a logged-in website, or visual judgment. Prefer "command" when both would work. A follow-up such as "retry" or "do it again" keeps the method of the earlier task.
+- onScreen: true when they ask to open, click, browse, show, play, fill, book, record, or otherwise operate something. Always false when method is "command".
 - steps: 3-12 short imperative steps a person would actually perform, in exact order, including any verification or wait durations the user asked for.
 - sources: how many independent sites/results to open and read before concluding (research/compare usually 2-3; 0 when not applicable).
 - deliverable: what the final reply must contain (e.g. "3-4 flights in a table with airline, times, stops, price and link").
@@ -81,7 +85,7 @@ Rules:
 - Never invent personal facts. Keep the user's exact names, keywords and numbers.
 
 Reply with JSON only, no prose:
-{"kind":"research|compare_options|transaction|app_action|create|communicate|question|chat","goal":"","surface":"host|vm|split|none","onScreen":true,"app":"","steps":[""],"sources":0,"deliverable":"","assumptions":[""],"askFirst":[""],"confirmBefore":[""]}`;
+{"kind":"research|compare_options|transaction|app_action|create|communicate|question|chat","goal":"","surface":"host|vm|split|none","onScreen":true,"method":"command|screen","app":"","steps":[""],"sources":0,"deliverable":"","assumptions":[""],"askFirst":[""],"confirmBefore":[""]}`;
 
 const GREETING =
   /^(hi|hey|hello|yo|thanks|thank you|ok|okay|cool|nice|great|bye|good (morning|night|evening))[!. ]*$/i;
@@ -155,6 +159,7 @@ export function parseTaskBrief(raw: string): TaskBrief | null {
     goal,
     surface,
     onScreen: data.onScreen === true,
+    ...(data.method === "command" || data.method === "screen" ? { method: data.method } : {}),
     ...(app ? { app } : {}),
     steps: strings(data.steps, 12),
     sources: Number.isFinite(sources) ? Math.max(0, Math.min(5, Math.round(sources))) : 0,
@@ -225,11 +230,13 @@ export function toolOnlyBrief(brief: TaskBrief, prompt: string): TaskBrief {
 /** Plain-language brief appended to the system prompt for this turn. */
 export function renderBrief(
   brief: TaskBrief,
-  opts: { hostReady: boolean; toolOnly?: boolean },
+  opts: { hostReady: boolean; toolOnly?: boolean; commands?: boolean },
 ): string {
   const lines = [
     "[What the user means]",
-    "Read as a person would understand it. Follow this unless the screen shows a better way; the user's own words win if they conflict.",
+    opts.commands
+      ? "Follow this unless what you find on disk shows a better way; the user's own words win if they conflict."
+      : "Read as a person would understand it. Follow this unless the screen shows a better way; the user's own words win if they conflict.",
     `Goal: ${brief.goal}`,
   ];
   if (brief.app) {
@@ -239,7 +246,7 @@ export function renderBrief(
         : `App: ${brief.app}. Their PC is not available this turn, so use the browser you have and say so in the final reply.`,
     );
   }
-  if (opts.toolOnly) {
+  if (opts.toolOnly || opts.commands) {
     if (brief.steps.length) {
       lines.push("Steps:");
       brief.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
@@ -256,7 +263,7 @@ export function renderBrief(
       'Do the steps in order. Create folders and files with a terminal command, and confirm the file with another command; do not click through File Explorer to make them (unless the user explicitly asked an in-app AI agent like Kiro to generate the file — in that case open the folder directly via CLI such as `kiro "$HOME\\Desktop\\demo"`, send the prompt inside the app\'s agent chat, and poll with waits + disk checks until the agent finishes writing the file). Open local HTML files or URLs in browsers directly via CLI (`Start-Process brave "$file"`), honor exact wait durations with `action:"wait"`, and close apps cleanly (`CloseMainWindow()`) when asked. Use the pointer with `element` + `mark` for on-screen controls such as OBS Start Recording or Stop Recording, and verify every state transition on screen before moving on. If a step fails, try another route (for an app, launch it by its plain name such as "OBS Studio") before giving up. Never say a step is done unless you saw it done; if you could not finish, say exactly which step failed and why.',
     );
   }
-  if (!opts.toolOnly && brief.sources > 1) {
+  if (!opts.toolOnly && !opts.commands && brief.sources > 1) {
     lines.push(
       `Open and read at least ${brief.sources} separate results or sites before concluding; do not stop at the first page or the search snippet. Cite each one.`,
     );
@@ -270,7 +277,9 @@ export function renderBrief(
     lines.push(
       `Missing and cannot be assumed: ${brief.askFirst.join("; ")}. Ask for exactly these in one short SendToUser (endTurn true) before starting, unless earlier messages already answer them.`,
     );
-  if (brief.confirmBefore.length)
+  if (brief.confirmBefore.length && opts.commands)
+    lines.push(`Ask the user in chat before: ${brief.confirmBefore.join(", ")}.`);
+  else if (brief.confirmBefore.length)
     lines.push(
       `Stop for the user's go-ahead (RequestApproval) before: ${brief.confirmBefore.join(", ")}. Present the options first.`,
     );
@@ -279,11 +288,14 @@ export function renderBrief(
 
 function recentContext(history: ModelMessage[]): string {
   const rows: string[] = [];
-  for (const message of history.slice(-6)) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
-    const text = typeof message.content === "string" ? message.content.trim() : "";
-    if (!text) continue;
-    rows.push(`${message.role}: ${text.replace(/\s+/g, " ").slice(0, 300)}`);
+  // Tool-heavy turns bury the last request, and most replies travel through SendToUser.
+  for (let i = history.length - 1; i >= 0 && rows.length < 6; i -= 1) {
+    const message = history[i];
+    if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
+    const sent = message.toolCalls?.find((call) => call.name === "SendToUser")?.args?.content;
+    const text = (typeof sent === "string" ? sent : typeof message.content === "string" ? message.content : "").trim();
+    if (!text || (message.role === "user" && text.startsWith("[AgentOS runtime]"))) continue;
+    rows.unshift(`${message.role}: ${text.replace(/\s+/g, " ").slice(0, 300)}`);
   }
   return rows.join("\n");
 }
@@ -311,6 +323,7 @@ export async function interpretRequest(
       ? session.withFirstEventTimeout(opts.providerTimeoutMs ?? 10_000)
       : session;
   const onOuterAbort = () => controller.abort();
+  if (opts.signal?.aborted) controller.abort();
   opts.signal?.addEventListener("abort", onOuterAbort, { once: true });
   const context = recentContext(opts.history ?? []);
   const messages: ModelMessage[] = [
@@ -328,7 +341,7 @@ export async function interpretRequest(
   ];
   let raw = "";
   try {
-    for await (const event of untilAborted(brisk.streamComplete(messages), controller.signal)) {
+    for await (const event of untilAborted(brisk.streamComplete(messages, undefined, controller.signal), controller.signal)) {
       if (event.type === "token") raw += event.delta;
       if (raw.length > 8_000) break;
     }
@@ -338,6 +351,6 @@ export async function interpretRequest(
     clearTimeout(timeout);
     opts.signal?.removeEventListener("abort", onOuterAbort);
   }
-  if (controller.signal.aborted && !raw.includes("}")) return null;
+  if (controller.signal.aborted) return null;
   return parseTaskBrief(raw);
 }

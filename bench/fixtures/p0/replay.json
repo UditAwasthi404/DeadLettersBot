@@ -1,0 +1,148 @@
+{
+  "recordedFrom": "mock",
+  "cases": [
+    {
+      "id": "wrong-tab",
+      "steps": [
+        {
+          "name": "inspection reads the foreground tab",
+          "expected": true,
+          "observed": false
+        },
+        {
+          "name": "click acts on the foreground tab",
+          "expected": "foreground",
+          "observed": "background"
+        },
+        {
+          "name": "click picks the exact label",
+          "expected": ["fg-open"],
+          "observed": ["fg-open-all"]
+        },
+        {
+          "name": "type fills the exact field",
+          "expected": ["fg-name"],
+          "observed": ["fg-name-full"]
+        },
+        {
+          "name": "ambiguous label is not clicked",
+          "expected": [],
+          "observed": ["row-1"]
+        }
+      ]
+    },
+    {
+      "id": "early-drag",
+      "steps": [
+        {
+          "name": "fast drag presses at the source",
+          "expected": {
+            "x": 640,
+            "y": 360
+          },
+          "observed": {
+            "x": 190,
+            "y": 120
+          }
+        },
+        {
+          "name": "visible drag presses at the source",
+          "expected": {
+            "x": 640,
+            "y": 360
+          },
+          "observed": {
+            "x": 90,
+            "y": 67
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-mark",
+      "steps": [
+        {
+          "name": "marks and text follow the new front window",
+          "expected": {
+            "frontWindow": "Files",
+            "mark": "Close folder",
+            "screenText": "Files list"
+          },
+          "observed": {
+            "frontWindow": "Notes",
+            "mark": "Open note",
+            "screenText": "Notes list"
+          }
+        },
+        {
+          "name": "raw elements follow the new front window",
+          "expected": "Close folder",
+          "observed": "Open note"
+        },
+        {
+          "name": "marks follow refreshed perception in the same window",
+          "expected": {
+            "frontWindow": "Notes",
+            "mark": "Close folder",
+            "screenText": "Files list"
+          },
+          "observed": {
+            "frontWindow": "Notes",
+            "mark": "Open note",
+            "screenText": "Notes list"
+          }
+        }
+      ]
+    },
+    {
+      "id": "masked-thumbnail",
+      "steps": [
+        {
+          "name": "full screenshot masks the password field",
+          "expected": [18, 18, 18, 255],
+          "observed": [18, 18, 18, 255]
+        },
+        {
+          "name": "thumbnail masks the password field",
+          "expected": [18, 18, 18, 255],
+          "observed": [200, 120, 60, 255]
+        }
+      ]
+    },
+    {
+      "id": "interrupted-write",
+      "steps": [
+        {
+          "name": "type-pixel-change is not reported verified",
+          "expected": false,
+          "observed": true
+        },
+        {
+          "name": "type-window-change is not reported verified",
+          "expected": false,
+          "observed": true
+        },
+        {
+          "name": "type-control-change is not reported verified",
+          "expected": false,
+          "observed": true
+        },
+        {
+          "name": "drag-no-effect is not reported verified",
+          "expected": false,
+          "observed": true
+        },
+        {
+          "name": "focus-no-effect is not reported verified",
+          "expected": false,
+          "observed": true
+        },
+        {
+          "name": "run-no-window is not reported verified",
+          "expected": false,
+          "observed": true
+        }
+      ]
+    }
+  ]
+}

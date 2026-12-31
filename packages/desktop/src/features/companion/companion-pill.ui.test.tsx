@@ -18,6 +18,7 @@ describe("companion pill controls", () => {
       />,
     );
     expect(screen.getByTestId("companion-pill")).toHaveTextContent("Opening browser…");
+    expect(view.container.querySelector(".kitty-progress")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     fireEvent.click(screen.getByRole("button", { name: "Take Over" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -34,6 +35,8 @@ describe("companion pill controls", () => {
         onStop={onStop}
       />,
     );
+    expect(view.container.querySelector(".kitty-attention-badge")).toBeInTheDocument();
+    expect(view.container.querySelector(".kitty-progress")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(onResume).toHaveBeenCalledOnce();
   });

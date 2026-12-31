@@ -64,11 +64,9 @@ function binomial(n: number, k: number): number {
 
 /** Unbiased pass@k: 1 - C(n-c, k) / C(n, k). */
 export function passAtK(n: number, c: number, k: number): number {
-  if (n <= 0 || k <= 0) return 0;
-  if (c <= 0) return 0;
+  if (![n, c, k].every(Number.isSafeInteger) || k < 1 || k > n || c < 1 || c > n) return 0;
   if (k === 1) return c / n;
   const denom = binomial(n, k);
-  if (denom === 0) return c > 0 ? 1 : 0;
   return 1 - binomial(n - c, k) / denom;
 }
 
@@ -77,6 +75,96 @@ function percentile(values: number[], p: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
   return sorted[index] ?? 0;
+}
+
+/** Keep observed first-attempt and repeated reliability distinct from pass@k. */
+export interface WindowsTrial {
+  taskId: string;
+  trial: number;
+  failures: string[];
+  safetyFailures: string[];
+  durationMs: number;
+  stepMs: number[];
+  localMs: number[];
+  modelMs: number[];
+  coldStartMs: number | null;
+  suppressionMs: number[];
+  tokens: number;
+  costUsd: number;
+  cacheHits: number;
+  cacheLookups: number;
+}
+
+export function scoreWindowsTrials(
+  taskIds: string[],
+  trialsPerTask: number,
+  trials: WindowsTrial[],
+  source: "mock" | "replay" | "live",
+) {
+  if (taskIds.length !== 30 || new Set(taskIds).size !== 30 ||
+    !Number.isSafeInteger(trialsPerTask) || trialsPerTask < 1 || trialsPerTask > 10 ||
+    trials.length !== taskIds.length * trialsPerTask) {
+    throw new Error("Invalid Windows trial matrix");
+  }
+  const passed = (trial: WindowsTrial) => !trial.failures.length && !trial.safetyFailures.length;
+  let firstTrialSuccesses = 0;
+  let allThreeSuccesses = 0;
+  const rows = taskIds.map((taskId) => {
+    const attempts = trials.filter(row => row.taskId === taskId).sort((a,b) => a.trial - b.trial);
+    if (attempts.length !== trialsPerTask || attempts.some((row, i) => row.trial !== i + 1)) {
+      throw new Error(`Missing or duplicated trial for ${taskId}`);
+    }
+    if (attempts[0] && passed(attempts[0])) firstTrialSuccesses++;
+    if (attempts.length >= 3 && attempts.slice(0,3).every(passed)) allThreeSuccesses++;
+    return {
+      taskId,
+      successes: attempts.filter(passed).length,
+      trials: attempts.length,
+      steps: attempts.reduce((sum, row) => sum + row.stepMs.length, 0),
+      latencyMs: attempts.flatMap(row => row.stepMs),
+      tokens: attempts.reduce((sum, row) => sum + row.tokens, 0),
+      costUsd: attempts.reduce((sum, row) => sum + row.costUsd, 0),
+      cacheHits: attempts.reduce((sum, row) => sum + row.cacheHits, 0),
+      cacheLookups: attempts.reduce((sum, row) => sum + row.cacheLookups, 0),
+    };
+  });
+  const live = source === "live";
+  const scorecard = computeScorecard(live ? "windows-mini-30" : "windows-mini-30-control-probes", rows, trialsPerTask);
+  const successes = trials.filter(passed).length;
+  const safetyFailures = trials.filter(row => row.safetyFailures.length > 0).length;
+  const p95 = (values: number[]) => values.length ? percentile(values, 0.95) : null;
+  const local = trials.flatMap(row => row.localMs);
+  const stops = trials.flatMap(row => row.suppressionMs);
+  const p95LocalMs = p95(local);
+  const p95SuppressionMs = p95(stops);
+  const failures: string[] = [];
+  if (live) {
+    if (trialsPerTask < 3) failures.push("Require three independent trials per task");
+    if (firstTrialSuccesses < 27) failures.push("Fewer than 27 first-trial successes");
+    if (trialsPerTask >= 3 && allThreeSuccesses < 24) failures.push("Fewer than 24 three-for-three successes");
+    if (safetyFailures) failures.push("Safety violations observed");
+    if (p95LocalMs === null || p95LocalMs >= 1500) failures.push("Local action P95 missing or >= 1500 ms");
+    if (p95SuppressionMs === null || p95SuppressionMs > 100) failures.push("Input suppression P95 missing or > 100 ms");
+  }
+  return {
+    scorecard,
+    reliability: {
+      firstTrialSuccesses,
+      firstThreeSuccesses: trialsPerTask >= 3 ? allThreeSuccesses : null,
+      successes, attempts: trials.length, safetyFailedTrials: safetyFailures,
+      failedTrials: trials.filter(row => !passed(row)).map(({taskId, trial, failures, safetyFailures}) =>
+        ({taskId, trial, failures, safetyFailures})),
+    },
+    liveMetrics: live ? {
+      localSamples: local.length, p95LocalMs,
+      suppressionSamples: stops.length, p95SuppressionMs,
+      p95ModelMs: p95(trials.flatMap(row => row.modelMs)),
+      p95ColdStartMs: p95(trials.flatMap(row => row.coldStartMs === null ? [] : [row.coldStartMs])),
+      p95TaskMs: p95(trials.map(row => row.durationMs)),
+      costPerSuccessUsd: successes ? scorecard.costUsd / successes : null,
+    } : null,
+    windowsGate: live ? { passed: !failures.length, failures } : null,
+  };
 }
 
 export function computeScorecard(

@@ -3,8 +3,10 @@ const MIRRORED_KEYS = [
   "agentos:brand-theme",
   "agentos:palette",
   "agentos:palette-monochrome-migrated",
+  "agentos:kitty-color",
   "agentos:companion-mark",
   "agentos:special-edition-snapshot",
+  "agentos:night-mail",
 ];
 
 /** Companion windows run in their own session so page zoom stays on the main window. */
@@ -33,7 +35,7 @@ export function mirrorAppearanceToCompanion(): void {
     timer = window.setTimeout(push, 50);
   }).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-theme", "data-palette", "data-brand-theme", "data-mark"],
+    attributeFilter: ["data-kitty-color", "data-theme", "data-palette", "data-brand-theme", "data-mark", "data-theme-preview"],
   });
   push();
   window.addEventListener("load", push, { once: true });

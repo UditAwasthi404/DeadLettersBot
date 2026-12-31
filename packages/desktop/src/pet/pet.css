@@ -1,3 +1,4 @@
+@import "./kitty-motion.css";
 @import "../design/tokens.css";
 @import "../design/dlb-tokens.css";
 
@@ -99,42 +100,6 @@ button { color: inherit; }
 .nimbus-kitty-button:focus-visible .nimbus-kitty {
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 75%, transparent));
 }
-.kitty-ground-shadow { fill: color-mix(in srgb, var(--bg-base) 42%, transparent); }
-.kitty-body { transform-origin: 90px 125px; animation: kitty-breathe 3.2s ease-in-out infinite; }
-.kitty-tail { transform-origin: 143px 117px; animation: kitty-tail 3.6s ease-in-out infinite; }
-.kitty-ear-left { transform-origin: 54px 48px; animation: kitty-ear-twitch 6.8s ease-in-out infinite; }
-.kitty-ear-right { transform-origin: 124px 47px; }
-.kitty-head, .kitty-ear { transition: transform var(--d-fast) var(--ease-decel); }
-.kitty-pupil { transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px)); transition: transform 120ms var(--ease-standard); }
-.kitty-paw-left { transform-origin: 61px 139px; animation: kitty-paw-tap 3s ease-in-out infinite; }
-.kitty-paw-right { transform-origin: 119px 139px; animation: kitty-paw-tap 3s ease-in-out -1.5s infinite; }
-.nimbus-kitty--listening .kitty-ear { transform: translateY(-3px) rotate(0); }
-.nimbus-kitty--listening .kitty-head { transform: translateY(-2px); }
-.nimbus-kitty--hover .kitty-head { transform: translateY(-3px) scale(1.015); }
-.nimbus-kitty--hover .kitty-ear-right { transform: rotate(6deg); }
-.nimbus-kitty--thinking .kitty-cloud { transform-box: fill-box; transform-origin: center; animation: kitty-cloud-swirl 2.3s linear infinite; }
-.nimbus-kitty--thinking .kitty-thinking-dots circle { animation: kitty-dot 1.3s ease-in-out infinite; }
-.nimbus-kitty--thinking .kitty-thinking-dots circle:nth-child(2) { animation-delay: 200ms; }
-.nimbus-kitty--thinking .kitty-thinking-dots circle:nth-child(3) { animation-delay: 400ms; }
-.nimbus-kitty--working .kitty-body { animation-duration: 1s; }
-.nimbus-kitty--working .kitty-paw { animation: none; }
-.nimbus-kitty--working .kitty-progress-track { fill: none; stroke: color-mix(in srgb, var(--text-base) 22%, transparent); stroke-width: 3; }
-.nimbus-kitty--working .kitty-progress { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 56 132; transform-origin: 90px 137px; animation: kitty-progress 1.8s linear infinite; }
-.kitty-typing-paw { transform-origin: 73px 135px; animation: kitty-type 180ms ease-in-out infinite alternate; }
-.kitty-typing-paw-right { animation-delay: 90ms; }
-.nimbus-kitty--success .kitty-body { animation: kitty-celebrate 540ms var(--ease-spring) 2; }
-.nimbus-kitty--success .kitty-sparkles { animation: kitty-sparkle 900ms ease-in-out infinite alternate; }
-.nimbus-kitty--attention .kitty-paw-right { animation: kitty-wave 520ms ease-in-out infinite alternate; }
-.kitty-attention-badge { fill: var(--accent); transform-origin: 142px 44px; animation: kitty-badge-pulse 1.5s ease-in-out infinite; }
-.nimbus-kitty--error .kitty-ear-left { transform: rotate(-17deg) translateY(4px); }
-.nimbus-kitty--error .kitty-ear-right { transform: rotate(17deg) translateY(4px); }
-.kitty-sweat { animation: kitty-sweat 2.1s ease-in-out infinite; }
-.nimbus-kitty--sleeping .kitty-body { transform: rotate(-13deg) translate(1px, 7px); animation: kitty-sleep-breathe 4.2s ease-in-out infinite; }
-.nimbus-kitty--sleeping .kitty-head { transform: translate(-5px, 8px) scale(0.96); }
-.nimbus-kitty--sleeping .kitty-tail { transform: rotate(-15deg) translate(-7px, 4px); }
-.kitty-zzz { fill: var(--text-base); font: 700 15px var(--font-body); letter-spacing: 2px; animation: kitty-zzz 2.4s ease-in-out infinite; }
-.kitty-queue-badge circle { fill: var(--danger); stroke: var(--text-base); stroke-width: 2; }
-.kitty-queue-badge text { fill: var(--bg-base); font: 700 10px var(--font-body); }
 .pet-root.is-expanded .pet-kitty-dock { right: 1px; bottom: 0; }
 
 .pet-input-card,
@@ -298,21 +263,6 @@ button { color: inherit; }
 .pet-bubble--confirmation { border-color: color-mix(in srgb, var(--warning) 48%, transparent); }
 .pet-bubble--confirmation .pet-bubble-mark { background: var(--warning-soft); color: var(--warning); }
 
-@keyframes kitty-breathe { 0%, 100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(-1.6px) scaleY(1.025); } }
-@keyframes kitty-sleep-breathe { 0%, 100% { transform: rotate(-13deg) translate(1px, 7px) scaleY(1); } 50% { transform: rotate(-13deg) translate(1px, 7px) scaleY(1.035); } }
-@keyframes kitty-tail { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(11deg); } 75% { transform: rotate(-5deg); } }
-@keyframes kitty-ear-twitch { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(7deg); } 96% { transform: rotate(-4deg); } }
-@keyframes kitty-paw-tap { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
-@keyframes kitty-cloud-swirl { to { transform: rotate(360deg); } }
-@keyframes kitty-dot { 0%, 100% { opacity: 0.2; transform: translateY(5px); } 55% { opacity: 1; transform: translateY(-4px); } }
-@keyframes kitty-progress { to { transform: rotate(360deg); } }
-@keyframes kitty-type { to { transform: translateY(-4px) rotate(-7deg); } }
-@keyframes kitty-celebrate { 0%, 100% { transform: translateY(0) scale(1); } 45% { transform: translateY(-9px) scale(1.04); } }
-@keyframes kitty-sparkle { from { opacity: 0.42; transform: scale(0.9); } to { opacity: 1; transform: scale(1.12); } }
-@keyframes kitty-wave { from { transform: rotate(0); } to { transform: rotate(-27deg) translateY(-5px); } }
-@keyframes kitty-badge-pulse { 0%, 100% { opacity: 0.7; transform: scale(0.86); } 50% { opacity: 1; transform: scale(1.14); } }
-@keyframes kitty-sweat { 0%, 100% { transform: translateY(0); opacity: 0.75; } 50% { transform: translateY(4px); opacity: 1; } }
-@keyframes kitty-zzz { 0%, 100% { opacity: 0.5; transform: translateY(4px); } 50% { opacity: 1; transform: translateY(-4px); } }
 @keyframes pet-bubble-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes pet-drop-settle {
   0% { transform: scale(1.05) rotate(0deg); }

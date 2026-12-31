@@ -449,6 +449,127 @@ describe("computer-use guards", () => {
     expect(messages[1]?.content).toContain("marksOmitted");
   });
 
+  describe("wrapped computer results", () => {
+    const wrap = (body: object | string, extra: object = {}) =>
+      JSON.stringify({
+        trust: "untrusted_external_data",
+        source: "host_screen",
+        content: `[UNTRUSTED_EXTERNAL_DATA]\n${typeof body === "string" ? body : JSON.stringify(body)}\n[/UNTRUSTED_EXTERNAL_DATA]`,
+        ...extra,
+      });
+    const inner = (content = "") =>
+      (JSON.parse(content).content as string)
+        .replace("[UNTRUSTED_EXTERNAL_DATA]\n", "")
+        .replace("\n[/UNTRUSTED_EXTERNAL_DATA]", "");
+    const host = (body: object | string) => ({
+      role: "tool",
+      name: "HostComputer",
+      content: wrap(body),
+    });
+    const reading = (id: string, label: string) => ({
+      ok: true,
+      summary: `Saw ${label}`,
+      verified: true,
+      observationId: id,
+      marks: [{ id: 1, name: label }],
+      screenText: `${label} text`,
+      telemetry: { totalMs: 400 },
+      observation: {
+        observationId: id,
+        window: { title: "Notepad" },
+        redactedBlocks: [{ id: "b0", text: `${label} block` }],
+      },
+    });
+
+    test("shrinks the body and keeps the untrusted envelope", () => {
+      const latest = host(reading("o2", "Second"));
+      const before = latest.content;
+      const messages = [host(reading("o1", "First")), latest];
+      compactOlderComputerResults(messages);
+      const outer = JSON.parse(messages[0]?.content ?? "");
+      expect(outer.trust).toBe("untrusted_external_data");
+      expect(outer.source).toBe("host_screen");
+      expect(outer.note).toBeUndefined();
+      expect(outer.content.startsWith("[UNTRUSTED_EXTERNAL_DATA]\n")).toBe(true);
+      expect(outer.content.endsWith("\n[/UNTRUSTED_EXTERNAL_DATA]")).toBe(true);
+      const body = JSON.parse(inner(messages[0]?.content));
+      expect(body).toMatchObject({
+        summary: "Saw First",
+        verified: true,
+        frontWindow: "Notepad",
+        marksOmitted: 1,
+        observationOmitted: true,
+      });
+      for (const key of ["marks", "screenText", "observation", "telemetry"]) {
+        expect(body[key]).toBeUndefined();
+      }
+      expect(messages[1]?.content).toBe(before);
+
+      const once = messages[0]?.content ?? "";
+      compactOlderComputerResults(messages);
+      expect(messages[0]?.content).toBe(once);
+    });
+
+    test("repairs numbers broken by card redaction in saved history", () => {
+      const broken = (id: string) =>
+        `{"ok":true,"summary":"paid with [card]","observationId":"${id}","marks":[{"id":1}],` +
+        `"at":[card],"observation":{"redactedBlocks":[{"bounds":{"x":350.[card],"y":-[card]}}]}}`;
+      const old = {
+        role: "tool",
+        name: "HostComputer",
+        content: wrap(broken("o1"), {
+          askUser: true,
+          note: "Earlier screen listing omitted. Screenshot again for current marks.",
+        }),
+      };
+      const current = host(broken("o2"));
+      const kept = current.content;
+      const messages: Array<{ role: string; name: string; content: string }> = [
+        old,
+        current,
+        { role: "tool", name: "HostComputer", content: JSON.stringify({ error: "refused" }) },
+      ];
+      compactOlderComputerResults(messages);
+      const outer = JSON.parse(old.content);
+      expect(outer.askUser).toBe(true);
+      expect(outer.note).toBeUndefined();
+      expect(JSON.parse(inner(old.content))).toMatchObject({
+        summary: "paid with [card]",
+        at: "[card]",
+        marksOmitted: 1,
+      });
+      expect(current.content).toBe(kept);
+    });
+
+    test("keeps earlier text pages of the same screen", () => {
+      const page = (text: string) =>
+        host({ ok: true, observationId: "o1", screenText: text, observation: reading("o1", "A").observation });
+      const messages = [host(reading("o1", "A")), page("page two"), page("page three")];
+      compactOlderComputerResults(messages);
+      expect(inner(messages[0]?.content)).toContain("A text");
+      expect(JSON.parse(inner(messages[1]?.content))).toMatchObject({
+        screenText: "page two",
+        observationOmitted: true,
+      });
+      messages.push(host(reading("o2", "B")));
+      compactOlderComputerResults(messages);
+      expect(inner(messages[1]?.content)).not.toContain("page two");
+    });
+
+    test("keeps a text-only reading behind a refusal and bounds unreadable bodies", () => {
+      const text = host({ ok: true, screenText: "Invoice 42" });
+      const kept = text.content;
+      const messages = [
+        host("x".repeat(900)),
+        text,
+        { role: "tool", name: "HostComputer", content: JSON.stringify({ error: "refused" }) },
+      ];
+      compactOlderComputerResults(messages);
+      expect(inner(messages[0]?.content)).toHaveLength(501);
+      expect(text.content).toBe(kept);
+    });
+  });
+
   test("strips screenshot bytes before a result is shown", () => {
     const shown = presentToolResult({
       ok: true,

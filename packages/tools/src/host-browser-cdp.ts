@@ -3,6 +3,8 @@
  * AGENTOS_HOST_BROWSER_CDP=0 disables attach. A fixed URL is optional.
  */
 
+import type { Browser, Locator, Page } from "playwright";
+
 export const HOST_CDP_PORTS = [9222, 9229, 9333] as const;
 export const HOST_CDP_DEFAULT_PORT = 9222;
 
@@ -70,6 +72,228 @@ export interface HostCdpAction {
   text?: string;
 }
 
+const PAGE_PROBE_TIMEOUT_MS = 1_500;
+const CONTROL_TIMEOUT_MS = 4_000;
+const MAX_CONTROL_MATCHES = 20;
+
+/** A string expression so this module typechecks without the DOM lib. */
+const PAGE_STATE_EXPRESSION = `({
+  visibilityState: document.visibilityState,
+  hidden: document.hidden,
+  focused: document.hasFocus(),
+  title: document.title,
+  url: location.href
+})`;
+
+type AriaRole = Parameters<Page["getByRole"]>[0];
+
+const CLICK_ROLES: readonly AriaRole[] = [
+  "button",
+  "link",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "tab",
+  "checkbox",
+  "radio",
+  "switch",
+  "option",
+  "treeitem",
+  "combobox",
+  "textbox",
+  "searchbox",
+  "spinbutton",
+  "slider",
+];
+
+const TYPE_ROLES: readonly AriaRole[] = ["textbox", "searchbox", "combobox", "spinbutton"];
+
+interface PageProbe {
+  page: Page;
+  readable: boolean;
+  visible: boolean;
+  focused: boolean;
+  title: string;
+  url: string;
+}
+
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("CDP probe timed out")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function openPages(browser: Browser): Page[] {
+  return browser
+    .contexts()
+    .flatMap((context) => context.pages())
+    .filter((page) => !page.isClosed() && !page.url().startsWith("devtools://"));
+}
+
+async function probePage(page: Page): Promise<PageProbe> {
+  const url = page.url();
+  try {
+    const state = (await withTimeout(
+      page.evaluate(PAGE_STATE_EXPRESSION),
+      PAGE_PROBE_TIMEOUT_MS,
+    )) as Record<string, unknown> | null;
+    if (!state || typeof state.visibilityState !== "string" || typeof state.hidden !== "boolean") {
+      throw new Error("CDP page state unavailable");
+    }
+    return {
+      page,
+      readable: true,
+      visible: state.visibilityState === "visible" && state.hidden === false,
+      focused: state.focused === true,
+      title: typeof state.title === "string" ? state.title : "",
+      url: typeof state.url === "string" && state.url ? state.url : url,
+    };
+  } catch {
+    const title = await withTimeout(page.title(), PAGE_PROBE_TIMEOUT_MS).catch(() => null);
+    return {
+      page,
+      readable: false,
+      visible: false,
+      focused: false,
+      title: title ?? "",
+      url,
+    };
+  }
+}
+
+function normalizeTitle(value: string): string {
+  return value
+    .replace(/\u200b|\ufeff/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Length of the page title when the front window title begins with it, else 0. */
+function titleMatch(front: string, candidate: string): number {
+  const title = normalizeTitle(candidate);
+  if (!title) return 0;
+  if (front === title) return title.length;
+  if (!front.startsWith(title)) return 0;
+  const rest = front.slice(title.length);
+  if (/^ [-–—|] /.test(rest)) return title.length;
+  if (/^ and \d+ more (pages?|tabs?)\b/.test(rest)) return title.length;
+  return 0;
+}
+
+function pageTitleMatch(front: string, probe: PageProbe): number {
+  if (normalizeTitle(probe.title)) return titleMatch(front, probe.title);
+  const bare = probe.url.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "");
+  return titleMatch(front, probe.url) || titleMatch(front, bare);
+}
+
+function isGenericBrowserTitle(front: string): boolean {
+  return /^(google chrome|chrome|chromium|microsoft edge|msedge|edge|brave)( browser)?$/.test(
+    front,
+  );
+}
+
+/**
+ * The one tab that is visible and agrees with the front window title.
+ * Returns null when that tab cannot be identified uniquely.
+ */
+async function foregroundPage(pages: Page[], frontWindow: string): Promise<Page | null> {
+  const front = normalizeTitle(frontWindow);
+  const probes = (await Promise.all(pages.map(probePage))).map((probe) => ({
+    ...probe,
+    match: pageTitleMatch(front, probe),
+  }));
+  const visible = probes.filter((probe) => probe.visible);
+  if (!visible.length) return null;
+
+  const best = Math.max(0, ...probes.map((probe) => probe.match));
+  let pool: typeof probes;
+  if (best > 0) {
+    const named = probes.filter((probe) => probe.match === best);
+    if (named.some((probe) => !probe.readable)) return null;
+    pool = named.filter((probe) => probe.visible);
+  } else {
+    if (!isGenericBrowserTitle(front)) return null;
+    if (probes.some((probe) => !probe.readable)) return null;
+    pool = visible;
+  }
+
+  if (pool.length === 1) return pool[0]?.page ?? null;
+  const focused = pool.filter((probe) => probe.focused);
+  return focused.length === 1 ? (focused[0]?.page ?? null) : null;
+}
+
+type ControlMatch = { kind: "one"; locator: Locator } | { kind: "none" } | { kind: "many" };
+
+async function visibleMatches(locator: Locator): Promise<Locator[] | "many"> {
+  const count = await locator.count();
+  if (count === 0) return [];
+  if (count > MAX_CONTROL_MATCHES) return "many";
+  const items = count === 1 ? [locator] : await locator.all();
+  const visible: Locator[] = [];
+  for (const item of items) {
+    if (await item.isVisible()) visible.push(item);
+    if (visible.length > 1) return "many";
+  }
+  return visible;
+}
+
+async function uniqueControl(locators: Locator[]): Promise<ControlMatch> {
+  const found: Locator[] = [];
+  for (const matches of await Promise.all(locators.map(visibleMatches))) {
+    if (matches === "many") return { kind: "many" };
+    found.push(...matches);
+    if (found.length > 1) return { kind: "many" };
+  }
+  const [locator] = found;
+  return locator ? { kind: "one", locator } : { kind: "none" };
+}
+
+async function firstControlMatch(tiers: Array<() => Locator[]>): Promise<ControlMatch> {
+  for (const tier of tiers) {
+    const match = await uniqueControl(tier());
+    if (match.kind !== "none") return match;
+  }
+  return { kind: "none" };
+}
+
+function clickControl(page: Page, name: string): Promise<ControlMatch> {
+  return firstControlMatch([
+    () => CLICK_ROLES.map((role) => page.getByRole(role, { name, exact: true })),
+    () => [page.getByLabel(name, { exact: true })],
+    () => [page.getByText(name, { exact: true })],
+  ]);
+}
+
+function typeControl(page: Page, name: string): Promise<ControlMatch> {
+  return firstControlMatch([
+    () => [page.getByLabel(name, { exact: true })],
+    () => TYPE_ROLES.map((role) => page.getByRole(role, { name, exact: true })),
+    () =>
+      typeof page.getByPlaceholder === "function"
+        ? [page.getByPlaceholder(name, { exact: true })]
+        : [],
+  ]);
+}
+
+function controlRefusal(name: string, match: ControlMatch): { ok: false; summary: string } {
+  return {
+    ok: false,
+    summary:
+      match.kind === "many"
+        ? `More than one control is named "${name}" in the host browser; falling back to UIA.`
+        : `No control is named exactly "${name}" in the host browser; falling back to UIA.`,
+  };
+}
+
 export async function inspectHostCdpSensitive(
   frontWindow: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -82,7 +306,7 @@ export async function inspectHostCdpSensitive(
     const { chromium } = await import("playwright");
     const browser = await chromium.connectOverCDP(endpoint);
     try {
-      const page = browser.contexts()[0]?.pages()[0];
+      const page = await foregroundPage(openPages(browser), frontWindow);
       if (!page) return idle;
       const url = page.url();
       const title = await page.title().catch(() => frontWindow);
@@ -138,18 +362,21 @@ export async function tryHostBrowserCdp(
   if (!looksLikeChromiumWindow(frontWindow)) return null;
   const endpoint = await discoverHostBrowserCdpUrl(env);
   if (!endpoint) {
-    return {
-      ok: false,
-      summary: "No Chromium debugging port is open; falling back to UIA.",
-    };
+    return { ok: false, summary: "No Chromium debugging port is open; falling back to UIA." };
   }
   try {
     const { chromium } = await import("playwright");
     const browser = await chromium.connectOverCDP(endpoint);
     try {
-      const context = browser.contexts()[0];
-      const page = context?.pages()[0];
-      if (!page) return { ok: false, summary: "CDP attached but no page was open." };
+      const pages = openPages(browser);
+      if (!pages.length) return { ok: false, summary: "CDP attached but no page was open." };
+      const page = await foregroundPage(pages, frontWindow);
+      if (!page) {
+        return {
+          ok: false,
+          summary: "Could not identify the foreground browser tab; falling back to UIA.",
+        };
+      }
       if (action.action === "snapshot") {
         const snapshot = await page.accessibility.snapshot().catch(() => null);
         const outline = snapshot
@@ -164,13 +391,18 @@ export async function tryHostBrowserCdp(
           outline: outline.slice(0, 4000),
         };
       }
-      if (action.action === "click" && action.element) {
-        await page.getByText(action.element, { exact: false }).first().click({ timeout: 4_000 });
+      const name = action.element?.trim() ?? "";
+      if (action.action === "click" && name) {
+        const match = await clickControl(page, name);
+        if (match.kind !== "one") return controlRefusal(name, match);
+        await match.locator.click({ timeout: CONTROL_TIMEOUT_MS });
         return { ok: true, summary: `Clicked "${action.element}" in the host browser over CDP.` };
       }
       if (action.action === "type" && action.text) {
         if (action.element) {
-          await page.getByLabel(action.element, { exact: false }).first().fill(action.text);
+          const match = name ? await typeControl(page, name) : ({ kind: "none" } as const);
+          if (match.kind !== "one") return controlRefusal(action.element, match);
+          await match.locator.fill(action.text, { timeout: CONTROL_TIMEOUT_MS });
         } else {
           await page.keyboard.type(action.text);
         }

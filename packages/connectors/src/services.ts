@@ -1,3 +1,5 @@
+import { callAppConnector, isAppConnector, isTokenConnector } from "./apps.ts";
+
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const RESPONSE_CHARS = 8_000;
 const FILE_BYTES = 1_000_000;
@@ -378,6 +380,7 @@ export async function callConnector(
 ): Promise<unknown> {
   if (service === "salesforce")
     return salesforceCall(action, args, accessToken, instanceUrl ?? undefined, fetchImpl);
+  if (isAppConnector(service)) return callAppConnector(service, action, args, accessToken, fetchImpl);
   if (MICROSOFT_ACTIONS[service])
     return microsoftCall(service, action, args, accessToken, fetchImpl);
   throw new Error(`unsupported connector service: ${service}`);
@@ -390,6 +393,8 @@ export async function revokeConnectorToken(
   fetchImpl: typeof fetch = fetch,
   client?: { clientId?: string; clientSecret?: string },
 ): Promise<boolean> {
+  // Pasted tokens belong to the user and must never be sent to Google's revoke endpoint.
+  if (isTokenConnector(service)) return false;
   if (service === "microsoft") {
     const body = new URLSearchParams({ token, token_type_hint: "access_token" });
     if (client?.clientId) body.set("client_id", client.clientId);

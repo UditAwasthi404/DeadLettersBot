@@ -22,7 +22,7 @@ describe("ActivityGroup", () => {
     await userEvent.click(screen.getByRole("button", { name: /Worked for 12s/ }));
     expect(screen.getByText(/Clicking “Save”/)).toBeInTheDocument();
     expect(screen.queryByText(/secret/)).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Technical details" }));
     expect(screen.getByText(/secret/)).toBeInTheDocument();
   });
 

@@ -2,13 +2,15 @@ import { Minus, PanelLeft, Search, Square, X } from "./design/icons/index.ts";
 import { t } from "./i18n/index.ts";
 
 export function WindowTitlebar({
+  auth = false,
   collapsed,
   onToggleSidebar,
   onSearch,
   onError,
 }: {
-  collapsed: boolean;
-  onToggleSidebar: () => void;
+  auth?: boolean;
+  collapsed?: boolean;
+  onToggleSidebar?: () => void;
   onSearch: () => void;
   onError: (error: unknown) => void;
 }) {
@@ -18,8 +20,9 @@ export function WindowTitlebar({
     void window.agentOS?.windowControl?.(action).catch(onError);
   };
   return (
-    <div className="window-titlebar kitty-chrome">
+    <div className={auth ? "window-titlebar kitty-chrome is-auth" : "window-titlebar kitty-chrome"}>
       <div className="titlebar-leading">
+        {onToggleSidebar ? (
         <button
           type="button"
           className="titlebar-button"
@@ -29,6 +32,7 @@ export function WindowTitlebar({
         >
           <PanelLeft aria-hidden="true" />
         </button>
+        ) : null}
         <span className="titlebar-name">{t("appName")}</span>
       </div>
       <button
@@ -41,7 +45,7 @@ export function WindowTitlebar({
         <span>{t("openSearch")}</span>
         <kbd>{modifier}K</kbd>
       </button>
-      {platform && platform !== "darwin" ? (
+      {platform && platform !== "darwin" && !window.agentOS.nativeCaption ? (
         <div className="titlebar-controls kitty-window-controls">
           <button
             type="button"

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { riseIn, useAutoHeight } from "./design/motion.ts";
 import type { ExecutionMode } from "./features/host/execution-mode.ts";
 import {
   type KeyProbeResult,
@@ -20,6 +21,7 @@ import {
   stopTestRun,
   takeOverTestRun,
 } from "./features/onboarding/test-run.ts";
+import { OnboardingAppearance } from "./features/onboarding/OnboardingAppearance.tsx";
 
 export type OnboardingBrain = {
   mode: "local" | "cloud";
@@ -67,6 +69,20 @@ export function Onboarding({
 
   useEffect(() => {
     writeOnboardingStep(step);
+  }, [step]);
+
+  const attachPanel = useAutoHeight(
+    `${step}:${mode}:${escDemo}:${test.phase}:${showLocalUrl}:${Boolean(brainError)}`,
+    panelRef,
+  );
+  const shownStep = useRef(step);
+  useLayoutEffect(() => {
+    const direction = Math.sign(step - shownStep.current);
+    shownStep.current = step;
+    if (!direction || !panelRef.current) return;
+    Array.from(panelRef.current.children).forEach((child, index) => {
+      riseIn(child, { x: 18 * direction, y: 0, duration: 360, delay: Math.min(index, 5) * 25 });
+    });
   }, [step]);
 
   useEffect(() => {
@@ -224,7 +240,7 @@ export function Onboarding({
   return (
     <dialog
       open
-      ref={panelRef}
+      ref={attachPanel}
       className="onboarding dlb-onboarding"
       aria-modal="true"
       aria-labelledby="onboarding-title"
@@ -326,6 +342,7 @@ export function Onboarding({
             </p>
           ) : null}
           {gatewayHint ? <p className="onboarding-quiet">{gatewayHint}</p> : null}
+          <OnboardingAppearance />
         </>
       ) : null}
 

@@ -44,8 +44,22 @@ const ChatHistoryItem = z.object({
   id: z.string(),
   runId: z.string(),
   agentId: z.string(),
-  role: z.enum(["user", "assistant"]),
+  role: z.enum(["user", "assistant", "tool"]),
   content: z.string(),
+  toolName: z.string().optional(),
+  createdAt: z.string().optional(),
+  endTurn: z.boolean().optional(),
+  nonce: z.string().optional(),
+  durationMs: z.number().optional(),
+  file: z
+    .object({
+      name: z.string(),
+      path: z.string(),
+      sizeBytes: z.number(),
+      mimeType: z.string(),
+      attachmentId: z.string(),
+    })
+    .optional(),
 });
 const Subagent = z.object({
   id: z.string(),
@@ -193,6 +207,7 @@ const Connector = z.object({
   scopes: z.array(z.string()),
   expiresAt: z.string().nullable(),
   connectedAt: z.string(),
+  account: z.string().optional(),
 });
 const McpServer = z.object({
   id: z.string(),
@@ -445,7 +460,18 @@ add({
   path: "/v1/bots/{botId}/history",
   summary: "Read recent chat history",
   params: botId,
-  response: z.object({ items: z.array(ChatHistoryItem) }),
+  query: z.object({
+    limit: z.string().regex(/^\d+$/).optional(),
+    cursor: z.string().optional(),
+  }),
+  response: z.object({ items: z.array(ChatHistoryItem), nextCursor: z.string().optional() }),
+});
+add({
+  method: "delete",
+  path: "/v1/bots/{botId}/history",
+  summary: "Clear a bot's chat history",
+  params: botId,
+  response: Deleted,
 });
 add({
   method: "patch",
@@ -699,6 +725,15 @@ add({
     disconnected: z.boolean(),
     providerRevocation: z.enum(["succeeded", "failed", "skipped"]),
   }),
+});
+add({
+  method: "post",
+  path: "/v1/connectors/token/{service}",
+  summary: "Connect a service with an API token",
+  params: service,
+  body: z.object({ credentials: z.record(z.string(), z.string()) }),
+  response: Connector,
+  status: 201,
 });
 add({
   method: "get",

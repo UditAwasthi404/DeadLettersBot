@@ -13,12 +13,16 @@ import type {
   SensitiveReason,
 } from "@agentos/shared";
 import { needsWatchMode, tierForAction } from "./safety-gates.ts";
+import { HOST_BATCH_LIMIT } from "./host-computer.ts";
 import { type SensitiveObservation, detectSensitiveSurface } from "./sensitive-gate.ts";
 
 export interface PolicyObservation extends SensitiveObservation {
   app?: string;
   permissionLevel?: number;
 }
+
+/** The app, domain, action and tool named by the rule that decided a verdict. */
+export type PolicyScope = Pick<PolicyRule, "app" | "domain" | "action" | "tool">;
 
 export interface PolicyDecision {
   decision: PolicyDecisionKind;
@@ -27,14 +31,21 @@ export interface PolicyDecision {
   sensitiveReason: SensitiveReason | null;
   skipScreenshot: boolean;
   cacheable: boolean;
+  scope?: PolicyScope;
+  expiresAt?: string;
 }
+
+/** ApprovalPolicy plus an optional alias for policyRules. */
+export type ScopedApprovalPolicy = ApprovalPolicy & {
+  rules?: readonly PolicyRule[];
+};
 
 export interface PolicyContext {
   executionMode?: ExecutionMode;
   localMachineAccess?: LocalMachineAccess;
   hostControlEnabled?: boolean;
   rules?: readonly PolicyRule[];
-  approvalPolicy?: ApprovalPolicy;
+  approvalPolicy?: ScopedApprovalPolicy;
   now?: number;
 }
 
@@ -110,7 +121,21 @@ function hostOf(observation: PolicyObservation): string {
 function ruleAlive(rule: PolicyRule, now: number): boolean {
   if (!rule.expiresAt) return true;
   const ts = Date.parse(rule.expiresAt);
-  return Number.isFinite(ts) ? ts >= now : true;
+  return Number.isFinite(ts) ? ts > now : rule.effect === "deny";
+}
+
+function ruleBounds(rule: PolicyRule): Pick<PolicyDecision, "scope" | "expiresAt"> {
+  const scope: PolicyScope = {};
+  if (rule.app) scope.app = rule.app;
+  if (rule.domain) scope.domain = rule.domain;
+  if (rule.action) scope.action = rule.action;
+  if (rule.tool) scope.tool = rule.tool;
+  const bounds: Pick<PolicyDecision, "scope" | "expiresAt"> = {};
+  if (Object.keys(scope).length > 0) bounds.scope = scope;
+  if (rule.expiresAt && Number.isFinite(Date.parse(rule.expiresAt))) {
+    bounds.expiresAt = rule.expiresAt;
+  }
+  return bounds;
 }
 
 function ruleMatches(
@@ -133,8 +158,9 @@ function ruleMatches(
     if (!app.includes(rule.app.toLowerCase())) return false;
   }
   if (rule.domain) {
-    const domain = hostOf(observation);
-    if (!domain.includes(rule.domain.toLowerCase())) return false;
+    const domain = hostOf(observation).replace(/\.$/, "");
+    const scope = rule.domain.trim().toLowerCase().replace(/\.$/, "");
+    if (!scope || (domain !== scope && !domain.endsWith("." + scope))) return false;
   }
   return true;
 }
@@ -265,12 +291,42 @@ export function decideToolPolicy(
   observation: PolicyObservation = {},
   context: PolicyContext = {},
 ): PolicyDecision {
+  if (tool === "HostComputer" && (args.action === "batch" || args.actions !== undefined)) {
+    const steps = args.actions;
+    if (!Array.isArray(steps) || !steps.length || steps.length > HOST_BATCH_LIMIT ||
+      (args.action !== undefined && args.action !== "batch") ||
+      steps.some((step) => !step || typeof step !== "object" || Array.isArray(step) ||
+        typeof step.action !== "string" || step.action === "batch" || step.actions !== undefined)) {
+      return { decision: "deny", tier: 1, reason: "Invalid host batch.", sensitiveReason: null,
+        skipScreenshot: true, cacheable: false };
+    }
+    // A scoped grant on one child never authorizes another child. Apply the
+    // envelope's policy as well, so a rule denying batches still takes priority.
+    const priority = { allow: 0, confirm: 1, pause: 2, deny: 3 };
+    const clock = { ...context, now: context.now ?? Date.now() };
+    const decisions = [{ action: "batch" }, ...steps].map((step) =>
+      decideSingleToolPolicy(tool, step, observation, clock));
+    const strictest = decisions.reduce((a,b) => priority[a.decision] > priority[b.decision] ||
+      (a.decision === b.decision && a.tier >= b.tier) ? a : b);
+    return { ...strictest, cacheable: false, skipScreenshot: decisions.some(d => d.skipScreenshot) };
+  }
+  return decideSingleToolPolicy(tool, args, observation, context);
+}
+
+function decideSingleToolPolicy(
+  tool: string,
+  args: Record<string, unknown>,
+  observation: PolicyObservation,
+  context: PolicyContext,
+): PolicyDecision {
   const classified = classifyToolTier(tool, args, observation);
   const tier = classified.tier;
   const now = context.now ?? Date.now();
-  const rules = [...(context.rules ?? []), ...(context.approvalPolicy?.policyRules ?? [])].filter(
-    (rule) => ruleAlive(rule, now),
-  );
+  const rules = [
+    ...(context.rules ?? []),
+    ...(context.approvalPolicy?.policyRules ?? []),
+    ...(context.approvalPolicy?.rules ?? []),
+  ].filter((rule) => ruleAlive(rule, now));
   const mode = context.executionMode ?? "sandbox";
   const sensitive = detectSensitiveSurface({
     ...observation,
@@ -283,7 +339,8 @@ export function decideToolPolicy(
   });
 
   const matched = rules.filter((rule) => ruleMatches(rule, tool, args, observation, tier));
-  if (matched.some((rule) => rule.effect === "deny")) {
+  const denyRule = matched.find((rule) => rule.effect === "deny");
+  if (denyRule) {
     return {
       decision: "deny",
       tier,
@@ -291,6 +348,7 @@ export function decideToolPolicy(
       sensitiveReason: classified.sensitiveReason,
       skipScreenshot: sensitive.skipScreenshot,
       cacheable: false,
+      ...ruleBounds(denyRule),
     };
   }
 
@@ -305,6 +363,13 @@ export function decideToolPolicy(
     };
   }
 
+  if (tool === "HostComputer" && (context.hostControlEnabled === false || context.localMachineAccess === "never")) {
+    return {
+      decision: "deny", tier, reason: "This computer has not granted host control.",
+      sensitiveReason: classified.sensitiveReason, skipScreenshot: true, cacheable: false,
+    };
+  }
+
   if (tier === 3) {
     return {
       decision: "pause",
@@ -316,7 +381,7 @@ export function decideToolPolicy(
     };
   }
 
-  const allowRule = matched.some((rule) => rule.effect === "allow");
+  const allowRule = matched.find((rule) => rule.effect === "allow");
   const review = autoReviewHit(tool, context.approvalPolicy);
   if (review === "require") {
     return {
@@ -337,27 +402,18 @@ export function decideToolPolicy(
       sensitiveReason: null,
       skipScreenshot: false,
       cacheable: tier <= 1,
+      ...(allowRule ? ruleBounds(allowRule) : {}),
     };
   }
 
   if (tier === 1) {
-    if (mode === "protected_pc" && context.localMachineAccess === "always_confirm") {
+    if (tool === "HostComputer" && mode === "protected_pc" && context.localMachineAccess === "always_confirm") {
       return {
         decision: "confirm",
         tier,
         reason: "Protected PC localMachineAccess is always_confirm.",
         sensitiveReason: null,
         skipScreenshot: false,
-        cacheable: false,
-      };
-    }
-    if (mode === "protected_pc" && context.hostControlEnabled === false) {
-      return {
-        decision: "deny",
-        tier,
-        reason: "Protected PC host control is off.",
-        sensitiveReason: null,
-        skipScreenshot: true,
         cacheable: false,
       };
     }

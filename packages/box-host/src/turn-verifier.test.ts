@@ -205,10 +205,12 @@ describe("verifyTurnCompletion", () => {
       reason: "malformed verifier response",
     });
 
+    let transport: AbortSignal | undefined;
     const slowSession: InferenceSession = {
       providerId: "mock",
       purpose: "summarization",
-      async *streamComplete(): AsyncIterable<InferenceStreamEvent> {
+      async *streamComplete(_messages, _tools, signal): AsyncIterable<InferenceStreamEvent> {
+        transport = signal;
         await new Promise((resolve) => setTimeout(resolve, 120));
         yield { type: "token", delta: '{"done":true}' };
       },
@@ -220,6 +222,7 @@ describe("verifyTurnCompletion", () => {
       toolLog: [],
       timeoutMs: 25,
     });
+    expect(transport?.aborted).toBe(true);
     expect(timedOut).toEqual({
       status: "unavailable",
       reason: "verifier timed out",

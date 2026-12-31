@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePresence } from "../../design/motion.ts";
 import { t } from "../../i18n/index.ts";
 import {
   type SearchableCommand,
@@ -30,11 +31,19 @@ export function CommandPalette({
   openRef.current = open;
   const matches = useMemo(() => searchCommands(commands, query), [commands, query]);
   const selected = Math.min(index, Math.max(0, matches.length - 1));
+  const { mounted, closing } = usePresence(open);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    // Reopening mid-exit starts fresh.
+    if (open) {
+      setQuery("");
+      setIndex(0);
+    }
+  }
 
   const choose = (command: Command) => {
     onOpenChange(false);
-    setQuery("");
-    setIndex(0);
     command.run();
   };
 
@@ -50,11 +59,13 @@ export function CommandPalette({
   }, [listenForShortcut, onOpenChange]);
 
   useEffect(() => {
-    if (!open) {
-      setQuery("");
-      setIndex(0);
-      return;
-    }
+    if (mounted) return;
+    setQuery("");
+    setIndex(0);
+  }, [mounted]);
+
+  useEffect(() => {
+    if (!open) return;
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
@@ -71,10 +82,15 @@ export function CommandPalette({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onOpenChange]);
 
-  if (!open || typeof document === "undefined") return null;
+  if (!mounted || typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="dlb-command-overlay" data-testid="command-palette">
+    <div
+      className="dlb-command-overlay"
+      data-testid="command-palette"
+      data-closing={closing ? "" : undefined}
+      inert={closing}
+    >
       <button
         type="button"
         className="dlb-command-backdrop"
@@ -112,10 +128,13 @@ export function CommandPalette({
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
                 if (!matches.length) return;
-                setIndex(
+                const next =
                   (selected + (event.key === "ArrowDown" ? 1 : -1) + matches.length) %
-                    matches.length,
-                );
+                  matches.length;
+                setIndex(next);
+                document
+                  .getElementById(`dlb-command-option-${next}`)
+                  ?.scrollIntoView?.({ block: "nearest" });
               } else if (event.key === "Enter" && matches[selected]) {
                 event.preventDefault();
                 choose(matches[selected]);

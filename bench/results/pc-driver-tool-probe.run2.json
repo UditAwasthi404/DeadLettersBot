@@ -1,0 +1,87 @@
+{
+  "recordedAt": "2026-12-31T09:46:53.681Z",
+  "note": "Synthetic prompts only. No desktop input. grok-4.3 is a comparison sample and is not a routing fallback.",
+  "keyPresent": true,
+  "samples": {
+    "grok47Lane": {
+      "ok": true,
+      "ms": 15684,
+      "firstUsableMs": 15677,
+      "textChars": 56,
+      "reasoningChars": 0,
+      "tool": null,
+      "action": null,
+      "argKeys": [],
+      "batchActions": [],
+      "typedHello": false,
+      "laneAction": "type",
+      "laneTypedHello": true,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok47Planner": {
+      "ok": true,
+      "ms": 23113,
+      "firstUsableMs": 23113,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": "screenshot",
+      "argKeys": [
+        "action"
+      ],
+      "batchActions": [],
+      "typedHello": false,
+      "laneAction": null,
+      "laneTypedHello": false,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok43PlannerComparison": {
+      "ok": true,
+      "ms": 1014,
+      "firstUsableMs": 1014,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": null,
+      "argKeys": [
+        "actions"
+      ],
+      "batchActions": [
+        "type"
+      ],
+      "typedHello": true,
+      "laneAction": null,
+      "laneTypedHello": false,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.3"
+    }
+  },
+  "wire": [
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 15656
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 23101
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.3",
+      "status": 200,
+      "responseModel": "grok-4.3",
+      "ms": 1005
+    }
+  ],
+  "unintendedHosts": [],
+  "grok47UsableAction": true,
+  "grok47TypedHello": true
+}

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { OAUTH_SERVICES, type OAuthService } from "./oauth-services";
 import { appendFile, writeFile } from "node:fs/promises";
 import { release } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -15,9 +16,16 @@ import {
 } from "electron";
 import WebSocket from "ws";
 import { installCompanionSession } from "./companion-session";
+import { perfLogLine } from "./perf-log";
 import { type CrashKind, formatCrashLine } from "./crash-report";
 import { nativeWindowTokens } from "./design/tokens";
 import { isLibraryRevealPath, registerFileLibraryIpc } from "./file-library-ipc";
+import {
+  approvalKey,
+  incomingApprovalSignal,
+  outgoingApprovalSignal,
+  raiseWindow,
+} from "./approval-attention";
 import { type HostSession, createHostSession } from "./host-session";
 import { registerLibraryIpc } from "./library-ipc";
 import { type LocalMachineAccess, runLocalCommand } from "./local-daemon";
@@ -70,6 +78,18 @@ const pendingLocal = new Map<string, (decision: "allow" | "deny" | "allow_sessio
 let installUpdate: (() => void) | null = null;
 let petWindowRef: PetWindow | null = null;
 let hostSession: HostSession | null = null;
+
+/** Bring the chat window forward so a pending approval is seen at once. */
+function surfaceApproval(key: string, runId: string): void {
+  if (hostSession) hostSession.holdForApproval(key, runId);
+  else raiseWindow(windowRef);
+}
+
+function noteApprovalReply(frame: unknown): void {
+  const signal = outgoingApprovalSignal(frame);
+  if (signal?.kind === "answered") hostSession?.releaseApproval(signal);
+  else if (signal?.kind === "ended") hostSession?.releaseApproval({ runId: signal.runId });
+}
 
 function sendGateway(frame: unknown): boolean {
   if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -203,6 +223,7 @@ function createWindow(): BrowserWindow {
           : { frame: false }),
     webPreferences: {
       preload: join(__dirname, "preload.js"),
+      additionalArguments: win32 && !chrome.transparent ? ["--agentos-native-caption"] : [],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -397,6 +418,7 @@ function openSocket(generation: number): void {
   socket.on("close", () => {
     if (generation !== connectionGeneration) return;
     sendStatus("disconnected");
+    hostSession?.onGatewayLost();
     if (!authRejected) scheduleReconnect(generation);
   });
   socket.on("error", (err) => {
@@ -412,6 +434,9 @@ function openSocket(generation: number): void {
       }
       hostSession?.onGatewayFrame(frame);
       if (frame.type === "hostComputerRequest") return;
+      const approval = incomingApprovalSignal(frame);
+      if (approval?.kind === "ask") surfaceApproval(approval.key, approval.runId);
+      else if (approval?.kind === "ended") hostSession?.releaseApproval({ runId: approval.runId });
       petWindowRef?.publishAgentFrame(frame as Record<string, unknown>);
       windowRef?.webContents.send("gateway:frame", frame);
     } catch {
@@ -455,8 +480,13 @@ async function handleLocalExecRequest(frame: LocalExecRequest): Promise<void> {
         clearTimeout(timer);
         resolve(choice);
       });
+      surfaceApproval(approvalKey(frame.runId, frame.actionId), frame.runId);
       petWindowRef?.publishLocalApproval(frame);
       windowRef?.webContents.send("local:execRequest", frame);
+    });
+    hostSession?.releaseApproval({
+      key: approvalKey(frame.runId, frame.actionId),
+      runId: frame.runId,
     });
     if (decision === "deny") {
       localResult(frame.runId, frame.actionId, "", "local execution blocked", 1);
@@ -503,6 +533,9 @@ ipcMain.handle(
     if (cleaned) headers.Authorization = `Bearer ${cleaned}`;
     const response = await fetch(new URL(request.path, gatewayBase), {
       method: request.method ?? "GET",
+      ...(request.path.startsWith("/v1/live/") ? {
+        signal: AbortSignal.timeout(request.path === "/v1/live/guide" ? 32000 : 10000),
+      } : {}),
       headers,
       body: request.body === undefined ? undefined : JSON.stringify(request.body),
     });
@@ -571,6 +604,7 @@ ipcMain.handle("gateway:restore", async () => readSession());
 
 ipcMain.handle("gateway:send", (_event, frame: unknown) => {
   if (!socket || socket.readyState !== WebSocket.OPEN) throw new Error("gateway is not connected");
+  noteApprovalReply(frame);
   socket.send(JSON.stringify(frame));
 });
 function stopVnc(): void {
@@ -870,9 +904,8 @@ ipcMain.handle("crash:write", (event, payload: unknown) => {
 });
 
 ipcMain.handle("perf:append", async (_event, value: unknown) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const line = `${JSON.stringify(value)}\n`;
-  if (line.length > 32_000) return;
+  const line = perfLogLine(value);
+  if (!line) return;
   await appendFile(join(app.getPath("userData"), "runs.jsonl"), line, "utf8");
 });
 
@@ -890,9 +923,9 @@ ipcMain.handle(
     _event,
     baseUrl: string,
     token: string,
-    service: "gmail" | "google-calendar" | "google-drive" | "microsoft" | "salesforce",
+    service: OAuthService,
   ) => {
-    if (!["gmail", "google-calendar", "google-drive", "microsoft", "salesforce"].includes(service))
+    if (!OAUTH_SERVICES.includes(service))
       throw new Error("unsupported connector");
     const base = new URL(baseUrl);
     const response = await fetch(new URL(`/v1/connectors/oauth/start/${service}`, base.origin), {
@@ -900,8 +933,14 @@ ipcMain.handle(
       redirect: "manual",
     });
     const destination = response.headers.get("location");
-    if (response.status < 300 || response.status >= 400 || !destination)
-      throw new Error(`OAuth start failed: HTTP ${response.status}`);
+    if (response.status < 300 || response.status >= 400 || !destination) {
+      const failure = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      throw new Error(
+        typeof failure?.error === "string"
+          ? failure.error
+          : `OAuth start failed: HTTP ${response.status}`,
+      );
+    }
     const oauthUrl = new URL(destination);
     if (!allowedOAuthHost(oauthUrl)) throw new Error("OAuth provider returned an unexpected URL");
     await shell.openExternal(oauthUrl.toString());
@@ -955,7 +994,15 @@ app.whenReady().then(async () => {
     sendFrame: (frame) => {
       if (!socket || socket.readyState !== WebSocket.OPEN)
         throw new Error("gateway is not connected");
+      noteApprovalReply(frame);
       socket.send(JSON.stringify(frame));
+      // Close the matching prompt in the chat window.
+      const reply = frame as Record<string, unknown>;
+      if (reply.type === "approve" && outgoingApprovalSignal(frame)?.kind === "answered")
+        windowRef?.webContents.send("gateway:frame", {
+          ...reply,
+          type: "approvalResolved",
+        });
     },
     addAttachment: async (agentId, file) => {
       if (!gatewayBase || !bearerToken) throw new Error("gateway is not connected");
@@ -993,6 +1040,12 @@ app.whenReady().then(async () => {
       const resolve = pendingLocal.get(`${frame.runId}:${frame.actionId}`);
       pendingLocal.delete(`${frame.runId}:${frame.actionId}`);
       resolve?.(decision);
+      windowRef?.webContents.send("gateway:frame", {
+        type: "approvalResolved",
+        runId: frame.runId,
+        actionId: frame.actionId,
+        local: true,
+      });
     },
   });
   // Updates are published by the tag-triggered workflow for the configured GitHub repository.

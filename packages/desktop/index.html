@@ -11,11 +11,24 @@
     <title>Kitty</title>
     <style>
       html, body, #root { background: transparent !important; background-color: transparent !important; }
+      html[data-look="frosted"],
+      html[data-look="frosted"] body,
+      html[data-look="frosted"] #root {
+        background: #2b2b2b !important;
+        background-color: #2b2b2b !important;
+      }
+      html[data-look="obsidian"],
+      html[data-look="obsidian"] body,
+      html[data-look="obsidian"] #root {
+        background: #111111 !important;
+        background-color: #111111 !important;
+      }
     </style>
     <script>
       (function () {
         try {
-          var theme = localStorage.getItem("agentos:theme");
+          var softLook = !localStorage.getItem("agentos:look-soft-migrated");
+          var theme = softLook ? "dark" : localStorage.getItem("agentos:theme");
           if (theme !== "light" && theme !== "dark") theme = "dark";
           document.documentElement.dataset.theme = theme;
           document.documentElement.style.colorScheme = theme;
@@ -48,6 +61,29 @@
                 : "deadletter";
           }
           document.documentElement.dataset.brandTheme = brand;
+          var look = softLook ? "obsidian" : localStorage.getItem("agentos:look");
+          if (look !== "obsidian" && look !== "frosted" && look !== "night-mail" && look !== "classic") {
+            var nightMailRaw = localStorage.getItem("agentos:night-mail");
+            var nightMailOn = false;
+            try {
+              var nightMail = nightMailRaw ? JSON.parse(nightMailRaw) : null;
+              nightMailOn = Boolean(nightMail && nightMail.enabled && nightMail.install === "existing");
+            } catch (ignore) {}
+            if (nightMailOn) look = "night-mail";
+            else if (localStorage.getItem("agentos:brand-theme")) look = "classic";
+            else {
+              var existing = false;
+              for (var i = 0; i < localStorage.length; i += 1) {
+                var key = localStorage.key(i);
+                if (key && key !== "agentos:look" && key !== "agentos:night-mail" && (key.indexOf("agentos:") === 0 || key.indexOf("dlb:") === 0)) {
+                  existing = true;
+                  break;
+                }
+              }
+              look = existing ? "frosted" : "obsidian";
+            }
+          }
+          document.documentElement.dataset.look = look;
           var palette = localStorage.getItem("agentos:palette");
           document.documentElement.dataset.palette =
             palette && localStorage.getItem("agentos:palette-monochrome-migrated") ? palette : "monochrome";
@@ -55,6 +91,7 @@
           document.documentElement.dataset.theme = "dark";
           document.documentElement.dataset.glass = "on";
           document.documentElement.dataset.brandTheme = "deadletter";
+          document.documentElement.dataset.look = "obsidian";
         }
       })();
     </script>

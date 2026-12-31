@@ -1,3 +1,5 @@
+import { LiveKitty } from "../../pet/LiveKitty.tsx";
+
 export const CHAT_STARTER_PROMPTS = [
   "Organize my Downloads folder",
   "Check my system health",
@@ -8,19 +10,32 @@ export const CHAT_STARTER_PROMPTS = [
 type ChatEmptyStateProps = {
   botName?: string;
   disabled?: boolean;
+  /** Signed in, but the account has no bot yet. */
+  needsBot?: boolean;
   onPick: (prompt: string) => void;
 };
 
-export function ChatEmptyState({ botName, disabled = false, onPick }: ChatEmptyStateProps) {
+export function ChatEmptyState({ botName, disabled = false, needsBot = false, onPick }: ChatEmptyStateProps) {
   return (
     <div className={`dlb-chat-empty${disabled ? " is-offline" : ""}`} data-testid="chat-empty">
+      <span className="obs-empty-mark" aria-hidden="true">
+        <LiveKitty mood="idle" size={56} />
+      </span>
       <p className="dlb-chat-empty-kicker">
-        {disabled ? "Workspace offline" : "Ready when you are"}
+        {needsBot ? "No bots yet" : disabled ? "Workspace offline" : "Ready when you are"}
       </p>
-      <h1>{disabled ? "Connect a workspace to begin" : "What should we take care of?"}</h1>
+      <h1>
+        {needsBot
+          ? "Create your first bot"
+          : disabled
+            ? "Connect a workspace to begin"
+            : "What should we take care of?"}
+      </h1>
       <p>
-        {disabled
-          ? "Open the account menu and point this app at your gateway. Chat, files, and the computer show up once that connection is live."
+        {needsBot
+          ? "Use the + button on the left to add a bot. Each bot keeps one ongoing conversation with you."
+          : disabled
+          ? "Open Settings and connect this app to your gateway. Chat, files, and the computer show up once that connection is live."
           : botName
             ? `${botName} can tidy files, check this computer, and draft a note. Pick a starter or type your own.`
             : "Pick a starter or type your own. Your bot can browse, click, and handle the busywork."}

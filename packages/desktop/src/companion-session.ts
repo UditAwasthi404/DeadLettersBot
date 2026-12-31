@@ -11,8 +11,10 @@ const KEYS = [
   "agentos:brand-theme",
   "agentos:palette",
   "agentos:palette-monochrome-migrated",
+  "agentos:kitty-color",
   "agentos:companion-mark",
   "agentos:special-edition-snapshot",
+  "agentos:night-mail",
 ];
 
 type Snapshot = Record<string, string>;

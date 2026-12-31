@@ -1,0 +1,13 @@
+{
+  "recordedAt": "2026-12-31T15:21:16.523Z",
+  "ok": true,
+  "audio": true,
+  "transcriptHasLemon": true,
+  "transcriptHasCameraCue": true,
+  "interrupted": false,
+  "complete": true,
+  "transcriptIds": 8,
+  "ms": 15357,
+  "mediaLogged": false,
+  "note": "Synthetic combined frame. Continuous question. Not a physical camera trial."
+}

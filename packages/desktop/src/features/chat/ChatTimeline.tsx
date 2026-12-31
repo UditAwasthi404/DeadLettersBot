@@ -11,6 +11,7 @@ export type ChatTimelineProps = {
   botId: string;
   baseUrl: string;
   token: string;
+  mood?: import("../../pet/types.ts").PetMood;
   workingLabel?: string;
   activeRunId?: string;
   turnDurationMs?: number;

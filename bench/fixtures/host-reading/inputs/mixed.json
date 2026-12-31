@@ -1,0 +1,1026 @@
+{
+  "group": "mixed",
+  "screens": [
+    {
+      "id": "ml-form",
+      "description": "Multilingual form",
+      "input": {
+        "dom": {
+          "cells": [
+            {
+              "text": "नाम",
+              "source": "dom",
+              "left": 40,
+              "top": 150,
+              "w": 140,
+              "h": 18
+            },
+            {
+              "text": "उदित शर्मा",
+              "source": "dom",
+              "left": 260,
+              "top": 150,
+              "w": 80,
+              "h": 18
+            },
+            {
+              "text": "住所",
+              "source": "dom",
+              "left": 40,
+              "top": 184,
+              "w": 140,
+              "h": 18
+            },
+            {
+              "text": "東京都千代田区丸の内1-9-1",
+              "source": "dom",
+              "left": 260,
+              "top": 184,
+              "w": 190,
+              "h": 18
+            },
+            {
+              "text": "Сумма",
+              "source": "dom",
+              "left": 40,
+              "top": 218,
+              "w": 140,
+              "h": 18
+            },
+            {
+              "text": "−1 250,50 ₽",
+              "source": "dom",
+              "left": 260,
+              "top": 218,
+              "w": 88,
+              "h": 18
+            },
+            {
+              "text": "المبلغ",
+              "source": "dom",
+              "left": 40,
+              "top": 252,
+              "w": 140,
+              "h": 18
+            },
+            {
+              "text": "٣٥٠٫٠٠ ر.س",
+              "source": "dom",
+              "left": 260,
+              "top": 252,
+              "w": 80,
+              "h": 18
+            },
+            {
+              "text": "می‌خواهم",
+              "source": "dom",
+              "left": 40,
+              "top": 286,
+              "w": 140,
+              "h": 18
+            },
+            {
+              "text": "کتاب‌ها",
+              "source": "dom",
+              "left": 260,
+              "top": 286,
+              "w": 56,
+              "h": 18
+            },
+            {
+              "text": "Grüße",
+              "source": "dom",
+              "left": 40,
+              "top": 320,
+              "w": 140,
+              "h": 18
+            },
+            {
+              "text": "Ça va? ¡Sí!",
+              "source": "dom",
+              "left": 260,
+              "top": 320,
+              "w": 88,
+              "h": 18
+            }
+          ],
+          "status": "complete",
+          "viewport": {
+            "left": 0,
+            "top": 120,
+            "w": 1600,
+            "h": 900
+          }
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "GruBe",
+              "source": "ocr",
+              "left": 43,
+              "top": 322,
+              "w": 40,
+              "h": 13
+            },
+            {
+              "text": "Ca va? iSi!",
+              "source": "ocr",
+              "left": 261,
+              "top": 323,
+              "w": 88,
+              "h": 13
+            },
+            {
+              "text": "CyMMa",
+              "source": "ocr",
+              "left": 40,
+              "top": 220,
+              "w": 40,
+              "h": 13
+            },
+            {
+              "text": "-1 250,50 P",
+              "source": "ocr",
+              "left": 263,
+              "top": 222,
+              "w": 88,
+              "h": 13
+            }
+          ],
+          "status": "complete"
+        }
+      },
+      "crossCheck": true,
+      "reread": [
+        {
+          "text": "−1 250,50 ₽",
+          "source": "ocr",
+          "left": 261,
+          "top": 221,
+          "w": 88,
+          "h": 13
+        }
+      ]
+    },
+    {
+      "id": "ml-long",
+      "description": "Long multilingual log over 3600 characters",
+      "input": {
+        "uia": {
+          "cells": [
+            {
+              "text": "注文番号 00000 — livraison confirmée pour l'entrepôt nº 0",
+              "source": "uia",
+              "left": 20,
+              "top": 20,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00001 — livraison confirmée pour l'entrepôt nº 1",
+              "source": "uia",
+              "left": 20,
+              "top": 40,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00002 — livraison confirmée pour l'entrepôt nº 2",
+              "source": "uia",
+              "left": 20,
+              "top": 60,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00003 — livraison confirmée pour l'entrepôt nº 3",
+              "source": "uia",
+              "left": 20,
+              "top": 80,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00004 — livraison confirmée pour l'entrepôt nº 4",
+              "source": "uia",
+              "left": 20,
+              "top": 100,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00005 — livraison confirmée pour l'entrepôt nº 5",
+              "source": "uia",
+              "left": 20,
+              "top": 120,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00006 — livraison confirmée pour l'entrepôt nº 6",
+              "source": "uia",
+              "left": 20,
+              "top": 140,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00007 — livraison confirmée pour l'entrepôt nº 7",
+              "source": "uia",
+              "left": 20,
+              "top": 160,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00008 — livraison confirmée pour l'entrepôt nº 8",
+              "source": "uia",
+              "left": 20,
+              "top": 180,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00009 — livraison confirmée pour l'entrepôt nº 9",
+              "source": "uia",
+              "left": 20,
+              "top": 200,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00010 — livraison confirmée pour l'entrepôt nº 10",
+              "source": "uia",
+              "left": 20,
+              "top": 220,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00011 — livraison confirmée pour l'entrepôt nº 11",
+              "source": "uia",
+              "left": 20,
+              "top": 240,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00012 — livraison confirmée pour l'entrepôt nº 12",
+              "source": "uia",
+              "left": 20,
+              "top": 260,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00013 — livraison confirmée pour l'entrepôt nº 13",
+              "source": "uia",
+              "left": 20,
+              "top": 280,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00014 — livraison confirmée pour l'entrepôt nº 14",
+              "source": "uia",
+              "left": 20,
+              "top": 300,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00015 — livraison confirmée pour l'entrepôt nº 15",
+              "source": "uia",
+              "left": 20,
+              "top": 320,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00016 — livraison confirmée pour l'entrepôt nº 16",
+              "source": "uia",
+              "left": 20,
+              "top": 340,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00017 — livraison confirmée pour l'entrepôt nº 0",
+              "source": "uia",
+              "left": 20,
+              "top": 360,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00018 — livraison confirmée pour l'entrepôt nº 1",
+              "source": "uia",
+              "left": 20,
+              "top": 380,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00019 — livraison confirmée pour l'entrepôt nº 2",
+              "source": "uia",
+              "left": 20,
+              "top": 400,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00020 — livraison confirmée pour l'entrepôt nº 3",
+              "source": "uia",
+              "left": 20,
+              "top": 420,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00021 — livraison confirmée pour l'entrepôt nº 4",
+              "source": "uia",
+              "left": 20,
+              "top": 440,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00022 — livraison confirmée pour l'entrepôt nº 5",
+              "source": "uia",
+              "left": 20,
+              "top": 460,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00023 — livraison confirmée pour l'entrepôt nº 6",
+              "source": "uia",
+              "left": 20,
+              "top": 480,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00024 — livraison confirmée pour l'entrepôt nº 7",
+              "source": "uia",
+              "left": 20,
+              "top": 500,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00025 — livraison confirmée pour l'entrepôt nº 8",
+              "source": "uia",
+              "left": 20,
+              "top": 520,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00026 — livraison confirmée pour l'entrepôt nº 9",
+              "source": "uia",
+              "left": 20,
+              "top": 540,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00027 — livraison confirmée pour l'entrepôt nº 10",
+              "source": "uia",
+              "left": 20,
+              "top": 560,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00028 — livraison confirmée pour l'entrepôt nº 11",
+              "source": "uia",
+              "left": 20,
+              "top": 580,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00029 — livraison confirmée pour l'entrepôt nº 12",
+              "source": "uia",
+              "left": 20,
+              "top": 600,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00030 — livraison confirmée pour l'entrepôt nº 13",
+              "source": "uia",
+              "left": 20,
+              "top": 620,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00031 — livraison confirmée pour l'entrepôt nº 14",
+              "source": "uia",
+              "left": 20,
+              "top": 640,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00032 — livraison confirmée pour l'entrepôt nº 15",
+              "source": "uia",
+              "left": 20,
+              "top": 660,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00033 — livraison confirmée pour l'entrepôt nº 16",
+              "source": "uia",
+              "left": 20,
+              "top": 680,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00034 — livraison confirmée pour l'entrepôt nº 0",
+              "source": "uia",
+              "left": 20,
+              "top": 700,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00035 — livraison confirmée pour l'entrepôt nº 1",
+              "source": "uia",
+              "left": 20,
+              "top": 720,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00036 — livraison confirmée pour l'entrepôt nº 2",
+              "source": "uia",
+              "left": 20,
+              "top": 740,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00037 — livraison confirmée pour l'entrepôt nº 3",
+              "source": "uia",
+              "left": 20,
+              "top": 760,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00038 — livraison confirmée pour l'entrepôt nº 4",
+              "source": "uia",
+              "left": 20,
+              "top": 780,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00039 — livraison confirmée pour l'entrepôt nº 5",
+              "source": "uia",
+              "left": 20,
+              "top": 800,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00040 — livraison confirmée pour l'entrepôt nº 6",
+              "source": "uia",
+              "left": 20,
+              "top": 820,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00041 — livraison confirmée pour l'entrepôt nº 7",
+              "source": "uia",
+              "left": 20,
+              "top": 840,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00042 — livraison confirmée pour l'entrepôt nº 8",
+              "source": "uia",
+              "left": 20,
+              "top": 860,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00043 — livraison confirmée pour l'entrepôt nº 9",
+              "source": "uia",
+              "left": 20,
+              "top": 880,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00044 — livraison confirmée pour l'entrepôt nº 10",
+              "source": "uia",
+              "left": 20,
+              "top": 900,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00045 — livraison confirmée pour l'entrepôt nº 11",
+              "source": "uia",
+              "left": 20,
+              "top": 920,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00046 — livraison confirmée pour l'entrepôt nº 12",
+              "source": "uia",
+              "left": 20,
+              "top": 940,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00047 — livraison confirmée pour l'entrepôt nº 13",
+              "source": "uia",
+              "left": 20,
+              "top": 960,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00048 — livraison confirmée pour l'entrepôt nº 14",
+              "source": "uia",
+              "left": 20,
+              "top": 980,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00049 — livraison confirmée pour l'entrepôt nº 15",
+              "source": "uia",
+              "left": 20,
+              "top": 1000,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00050 — livraison confirmée pour l'entrepôt nº 16",
+              "source": "uia",
+              "left": 20,
+              "top": 1020,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00051 — livraison confirmée pour l'entrepôt nº 0",
+              "source": "uia",
+              "left": 20,
+              "top": 1040,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00052 — livraison confirmée pour l'entrepôt nº 1",
+              "source": "uia",
+              "left": 20,
+              "top": 1060,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00053 — livraison confirmée pour l'entrepôt nº 2",
+              "source": "uia",
+              "left": 20,
+              "top": 1080,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00054 — livraison confirmée pour l'entrepôt nº 3",
+              "source": "uia",
+              "left": 20,
+              "top": 1100,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00055 — livraison confirmée pour l'entrepôt nº 4",
+              "source": "uia",
+              "left": 20,
+              "top": 1120,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00056 — livraison confirmée pour l'entrepôt nº 5",
+              "source": "uia",
+              "left": 20,
+              "top": 1140,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00057 — livraison confirmée pour l'entrepôt nº 6",
+              "source": "uia",
+              "left": 20,
+              "top": 1160,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00058 — livraison confirmée pour l'entrepôt nº 7",
+              "source": "uia",
+              "left": 20,
+              "top": 1180,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00059 — livraison confirmée pour l'entrepôt nº 8",
+              "source": "uia",
+              "left": 20,
+              "top": 1200,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00060 — livraison confirmée pour l'entrepôt nº 9",
+              "source": "uia",
+              "left": 20,
+              "top": 1220,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00061 — livraison confirmée pour l'entrepôt nº 10",
+              "source": "uia",
+              "left": 20,
+              "top": 1240,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00062 — livraison confirmée pour l'entrepôt nº 11",
+              "source": "uia",
+              "left": 20,
+              "top": 1260,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00063 — livraison confirmée pour l'entrepôt nº 12",
+              "source": "uia",
+              "left": 20,
+              "top": 1280,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00064 — livraison confirmée pour l'entrepôt nº 13",
+              "source": "uia",
+              "left": 20,
+              "top": 1300,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00065 — livraison confirmée pour l'entrepôt nº 14",
+              "source": "uia",
+              "left": 20,
+              "top": 1320,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00066 — livraison confirmée pour l'entrepôt nº 15",
+              "source": "uia",
+              "left": 20,
+              "top": 1340,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00067 — livraison confirmée pour l'entrepôt nº 16",
+              "source": "uia",
+              "left": 20,
+              "top": 1360,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00068 — livraison confirmée pour l'entrepôt nº 0",
+              "source": "uia",
+              "left": 20,
+              "top": 1380,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00069 — livraison confirmée pour l'entrepôt nº 1",
+              "source": "uia",
+              "left": 20,
+              "top": 1400,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00070 — livraison confirmée pour l'entrepôt nº 2",
+              "source": "uia",
+              "left": 20,
+              "top": 1420,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00071 — livraison confirmée pour l'entrepôt nº 3",
+              "source": "uia",
+              "left": 20,
+              "top": 1440,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00072 — livraison confirmée pour l'entrepôt nº 4",
+              "source": "uia",
+              "left": 20,
+              "top": 1460,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00073 — livraison confirmée pour l'entrepôt nº 5",
+              "source": "uia",
+              "left": 20,
+              "top": 1480,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00074 — livraison confirmée pour l'entrepôt nº 6",
+              "source": "uia",
+              "left": 20,
+              "top": 1500,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00075 — livraison confirmée pour l'entrepôt nº 7",
+              "source": "uia",
+              "left": 20,
+              "top": 1520,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00076 — livraison confirmée pour l'entrepôt nº 8",
+              "source": "uia",
+              "left": 20,
+              "top": 1540,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00077 — livraison confirmée pour l'entrepôt nº 9",
+              "source": "uia",
+              "left": 20,
+              "top": 1560,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00078 — livraison confirmée pour l'entrepôt nº 10",
+              "source": "uia",
+              "left": 20,
+              "top": 1580,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00079 — livraison confirmée pour l'entrepôt nº 11",
+              "source": "uia",
+              "left": 20,
+              "top": 1600,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00080 — livraison confirmée pour l'entrepôt nº 12",
+              "source": "uia",
+              "left": 20,
+              "top": 1620,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00081 — livraison confirmée pour l'entrepôt nº 13",
+              "source": "uia",
+              "left": 20,
+              "top": 1640,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00082 — livraison confirmée pour l'entrepôt nº 14",
+              "source": "uia",
+              "left": 20,
+              "top": 1660,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00083 — livraison confirmée pour l'entrepôt nº 15",
+              "source": "uia",
+              "left": 20,
+              "top": 1680,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "注文番号 00084 — livraison confirmée pour l'entrepôt nº 16",
+              "source": "uia",
+              "left": 20,
+              "top": 1700,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Заказ 00085 — livraison confirmée pour l'entrepôt nº 0",
+              "source": "uia",
+              "left": 20,
+              "top": 1720,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "आदेश 00086 — livraison confirmée pour l'entrepôt nº 1",
+              "source": "uia",
+              "left": 20,
+              "top": 1740,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Παραγγελία 00087 — livraison confirmée pour l'entrepôt nº 2",
+              "source": "uia",
+              "left": 20,
+              "top": 1760,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "주문 00088 — livraison confirmée pour l'entrepôt nº 3",
+              "source": "uia",
+              "left": 20,
+              "top": 1780,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            },
+            {
+              "text": "Bestellung 00089 — livraison confirmée pour l'entrepôt nº 4",
+              "source": "uia",
+              "left": 20,
+              "top": 1800,
+              "w": 700,
+              "h": 18,
+              "role": "Text"
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    },
+    {
+      "id": "ml-canvas",
+      "description": "Mixed script on a canvas",
+      "input": {
+        "uia": {
+          "cells": [],
+          "status": "empty"
+        },
+        "ocr": {
+          "cells": [
+            {
+              "text": "合計",
+              "source": "ocr",
+              "left": 100,
+              "top": 100,
+              "w": 30,
+              "h": 16
+            },
+            {
+              "text": "¥12,800",
+              "source": "ocr",
+              "left": 300,
+              "top": 102,
+              "w": 56,
+              "h": 13
+            },
+            {
+              "text": "Ω",
+              "source": "ocr",
+              "left": 100,
+              "top": 140,
+              "w": 8,
+              "h": 14
+            }
+          ],
+          "status": "complete"
+        }
+      }
+    }
+  ]
+}

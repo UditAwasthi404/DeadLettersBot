@@ -16,7 +16,7 @@ export interface ProviderCapabilities {
   streaming: boolean;
 }
 
-export type ReasoningEffort = "none" | "low" | "medium" | "high";
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh";
 
 export interface ProviderSpec {
   id: string;
@@ -72,6 +72,8 @@ export const PROVIDER_IDS = [
   "together",
   "fireworks",
   "mock",
+  "colab-fast",
+  "colab",
 ] as const;
 
 const ALIASES: Record<string, string> = {
@@ -84,6 +86,7 @@ const ALIASES: Record<string, string> = {
   "openai-compat": "openai-compatible",
   "together-ai": "together",
   "fireworks-ai": "fireworks",
+  colab: "colab-fast",
 };
 
 interface ProviderDefaults {
@@ -268,6 +271,17 @@ const DEFAULTS: Record<string, ProviderDefaults> = {
     modelEnv: "MOCK_MODEL",
     baseEnv: "MOCK_BASE_URL",
   },
+  "colab-fast": {
+    main: "RadixArk/Qwen4-35B-A3B-NVFP4",
+    executor: "RadixArk/Qwen4-35B-A3B-NVFP4",
+    summary: "RadixArk/Qwen4-35B-A3B-NVFP4",
+    wire: "chat",
+    keyEnv: ["COLAB_FAST_API_KEY"],
+    requiresKey: true,
+    modelEnv: "COLAB_FAST_MODEL",
+    executorEnv: "COLAB_FAST_MODEL",
+    baseEnv: "COLAB_FAST_BASE_URL",
+  },
 };
 
 export function canonicalProviderId(name: string): string | null {
@@ -317,6 +331,9 @@ export function providerIsAvailable(name: string, env: Env = process.env): boole
   }
   if (id === "openai-compatible") {
     return Boolean(read(env, "OPENAI_COMPATIBLE_BASE_URL") || read(env, "INFERENCE_BASE_URL"));
+  }
+  if (id === "colab-fast") {
+    return Boolean(read(env, "COLAB_FAST_BASE_URL") && read(env, "COLAB_FAST_API_KEY"));
   }
   return Boolean(providerSpecificKey(id, env));
 }
@@ -380,7 +397,8 @@ function withV1(baseURL: string): string {
   return `${trimmed}/v1`;
 }
 
-function defaultVision(id: string, model: string, env: Env): boolean {
+/** Keep offline preflight and the wire session on the same capability rules. */
+export function defaultVision(id: string, model: string, env: Env): boolean {
   if (read(env, "INFERENCE_VISION") === "0") return false;
   if (read(env, "INFERENCE_VISION") === "1") return true;
   if (id === "mock") return false;
@@ -404,7 +422,10 @@ function readReasoningEffort(
   fallback?: ReasoningEffort,
 ): ReasoningEffort | undefined {
   const raw = firstSet(env, names).toLowerCase();
-  if (raw === "none" || raw === "low" || raw === "medium" || raw === "high") return raw;
+  if (raw === "off") return "none";
+  if (raw === "none" || raw === "low" || raw === "medium" || raw === "high" || raw === "xhigh") {
+    return raw;
+  }
   return fallback;
 }
 
@@ -434,14 +455,19 @@ export function resolveProviderSpec(
         read(env, defaults.modelEnv) ||
         (purpose === "summarization" ? defaults.summary : defaults.main);
   let baseURL = options?.baseURL?.trim() || read(env, defaults.baseEnv) || defaults.baseURL;
-  if (id === "ollama" && baseURL) baseURL = withV1(baseURL);
+  if ((id === "ollama" || id === "colab-fast") && baseURL) baseURL = withV1(baseURL);
+  if (id === "colab-fast" && !baseURL) {
+    throw new ProviderConfigError(
+      'Provider "colab-fast" needs the session base URL from the Colab notebook. Set COLAB_FAST_BASE_URL.',
+    );
+  }
   if (id === "openai-compatible" && !baseURL) {
     throw new ProviderConfigError(
       'Provider "openai-compatible" needs a base URL. Set OPENAI_COMPATIBLE_BASE_URL or INFERENCE_BASE_URL, for example http://127.0.0.1:11434/v1 (Ollama) or http://127.0.0.1:1234/v1 (LM Studio).',
     );
   }
   const apiKey = firstSet(env, defaults.keyEnv);
-  const local = Boolean(baseURL && isLoopbackBaseUrl(baseURL));
+  const local = id !== "colab-fast" && Boolean(baseURL && isLoopbackBaseUrl(baseURL));
   const requiresKey = defaults.requiresKey && !local;
   if (requiresKey && !apiKey) throw new MissingApiKeyError(id, defaults.keyEnv);
   const prefix = id.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
@@ -458,14 +484,20 @@ export function resolveProviderSpec(
   const lowerModel = model.toLowerCase();
   const supportsReasoningEffort =
     !lowerModel.includes("non-reasoning") && !/^grok-4\.20\b/.test(lowerModel);
+  // grok-4.7 rejects reasoning_effort "none" with HTTP 400. Omitting the field is accepted.
+  const rejectsReasoningNone = id === "xai" && /^grok-4\.7\b/.test(lowerModel);
   const cheapXai = id === "xai" && (purpose === "executor" || purpose === "summarization");
-  const reasoningEffort = !supportsReasoningEffort
+  const requestedEffort = !supportsReasoningEffort
     ? undefined
-    : readReasoningEffort(
-        env,
-        [`${prefix}_REASONING_EFFORT`, "INFERENCE_REASONING_EFFORT"],
-        id === "nvidia" ? "low" : cheapXai ? "none" : undefined,
-      );
+    : id === "colab-fast"
+      ? readReasoningEffort(env, ["COLAB_FAST_REASONING_EFFORT"], "none")
+      : readReasoningEffort(
+          env,
+          [`${prefix}_REASONING_EFFORT`, "INFERENCE_REASONING_EFFORT"],
+          id === "nvidia" ? "low" : cheapXai ? "none" : undefined,
+        );
+  const reasoningEffort =
+    rejectsReasoningNone && requestedEffort === "none" ? undefined : requestedEffort;
   const headers =
     id === "openrouter"
       ? { "HTTP-Referer": "https://agentos.local", "X-Title": "AgentOS" }

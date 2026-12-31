@@ -1,0 +1,264 @@
+{
+  "group": "mixed",
+  "screens": [
+    {
+      "id": "ml-form",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "ml-form.1",
+          "row": 0,
+          "column": 0,
+          "text": "नाम",
+          "visibleRange": {
+            "start": 0,
+            "end": 3,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.2",
+          "row": 0,
+          "column": 1,
+          "text": "उदित शर्मा",
+          "visibleRange": {
+            "start": 0,
+            "end": 10,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.3",
+          "row": 1,
+          "column": 0,
+          "text": "住所",
+          "visibleRange": {
+            "start": 0,
+            "end": 2,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.4",
+          "row": 1,
+          "column": 1,
+          "text": "東京都千代田区丸の内1-9-1",
+          "visibleRange": {
+            "start": 0,
+            "end": 15,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.5",
+          "row": 2,
+          "column": 0,
+          "text": "Сумма",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.6",
+          "row": 2,
+          "column": 1,
+          "text": "−1 250,50 ₽",
+          "visibleRange": {
+            "start": 0,
+            "end": 11,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.7",
+          "row": 3,
+          "column": 0,
+          "text": "المبلغ",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.8",
+          "row": 3,
+          "column": 1,
+          "text": "٣٥٠٫٠٠ ر.س",
+          "visibleRange": {
+            "start": 0,
+            "end": 10,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.9",
+          "row": 4,
+          "column": 0,
+          "text": "می‌خواهم",
+          "visibleRange": {
+            "start": 0,
+            "end": 8,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.10",
+          "row": 4,
+          "column": 1,
+          "text": "کتاب‌ها",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.11",
+          "row": 5,
+          "column": 0,
+          "text": "Grüße",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-form.12",
+          "row": 5,
+          "column": 1,
+          "text": "Ça va? ¡Sí!",
+          "visibleRange": {
+            "start": 0,
+            "end": 11,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        }
+      ]
+    },
+    {
+      "id": "ml-long",
+      "coverage": "partially_read",
+      "fields": [
+        {
+          "id": "ml-long.1",
+          "row": 0,
+          "column": 0,
+          "text": "注文番号 00000 — livraison confirmée pour l'entrepôt nº 0",
+          "visibleRange": {
+            "start": 0,
+            "end": 53,
+            "clipped": false
+          },
+          "tags": ["mixed-language", "long-page"]
+        },
+        {
+          "id": "ml-long.2",
+          "row": 1,
+          "column": 0,
+          "text": "Заказ 00001 — livraison confirmée pour l'entrepôt nº 1",
+          "visibleRange": {
+            "start": 0,
+            "end": 54,
+            "clipped": false
+          },
+          "tags": ["mixed-language", "long-page"]
+        },
+        {
+          "id": "ml-long.3",
+          "row": 44,
+          "column": 0,
+          "text": "आदेश 00044 — livraison confirmée pour l'entrepôt nº 10",
+          "visibleRange": {
+            "start": 0,
+            "end": 54,
+            "clipped": false
+          },
+          "tags": ["mixed-language", "long-page"]
+        },
+        {
+          "id": "ml-long.4",
+          "row": 80,
+          "column": 0,
+          "text": "आदेश 00080 — livraison confirmée pour l'entrepôt nº 12",
+          "visibleRange": {
+            "start": 0,
+            "end": 54,
+            "clipped": false
+          },
+          "tags": ["mixed-language", "long-page"]
+        },
+        {
+          "id": "ml-long.5",
+          "row": 89,
+          "column": 0,
+          "text": "Bestellung 00089 — livraison confirmée pour l'entrepôt nº 4",
+          "visibleRange": {
+            "start": 0,
+            "end": 59,
+            "clipped": false
+          },
+          "tags": ["mixed-language", "long-page"]
+        }
+      ],
+      "paged": true
+    },
+    {
+      "id": "ml-canvas",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "ml-canvas.1",
+          "row": 0,
+          "column": 0,
+          "text": "合計",
+          "visibleRange": {
+            "start": 0,
+            "end": 2,
+            "clipped": false
+          },
+          "tags": ["mixed-language"]
+        },
+        {
+          "id": "ml-canvas.2",
+          "row": 0,
+          "column": 1,
+          "text": "¥12,800",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "ml-canvas.3",
+          "row": 1,
+          "column": 0,
+          "text": "Ω",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        }
+      ]
+    }
+  ]
+}

@@ -69,6 +69,25 @@ describe("provider configuration", () => {
     expect(xaiExec.model).toBe("grok-4.3");
     expect(xaiExec.reasoningEffort).toBe("none");
     expect(xaiExec.purpose).toBe("executor");
+    const xai47Exec = resolveProviderSpec(
+      "xai",
+      { XAI_API_KEY: "x", XAI_MODEL: "grok-4.3" },
+      { purpose: "executor", model: "grok-4.7" },
+    );
+    expect(xai47Exec.model).toBe("grok-4.7");
+    expect(xai47Exec.reasoningEffort).toBeUndefined();
+    const xai47None = resolveProviderSpec("xai", {
+      XAI_API_KEY: "x",
+      XAI_MODEL: "grok-4.7",
+      XAI_REASONING_EFFORT: "none",
+    });
+    expect(xai47None.reasoningEffort).toBeUndefined();
+    const xai47Low = resolveProviderSpec("xai", {
+      XAI_API_KEY: "x",
+      XAI_MODEL: "grok-4.7",
+      XAI_REASONING_EFFORT: "low",
+    });
+    expect(xai47Low.reasoningEffort).toBe("low");
     const xaiExecOverride = resolveProviderSpec(
       "xai",
       { XAI_API_KEY: "x", XAI_EXECUTOR_MODEL: "grok-4.20-0309-non-reasoning" },

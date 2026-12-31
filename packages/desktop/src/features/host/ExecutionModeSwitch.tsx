@@ -1,3 +1,4 @@
+import { useSlidingPill } from "../../design/motion.ts";
 import type { ExecutionMode } from "./execution-mode.ts";
 import { executionModeLabel } from "./execution-mode.ts";
 
@@ -8,8 +9,9 @@ type ExecutionModeSwitchProps = {
 };
 
 export function ExecutionModeSwitch({ mode, disabled, onChange }: ExecutionModeSwitchProps) {
+  const track = useSlidingPill<HTMLFieldSetElement>(mode);
   return (
-    <fieldset className="dlb-mode-toggle" aria-label="PC control mode">
+    <fieldset ref={track} className="dlb-mode-toggle" aria-label="PC control mode">
       {(["sandbox", "protected_pc"] as const).map((value) => (
         <button
           key={value}

@@ -86,7 +86,8 @@ export interface paths {
     get: operations["getV1BotsByBotIdHistory"];
     put?: never;
     post?: never;
-    delete?: never;
+    /** Clear a bot's chat history */
+    delete: operations["deleteV1BotsByBotIdHistory"];
     options?: never;
     head?: never;
     patch?: never;
@@ -450,6 +451,23 @@ export interface paths {
     post?: never;
     /** Disconnect a service */
     delete: operations["deleteV1ConnectorsByService"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/connectors/token/{service}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Connect a service with an API token */
+    post: operations["postV1ConnectorsTokenByService"];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1503,7 +1521,10 @@ export interface operations {
   };
   getV1BotsByBotIdHistory: {
     parameters: {
-      query?: never;
+      query?: {
+        limit?: string;
+        cursor?: string;
+      };
       header?: never;
       path: {
         botId: string;
@@ -1527,6 +1548,64 @@ export interface operations {
               role: "user" | "assistant";
               content: string;
             }[];
+            nextCursor?: string;
+          };
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+    };
+  };
+  deleteV1BotsByBotIdHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        botId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Clear a bot's chat history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            deleted: boolean;
           };
         };
       };
@@ -3438,6 +3517,7 @@ export interface operations {
             scopes: string[];
             expiresAt: string | null;
             connectedAt: string;
+            account?: string;
           }[];
         };
       };
@@ -3497,6 +3577,75 @@ export interface operations {
             disconnected: boolean;
             /** @enum {string} */
             providerRevocation: "succeeded" | "failed" | "skipped";
+          };
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+      /** @description Request failed */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: string;
+          };
+        };
+      };
+    };
+  };
+  postV1ConnectorsTokenByService: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        service: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          credentials: {
+            [key: string]: string;
+          };
+        };
+      };
+    };
+    responses: {
+      /** @description Connect a service with an API token */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            service: string;
+            scopes: string[];
+            expiresAt: string | null;
+            connectedAt: string;
+            account?: string;
           };
         };
       };

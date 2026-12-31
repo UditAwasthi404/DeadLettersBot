@@ -1,0 +1,79 @@
+@import "./night-mail-swatch-tokens.css";
+
+/* Companion pill under Night Mail. Controls keep their existing roles. */
+
+.dlb-companion-pill[data-night-mail-swatch] {
+  border: 1px solid var(--night-mail-hairline-strong);
+  border-radius: var(--night-mail-radius-composer);
+  background: var(--night-mail-surface);
+  color: var(--night-mail-text);
+  box-shadow: 0 8px 24px var(--night-mail-shadow);
+  backdrop-filter: none;
+  font-family: var(--night-mail-font);
+}
+
+.dlb-companion-pill[data-night-mail-swatch].is-live {
+  box-shadow:
+    inset 0 -2px 0 var(--night-mail-signal),
+    0 8px 24px var(--night-mail-shadow);
+}
+
+.dlb-companion-pill[data-night-mail-swatch].is-paused {
+  box-shadow: 0 8px 24px var(--night-mail-shadow);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] .dlb-live-dot {
+  background: var(--night-mail-signal);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] .dlb-live-dot.is-idle {
+  background: var(--night-mail-text-secondary);
+}
+
+.dlb-companion-pill[data-night-mail-swatch].is-paused .dlb-live-dot {
+  background: var(--night-mail-awaiting);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] .dlb-companion-line {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.dlb-companion-pill[data-night-mail-swatch] :is(.dlb-companion-icon, .dlb-companion-text, .dlb-companion-stop) {
+  border-radius: var(--night-mail-radius-control);
+  color: var(--night-mail-text-secondary);
+  transition:
+    background-color var(--night-mail-motion) var(--night-mail-ease),
+    outline-color var(--night-mail-motion) var(--night-mail-ease);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] :is(.dlb-companion-icon, .dlb-companion-text):hover {
+  background: var(--night-mail-hover);
+  color: var(--night-mail-text);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] .dlb-companion-icon.is-listening {
+  background: var(--night-mail-selected);
+  color: var(--night-mail-signal);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] .dlb-companion-stop {
+  background: color-mix(in srgb, var(--night-mail-stop) 14%, transparent);
+  color: var(--night-mail-stop);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] .dlb-companion-stop:hover {
+  background: color-mix(in srgb, var(--night-mail-stop) 24%, transparent);
+}
+
+.dlb-companion-pill[data-night-mail-swatch] button:focus-visible {
+  outline: 2px solid var(--night-mail-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dlb-companion-pill[data-night-mail-swatch] :is(.dlb-companion-icon, .dlb-companion-text, .dlb-companion-stop) {
+    transition: none;
+    animation: none;
+  }
+}

@@ -1,0 +1,263 @@
+{
+  "group": "native",
+  "screens": [
+    {
+      "id": "win-properties",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "win-properties.1",
+          "row": 0,
+          "column": 0,
+          "text": "File name:",
+          "visibleRange": {
+            "start": 0,
+            "end": 10,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "win-properties.2",
+          "row": 0,
+          "column": 1,
+          "text": "Q3_report (final).xlsx",
+          "visibleRange": {
+            "start": 0,
+            "end": 22,
+            "clipped": false
+          },
+          "tags": ["punctuation"]
+        },
+        {
+          "id": "win-properties.3",
+          "row": 1,
+          "column": 0,
+          "text": "Size:",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "win-properties.4",
+          "row": 1,
+          "column": 1,
+          "text": "1.04 MB (1,090,519 bytes)",
+          "visibleRange": {
+            "start": 0,
+            "end": 25,
+            "clipped": false
+          },
+          "tags": ["decimal"]
+        },
+        {
+          "id": "win-properties.5",
+          "row": 2,
+          "column": 0,
+          "text": "Attributes:",
+          "visibleRange": {
+            "start": 0,
+            "end": 11,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "win-properties.6",
+          "row": 2,
+          "column": 1,
+          "text": "R",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "win-properties.7",
+          "row": 3,
+          "column": 0,
+          "text": "Owner:",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "win-properties.8",
+          "row": 3,
+          "column": 1,
+          "text": "R&D\\svc_0O1l",
+          "visibleRange": {
+            "start": 0,
+            "end": 12,
+            "clipped": false
+          },
+          "tags": ["confusable", "punctuation"]
+        },
+        {
+          "id": "win-properties.9",
+          "row": 4,
+          "column": 0,
+          "text": "Revision:",
+          "visibleRange": {
+            "start": 0,
+            "end": 9,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "win-properties.10",
+          "row": 4,
+          "column": 1,
+          "text": "0042",
+          "visibleRange": {
+            "start": 0,
+            "end": 4,
+            "clipped": false
+          },
+          "tags": ["leading-zero"]
+        }
+      ]
+    },
+    {
+      "id": "win-notepad",
+      "coverage": "partially_read",
+      "fields": [
+        {
+          "id": "win-notepad.1",
+          "row": 0,
+          "column": 0,
+          "text": "Notes — 30/12/2026",
+          "visibleRange": {
+            "start": 0,
+            "end": 18,
+            "clipped": false
+          },
+          "tags": ["punctuation"]
+        },
+        {
+          "id": "win-notepad.2",
+          "row": 1,
+          "column": 0,
+          "text": "The maintenance window for the northern cluster moves from Saturday 02:00 to Sunday 03:30 because the storage firmware rollout needs one more validation pass; please confirm that backups for volumes vol-0a1, vol-0a2 and vol-0b7 completed and that the on-call rota lists a second engineer.",
+          "visibleRange": {
+            "start": 0,
+            "end": 288,
+            "clipped": false
+          },
+          "tags": ["long-line"]
+        },
+        {
+          "id": "win-notepad.3",
+          "row": 2,
+          "column": 0,
+          "text": "#",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "win-notepad.4",
+          "row": 3,
+          "column": 0,
+          "text": "TODO: renew cert",
+          "visibleRange": {
+            "start": 0,
+            "end": 16,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "win-notepad.5",
+          "row": 4,
+          "column": 0,
+          "text": "TODO: renew cert",
+          "visibleRange": {
+            "start": 0,
+            "end": 16,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "win-notepad.6",
+          "row": 5,
+          "column": 0,
+          "text": "Balance carried: -$318.07",
+          "visibleRange": {
+            "start": 0,
+            "end": 25,
+            "clipped": false
+          },
+          "tags": ["negative-currency"]
+        },
+        {
+          "id": "win-notepad.7",
+          "row": 6,
+          "column": 0,
+          "text": "Next steps for the rollout are",
+          "visibleRange": {
+            "start": 0,
+            "end": 30,
+            "clipped": true
+          },
+          "tags": ["clipped"]
+        }
+      ]
+    },
+    {
+      "id": "win-installer",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "win-installer.1",
+          "row": 0,
+          "column": 0,
+          "text": "Setup will install Contoso Sync 2.10.3.",
+          "visibleRange": {
+            "start": 0,
+            "end": 39,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "win-installer.2",
+          "row": 1,
+          "column": 0,
+          "text": "< Back",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": ["punctuation"]
+        },
+        {
+          "id": "win-installer.3",
+          "row": 1,
+          "column": 1,
+          "text": "Next >",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": ["punctuation"]
+        }
+      ]
+    }
+  ]
+}

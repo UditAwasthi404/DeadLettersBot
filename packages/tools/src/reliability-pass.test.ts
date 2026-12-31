@@ -1,5 +1,5 @@
 /** Final reliability pass: held dialogs, honest navigation, tree-numbered marks, typed text that lands. */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium } from "playwright";
@@ -183,6 +183,13 @@ describe.skipIf(!ready)("reliability pass (browser)", () => {
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     session = new BrowserSession({ maxSteps: 120 });
     await session.launchLocal();
+  });
+
+  afterEach(async () => {
+    if (!session) return;
+    const probe = await session.captureVerifierProbe().catch(() => null);
+    if (!probe?.pendingDialog) return;
+    await session.computer({ action: "dialog", accept: false }).catch(() => undefined);
   });
 
   afterAll(async () => {

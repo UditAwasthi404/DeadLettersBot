@@ -31,15 +31,21 @@ describe("composer suggestions", () => {
     expect(matches.map((item) => item.insert)).toEqual(["@ind-sl-score.pdf "]);
   });
 
-  test("marks a VM send so search does not hide the browser", () => {
-    expect(withComposerMode("what is the score", "vm")).toMatch(/computer browser/);
+  test("leaves a VM send unchanged because the destination is sent separately", () => {
+    expect(withComposerMode("what is the score", "vm")).toBe("what is the score");
     expect(withComposerMode("open the browser and check", "vm")).toBe("open the browser and check");
     expect(withComposerMode("what is the score", "chat")).toBe("what is the score");
   });
 
-  test("marks This PC without calling it the VM browser", () => {
-    expect(withComposerMode("list the open windows", "host")).toMatch(/^On this PC/);
-    expect(withComposerMode("list the open windows", "host")).not.toMatch(/browser/);
+  test("leaves a This PC send unchanged", () => {
+    expect(withComposerMode("list the open windows", "host")).toBe("list the open windows");
     expect(withComposerMode("open Notepad on this PC", "host")).toBe("open Notepad on this PC");
+  });
+
+  test("preserves whitespace and empty prompts on every surface", () => {
+    for (const surface of ["chat", "vm", "host"] as const) {
+      expect(withComposerMode("  find INV-085\n", surface)).toBe("  find INV-085\n");
+      expect(withComposerMode("", surface)).toBe("");
+    }
   });
 });

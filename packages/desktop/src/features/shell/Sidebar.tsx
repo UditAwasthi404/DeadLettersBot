@@ -1,12 +1,12 @@
 import { type ComponentProps, memo } from "react";
-import { DuoSidebar } from "../../components/DuoSidebar.tsx";
+import { BotRail } from "../../components/BotRail.tsx";
 import { sidebarRenders } from "../chat/render-probe.ts";
 
-type SidebarProps = ComponentProps<typeof DuoSidebar>;
+type SidebarProps = ComponentProps<typeof BotRail>;
 
 function SidebarView(props: SidebarProps) {
   sidebarRenders.count += 1;
-  return <DuoSidebar {...props} />;
+  return <BotRail {...props} />;
 }
 
 export const Sidebar = memo(SidebarView);

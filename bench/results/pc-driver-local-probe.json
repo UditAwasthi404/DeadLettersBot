@@ -1,0 +1,9 @@
+{
+  "recordedAt": "2026-12-31T08:33:46.556Z",
+  "endpoint": "http://127.0.0.1:11434",
+  "model": "qwen3:4b-instruct",
+  "hostReachable": false,
+  "firstProbeWaitMs": 1801,
+  "secondProbeWaitMs": 51,
+  "note": "Waits include the measurement sleep. The second prewarm should return immediately while the circuit is open."
+}

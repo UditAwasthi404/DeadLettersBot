@@ -1,0 +1,263 @@
+{
+  "group": "canvas",
+  "screens": [
+    {
+      "id": "cv-chart",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "cv-chart.1",
+          "row": 1,
+          "column": 0,
+          "text": "$40k",
+          "visibleRange": {
+            "start": 0,
+            "end": 4,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-chart.2",
+          "row": 1,
+          "column": 1,
+          "text": "North",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-chart.3",
+          "row": 1,
+          "column": 2,
+          "text": "South",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-chart.4",
+          "row": 2,
+          "column": 0,
+          "text": "$20k",
+          "visibleRange": {
+            "start": 0,
+            "end": 4,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-chart.5",
+          "row": 2,
+          "column": 1,
+          "text": "+12.5%",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": ["sign"]
+        },
+        {
+          "id": "cv-chart.6",
+          "row": 2,
+          "column": 2,
+          "text": "-3.2%",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": ["sign"]
+        },
+        {
+          "id": "cv-chart.7",
+          "row": 3,
+          "column": 0,
+          "text": "0",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "cv-chart.8",
+          "row": 3,
+          "column": 1,
+          "text": "Q1",
+          "visibleRange": {
+            "start": 0,
+            "end": 2,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-chart.9",
+          "row": 3,
+          "column": 2,
+          "text": "Q2",
+          "visibleRange": {
+            "start": 0,
+            "end": 2,
+            "clipped": false
+          },
+          "tags": []
+        }
+      ]
+    },
+    {
+      "id": "cv-terminal",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "cv-terminal.1",
+          "row": 0,
+          "column": 0,
+          "text": "$ git log --oneline -3",
+          "visibleRange": {
+            "start": 0,
+            "end": 22,
+            "clipped": false
+          },
+          "tags": ["punctuation"]
+        },
+        {
+          "id": "cv-terminal.2",
+          "row": 1,
+          "column": 0,
+          "text": "a0f1c9e fix: handle rn/m and 0O1lI",
+          "visibleRange": {
+            "start": 0,
+            "end": 34,
+            "clipped": false
+          },
+          "tags": ["confusable"]
+        },
+        {
+          "id": "cv-terminal.3",
+          "row": 2,
+          "column": 0,
+          "text": "exit code: 0",
+          "visibleRange": {
+            "start": 0,
+            "end": 12,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-terminal.4",
+          "row": 3,
+          "column": 0,
+          "text": "~",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "cv-terminal.5",
+          "row": 4,
+          "column": 0,
+          "text": "delta −₹2,450.75",
+          "visibleRange": {
+            "start": 0,
+            "end": 16,
+            "clipped": false
+          },
+          "tags": ["negative-currency"]
+        },
+        {
+          "id": "cv-terminal.6",
+          "row": 5,
+          "column": 0,
+          "text": "ok",
+          "visibleRange": {
+            "start": 0,
+            "end": 2,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "cv-terminal.7",
+          "row": 6,
+          "column": 0,
+          "text": "ok",
+          "visibleRange": {
+            "start": 0,
+            "end": 2,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        }
+      ]
+    },
+    {
+      "id": "cv-remote",
+      "coverage": "partially_read",
+      "fields": [
+        {
+          "id": "cv-remote.1",
+          "row": 0,
+          "column": 0,
+          "text": "Session host",
+          "visibleRange": {
+            "start": 0,
+            "end": 12,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-remote.2",
+          "row": 0,
+          "column": 1,
+          "text": "rdp-0O7",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["confusable", "ocr-only-misread"]
+        },
+        {
+          "id": "cv-remote.3",
+          "row": 1,
+          "column": 0,
+          "text": "Status: connected",
+          "visibleRange": {
+            "start": 0,
+            "end": 17,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "cv-remote.4",
+          "row": 2,
+          "column": 0,
+          "text": "Last error: 0x8007",
+          "visibleRange": {
+            "start": 0,
+            "end": 18,
+            "clipped": true
+          },
+          "tags": ["clipped"]
+        }
+      ]
+    }
+  ]
+}

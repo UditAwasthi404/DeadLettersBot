@@ -1,7 +1,21 @@
 /** Portable `.dlbtrace.zip` replay bundle schema (PRD Pillar 3 / TRD §7.2). */
 
+import type {
+  ActionResult,
+  Decision,
+  DecisionApiTask,
+  Observation,
+  PolicyVerdict,
+  Route,
+} from "./decision-api.ts";
 import type { ExecutionMode, PolicyDecisionKind, PolicyTier } from "./execution.ts";
-import type { RunStageLatencySummary } from "./protocol.ts";
+import type {
+  RunStageLatencySummary,
+  RunStepTiming,
+  RunTimingSource,
+  RunTimingVersion,
+  RunTurnTiming,
+} from "./protocol.ts";
 
 export const DLBTRACE_SCHEMA_VERSION = 1 as const;
 
@@ -22,6 +36,10 @@ export interface DlbTraceDecisionRoute {
   estimatedTokens: number;
   rankedProviderIds: string[];
   skipped: Array<{ providerId: string; code: string; detail: string }>;
+  selectedSessionId?: string | null;
+  rankedSessionIds?: string[];
+  answeredSessionId?: string | null;
+  attemptedSessionIds?: string[];
 }
 
 export interface DlbTracePolicyRecord {
@@ -55,6 +73,41 @@ export interface DlbTraceStep {
     detail?: string;
   };
   artifact?: string;
+  decisionApi?: DlbTraceDecisionApiStep;
+  /** Absent means 1: `timings.exec_ms` is inclusive and must not be summed. */
+  timingVersion?: RunTimingVersion;
+  timingSource?: RunTimingSource;
+  /** Exact recorded samples. In v2, zeros in `timings` may stand for unknown values. */
+  measurement?: RunStepTiming;
+}
+
+/** Run-level timing carried beside the v1 manifest. */
+export interface DlbTraceRunTiming {
+  version: RunTimingVersion;
+  source: RunTimingSource;
+  /** Recorded start label. Absent when `manifest.startedAt` is only the export time. */
+  startedAt?: string;
+  totalMs?: number;
+  timeToFirstTokenMs?: number | null;
+  modelCallCount?: number;
+  browserColdStartMs?: number | null;
+  cachedPromptTokens?: number;
+  cacheWritePromptTokens?: number;
+  turn?: RunTurnTiming;
+  /** Some steps or the end of the run are missing. */
+  partial?: boolean;
+  droppedSteps?: number;
+}
+
+/** Decision API v2 records for one traced step. */
+export interface DlbTraceDecisionApiStep {
+  observation?: Observation;
+  decision?: Decision;
+  /** Shadow proposal evaluated without dispatching. */
+  shadowDecision?: Decision;
+  policyVerdict?: PolicyVerdict;
+  result?: ActionResult;
+  route?: Route;
 }
 
 export interface DlbTraceGroundingBreakdown {
@@ -87,10 +140,13 @@ export interface DlbTraceManifest {
     totalTokens: number;
     costEstimate: number;
   };
+  timing?: DlbTraceRunTiming;
 }
 
 export interface DlbTraceBundle {
   manifest: DlbTraceManifest;
   steps: DlbTraceStep[];
   artifacts: Record<string, Uint8Array>;
+  /** Decision API task revisions in order. */
+  taskRevisions?: DecisionApiTask[];
 }

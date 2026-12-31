@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { AccountFrameRouter } from "./account-frames.ts";
 import { createIsolatedAppHost } from "./app-publisher.ts";
 import { reconcileAutomationShadows } from "./automation-sync.ts";
+import { migrateLegacyTranscripts } from "./bot-transcript.ts";
 import { validateRuntimeConfig } from "./config.ts";
 import { pollConnectorEvents } from "./connector-events.ts";
 import { startExecutionDaemon } from "./execution-daemon.ts";
@@ -18,6 +19,7 @@ import { createGateway, runScheduledRoutines } from "./gateway.ts";
 import { acquireProcessLock } from "./lock.ts";
 import { loggedError, logger } from "./logger.ts";
 import { processMcpHealthChecks } from "./mcp-health.ts";
+import { loadLatestColabFastSettings } from "./colab-fast-settings.ts";
 import { resolveProviders } from "./providers.ts";
 import { recoverInProgressTurns } from "./recovery.ts";
 import { shutdownTelemetry, startTelemetry } from "./telemetry.ts";
@@ -92,6 +94,7 @@ export async function runHostMain(): Promise<void> {
 
   // 2–3. Stores
   const db = createDb();
+  await loadLatestColabFastSettings(db);
   const redis = createRedis();
   await redis.connect();
 
@@ -165,6 +168,10 @@ export async function runHostMain(): Promise<void> {
     knownMemoryUsedBytes = memoryUsedBytes;
     knownMemoryLimitBytes = memoryLimitBytes;
   };
+
+  const migratedTranscripts = await migrateLegacyTranscripts(db, blob);
+  if (migratedTranscripts)
+    logger.info({ count: migratedTranscripts }, "merged per-chat transcripts into bot transcripts");
 
   // 5. Crash recovery
   const recovered = await recoverInProgressTurns(db, redis);

@@ -169,6 +169,7 @@ export interface ConnectorRecord {
   scopes: string[];
   expiresAt: string | null;
   connectedAt: string;
+  account?: string;
 }
 export interface McpServerRecord {
   id: string;
@@ -346,8 +347,19 @@ export class AgentOSClient {
     return this.request(`/v1/bots/${encodeURIComponent(botId)}`);
   }
 
-  getBotHistory(botId: string): Promise<{ items: ChatHistoryItem[] }> {
-    return this.request(`/v1/bots/${encodeURIComponent(botId)}/history`);
+  getBotHistory(
+    botId: string,
+    page: { limit?: number; cursor?: string } = {},
+  ): Promise<{ items: ChatHistoryItem[]; nextCursor?: string }> {
+    const query = new URLSearchParams();
+    if (page.limit !== undefined) query.set("limit", String(page.limit));
+    if (page.cursor) query.set("cursor", page.cursor);
+    const suffix = query.size ? `?${query}` : "";
+    return this.request(`/v1/bots/${encodeURIComponent(botId)}/history${suffix}`);
+  }
+
+  clearBotHistory(botId: string): Promise<{ deleted: boolean }> {
+    return this.request(`/v1/bots/${encodeURIComponent(botId)}/history`, { method: "DELETE" });
   }
 
   uploadAttachment(
@@ -613,6 +625,16 @@ export class AgentOSClient {
     return this.request("/v1/connectors");
   }
 
+  connectConnectorToken(
+    service: string,
+    credentials: Record<string, string>,
+  ): Promise<ConnectorRecord> {
+    return this.request(`/v1/connectors/token/${encodeURIComponent(service)}`, {
+      method: "POST",
+      body: { credentials },
+    });
+  }
+
   disconnectConnector(service: string): Promise<{
     disconnected: true;
     providerRevocation: "succeeded" | "failed" | "skipped";
@@ -630,7 +652,7 @@ export class AgentOSClient {
   }
 
   async startConnectorOAuth(
-    service: "gmail" | "google-calendar" | "google-drive" | "microsoft" | "salesforce",
+    service: "gmail" | "google-calendar" | "google-drive" | "google-docs" | "google-sheets" | "google-slides" | "google-tasks" | "google-contacts" | "youtube" | "microsoft" | "salesforce",
     signal?: AbortSignal,
   ): Promise<string> {
     const path = `/v1/connectors/oauth/start/${encodeURIComponent(service)}`;

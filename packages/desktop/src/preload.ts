@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { OAuthService } from "./oauth-services";
 import type {
   PetBridgeEvent,
   PetSettings,
@@ -49,6 +50,24 @@ if (process.argv.includes("--agentos-companion")) {
 
 contextBridge.exposeInMainWorld("agentOS", {
   platform: process.platform,
+  liveEnabled: process.env.AGENTOS_GEMINI_LIVE === "1",
+  liveControl: {
+    arm:(agent:string)=>ipcRenderer.invoke("live:arm",agent),
+    frame:(id:string)=>ipcRenderer.invoke("live:frame",id),
+    act:(id:string,proposal:unknown)=>ipcRenderer.invoke("live:act",id,proposal),
+    disarm:(id:string)=>ipcRenderer.invoke("live:disarm",id),
+    onStop:(listener:(id:string)=>void)=>{
+      const handler=(_event:unknown,id:string)=>listener(id);
+      ipcRenderer.on("live:stopped",handler);
+      return ()=>ipcRenderer.removeListener("live:stopped",handler);
+    }
+  },
+  previewEnabled: process.env.AGENTOS_HOST_PREVIEW === "1",
+  liveMaskedScreen: () =>
+    ipcRenderer.invoke("live:maskedScreen") as Promise<
+      { ok: true; masked: true; data: string; width: number; height: number } | { ok: false; error: string }
+    >,
+  nativeCaption: process.argv.includes("--agentos-native-caption"),
   windowControl: (action: "minimize" | "maximize" | "close") =>
     ipcRenderer.invoke("app:window-control", action),
   setNativeTheme: (theme: "light" | "dark") => ipcRenderer.invoke("app:set-theme", theme),
@@ -91,7 +110,7 @@ contextBridge.exposeInMainWorld("agentOS", {
   connectService: (
     baseUrl: string,
     token: string,
-    service: "gmail" | "google-calendar" | "google-drive" | "microsoft" | "salesforce",
+    service: OAuthService,
   ) => ipcRenderer.invoke("connector:connect", baseUrl, token, service),
   setLocalPolicy: (botId: string, policy: "never" | "always_confirm" | "always_allow") =>
     ipcRenderer.invoke("local:setPolicy", botId, policy),
@@ -188,11 +207,11 @@ contextBridge.exposeInMainWorld("agentOS", {
   companion: {
     publishState: (state: unknown) => ipcRenderer.send("companion:publish-state", state),
     onState: (
-      handler: (state: { narration: string; running: boolean; paused: boolean }) => void,
+      handler: (state: { narration: string; running: boolean; paused: boolean; mood?: import("./pet/types.ts").PetMood }) => void,
     ) => {
       const listener = (
         _event: Electron.IpcRendererEvent,
-        state: { narration: string; running: boolean; paused: boolean },
+        state: { narration: string; running: boolean; paused: boolean; mood?: import("./pet/types.ts").PetMood },
       ) => handler(state);
       ipcRenderer.on("companion:state", listener);
       return () => ipcRenderer.removeListener("companion:state", listener);

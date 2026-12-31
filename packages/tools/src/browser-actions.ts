@@ -2,6 +2,14 @@
 
 import type { Page } from "playwright";
 import {
+  type PageState,
+  boxMoved,
+  readPageState,
+  stateEffect,
+  uniqueSelector,
+  uniqueTextLocator,
+} from "./browser-verify.ts";
+import {
   alternateTarget,
   autoRecoveryFromNextAction,
   chooseRecovery,
@@ -12,6 +20,7 @@ import {
   needsUser,
   retryBackoffMs,
   shouldPaste,
+  targetRefusal,
   zoomClip,
 } from "./computer-recovery.ts";
 import {
@@ -25,8 +34,8 @@ import {
   cssToImage,
   emptyMemory,
   emptyStuck,
-  findByMeaning,
-  findElement,
+  elementKey,
+  findUniqueElement,
   formatProgress,
   imageToCss,
   interpretClickSelector,
@@ -77,6 +86,8 @@ export interface ComputerRuntime {
 export interface ComputerHooks {
   /** Move the OS pointer in viewport CSS pixels. Failures are ignored by the caller. */
   movePointer?: (point: { x: number; y: number }) => void;
+  /** x/y were resolved from an accessibility ref; do not re-resolve them on the DOM list. */
+  pinned?: boolean;
 }
 
 export interface ComputerOutcome {
@@ -98,6 +109,10 @@ interface RawElement {
   overlay?: boolean;
   offscreen?: boolean;
   state?: string;
+  context?: string;
+  docX?: number;
+  docY?: number;
+  covered?: string;
 }
 
 interface Observed {
@@ -189,6 +204,8 @@ export async function runComputerAction(
         clickCount: actionRequest.action === "double_click" ? 2 : 1,
         plan: actionRequest.plan,
         expect: actionRequest.expect,
+        role: actionRequest.role,
+        scope: actionRequest.scope,
       },
       runtime,
       hooks,
@@ -217,6 +234,8 @@ export async function performClick(
     clickCount?: number;
     plan?: string;
     expect?: string;
+    role?: string;
+    scope?: string;
   },
   runtime: ComputerRuntime,
   hooks: ComputerHooks = {},
@@ -269,6 +288,8 @@ async function clickOnce(
     clickCount?: number;
     plan?: string;
     expect?: string;
+    role?: string;
+    scope?: string;
   },
   runtime: ComputerRuntime,
   hooks: ComputerHooks,
@@ -290,14 +311,42 @@ async function clickOnce(
     if (dismissed) trace.push(`dismissed ${dismissed}`);
   }
   if (interpreted.selector) {
-    await page
-      .locator(interpreted.selector)
-      .first()
-      .scrollIntoViewIfNeeded({ timeout: 2_000 })
-      .catch(() => {});
-    const box = await boxOf(page, interpreted.selector);
-    if (box) {
-      const before = screenFingerprint(page.url(), runtime.elements);
+    const picked = await uniqueSelector(page, interpreted.selector);
+    if (picked.kind === "ambiguous") {
+      return refuse(
+        page,
+        runtime,
+        targetRefusal("click", "ambiguous", `${picked.count} elements match ${interpreted.selector}`),
+        started,
+      );
+    }
+    if (picked.kind === "unique") {
+      await picked.locator.scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => {});
+    }
+    const box =
+      picked.kind === "unique"
+        ? await picked.locator.boundingBox({ timeout: 800 }).catch(() => null)
+        : null;
+    if (box && picked.kind === "unique") {
+      const cover = await picked.locator
+        .evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          if (!hit || node.contains(hit) || hit.contains(node)) return "";
+          return (hit.getAttribute("aria-label") || hit.textContent || hit.tagName).trim().slice(0, 60) || "another element";
+        })
+        .catch(() => "");
+      if (cover) {
+        return refuse(
+          page,
+          runtime,
+          targetRefusal("click", "occluded", `${cover} covers ${interpreted.selector}`),
+          started,
+        );
+      }
+      const elements = await readElements(page);
+      const before = screenFingerprint(page.url(), elements);
+      const state = await readPageState(page);
       const x = box.x + box.width / 2;
       const y = box.y + box.height / 2;
       await clickAt(page, x, y, input.button ?? "left", input.clickCount ?? 1, hooks);
@@ -315,18 +364,34 @@ async function clickOnce(
           ...(input.plan ? { plan: input.plan } : {}),
         },
         started,
+        state,
       );
     }
   }
   let elements = await settleElements(page, runtime, query);
   const geo = geometryOf(runtime, await viewportOf(page));
-  let resolved = resolvePoint(
-    { ref: input.ref, query, x: input.x, y: input.y },
-    elements,
-    geo,
-    runtime.elements,
-    "button",
-  );
+  const aim = {
+    ref: input.ref,
+    query,
+    x: input.x,
+    y: input.y,
+    role: input.role,
+    scope: input.scope,
+    action: "click",
+    pinned: hooks.pinned,
+  };
+  let resolved = resolvePoint(aim, elements, geo, runtime.elements, "button");
+  if (resolved.kind === "point" && resolved.target && input.ref && !trace.length) {
+    const prior = runtime.elements.find((element) => sameRef(element.ref, input.ref ?? ""));
+    if (prior && elementMoved(prior, resolved.target)) {
+      return refuse(
+        page,
+        { ...runtime, elements, geometry: geo },
+        targetRefusal("click", "moved", `${input.ref} "${prior.name}" moved since the last observation`),
+        started,
+      );
+    }
+  }
   if (resolved.kind === "point" && resolved.target?.offscreen) {
     for (
       let attempt = 0;
@@ -338,16 +403,22 @@ async function clickOnce(
       trace.push(`scrolled ${dy}`);
       await page.waitForTimeout(40);
       elements = await readElements(page);
-      resolved = resolvePoint(
-        { ref: input.ref, query, x: input.x, y: input.y },
-        elements,
-        geo,
-        runtime.elements,
-        "button",
-      );
+      resolved = resolvePoint(aim, elements, geo, runtime.elements, "button");
     }
   }
+  if (resolved.kind === "refuse") {
+    return refuse(page, { ...runtime, elements, geometry: geo }, resolved.refusal, started);
+  }
+  if (resolved.kind === "point" && resolved.target?.covered) {
+    return refuse(
+      page,
+      { ...runtime, elements, geometry: geo },
+      targetRefusal("click", "occluded", `${resolved.target.covered} covers "${resolved.target.name}"`),
+      started,
+    );
+  }
   const before = screenFingerprint(page.url(), elements);
+  const state = await readPageState(page);
   if (resolved.kind === "key") {
     await page.keyboard.press(resolved.key);
     return finish(
@@ -365,6 +436,7 @@ async function clickOnce(
         ...(input.plan ? { plan: input.plan } : {}),
       },
       started,
+      state,
     );
   }
   if (resolved.kind === "miss") {
@@ -414,7 +486,39 @@ async function clickOnce(
       ...(input.plan ? { plan: input.plan } : {}),
     },
     started,
+    state,
   );
+}
+
+function elementMoved(prior: TargetElement, now: TargetElement): boolean {
+  if (prior.docX === undefined || prior.docY === undefined) return false;
+  if (now.docX === undefined || now.docY === undefined) return false;
+  return boxMoved(
+    { x: prior.docX, y: prior.docY, width: prior.width, height: prior.height },
+    { x: now.docX, y: now.docY, width: now.width, height: now.height },
+  );
+}
+
+/** No input was sent; hand back a fresh observation. */
+async function refuse(
+  page: Page,
+  runtime: ComputerRuntime,
+  refusal: Record<string, unknown>,
+  started: number,
+): Promise<ComputerOutcome> {
+  const looked = await observe(page, runtime, true);
+  return {
+    runtime: looked.runtime,
+    image: looked.image,
+    result: {
+      ...refusal,
+      url: looked.url,
+      modality: "screenshot",
+      elements: summarizeElements(looked.runtime.elements, looked.geo),
+      coordinateSpace: "screenshot pixels",
+      durationMs: Math.round(performance.now() - started),
+    },
+  };
 }
 
 export async function wheelScroll(
@@ -461,7 +565,7 @@ async function look(
     };
   }
   const observed = await observe(page, runtime, true);
-  const match = request.query ? findElement(observed.runtime.elements, request.query) : null;
+  const match = request.query ? findUniqueElement(observed.runtime.elements, request.query) : null;
   return {
     runtime: observed.runtime,
     image: observed.image,
@@ -528,9 +632,10 @@ async function pressKey(
       },
     };
   }
-  const before = screenFingerprint(page.url(), runtime.elements);
+  const before = screenFingerprint(page.url(), await readElements(page));
+  const state = await readPageState(page);
   await page.keyboard.press(key);
-  return finish(page, runtime, request, before, { action: "key", key }, started);
+  return finish(page, runtime, request, before, { action: "key", key }, started, state);
 }
 
 async function typeText(
@@ -551,21 +656,57 @@ async function typeText(
   }
   await dismissBlocker(page, hooks, request.query, request.ref);
   await waitForQuiet(page);
-  const elements = await elementsFor(page, runtime, request);
+  const elements = await readElements(page);
   const geo = geometryOf(runtime, await viewportOf(page));
   const before = screenFingerprint(page.url(), elements);
-  const interpreted = request.query ? interpretClickSelector(request.query) : {};
-  if (interpreted.selector) {
-    const box = await boxOf(page, interpreted.selector);
-    if (box) await clickAt(page, box.x + box.width / 2, box.y + box.height / 2, "left", 1, hooks);
+  const state = await readPageState(page);
+  const interpreted = request.query && !hooks.pinned ? interpretClickSelector(request.query) : {};
+  const picked = interpreted.selector ? await uniqueSelector(page, interpreted.selector) : null;
+  if (interpreted.selector && picked && (picked.kind !== "none" || /^[#.[]/.test(interpreted.selector))) {
+    if (picked.kind === "ambiguous") {
+      return refuse(
+        page,
+        { ...runtime, elements, geometry: geo },
+        targetRefusal("type", "ambiguous", `${picked.count} elements match ${interpreted.selector}`),
+        started,
+      );
+    }
+    const box =
+      picked.kind === "unique"
+        ? await picked.locator.boundingBox({ timeout: 800 }).catch(() => null)
+        : null;
+    if (!box) {
+      return {
+        runtime: { ...runtime, elements, geometry: geo },
+        result: {
+          ok: false,
+          action: "type",
+          inputIssued: false,
+          verified: false,
+          message: `No visible field matches ${interpreted.selector}`,
+        },
+      };
+    }
+    await clickAt(page, box.x + box.width / 2, box.y + box.height / 2, "left", 1, hooks);
   } else if (request.ref || request.query || (request.x !== undefined && request.y !== undefined)) {
     const resolved = resolvePoint(
-      interpreted.query ? { ...request, query: interpreted.query } : request,
+      { ...request, query: interpreted.query ?? request.query, pinned: hooks.pinned },
       elements,
       geo,
       runtime.elements,
       "field",
     );
+    if (resolved.kind === "refuse") {
+      return refuse(page, { ...runtime, elements, geometry: geo }, resolved.refusal, started);
+    }
+    if (resolved.kind === "point" && resolved.target?.covered) {
+      return refuse(
+        page,
+        { ...runtime, elements, geometry: geo },
+        targetRefusal("type", "occluded", `${resolved.target.covered} covers "${resolved.target.name}"`),
+        started,
+      );
+    }
     if (resolved.kind === "miss") {
       const looked = await observe(page, { ...runtime, elements, geometry: geo }, true);
       return {
@@ -595,6 +736,8 @@ async function typeText(
       result: {
         ok: false,
         action: "type",
+        inputIssued: true,
+        verified: false,
         message:
           "The text did not land in the focused field. Click the field by its label and type again.",
         typedCharacters: typed.length,
@@ -614,8 +757,10 @@ async function typeText(
       typedCharacters: Math.min(text.length, 8000),
       pasted: shouldPaste(text),
       submit: Boolean(request.submit),
+      readback: true,
     },
     started,
+    state,
   );
 }
 
@@ -633,8 +778,9 @@ async function scrollWheel(
   const point =
     request.x !== undefined && request.y !== undefined
       ? imageToCss(request.x, request.y, geo)
-      : { x: viewport.width / 2, y: viewport.height / 2 };
-  const before = screenFingerprint(page.url(), runtime.elements);
+      : await scrollAim(page, viewport);
+  const before = screenFingerprint(page.url(), await readElements(page));
+  const state = await readPageState(page);
   await pointerTo(page, point.x, point.y, hooks);
   const dx = direction === "left" ? -amount : direction === "right" ? amount : 0;
   const dy = direction === "up" ? -amount : direction === "down" ? amount : 0;
@@ -646,7 +792,41 @@ async function scrollWheel(
     before,
     { action: "scroll", direction, px: amount },
     started,
+    state,
   );
+}
+
+/** Aim at the largest scroll pane when the viewport center cannot scroll. */
+async function scrollAim(
+  page: Page,
+  viewport: { width: number; height: number },
+): Promise<{ x: number; y: number }> {
+  const center = { x: viewport.width / 2, y: viewport.height / 2 };
+  return page
+    .evaluate((fallback) => {
+      const root = document.scrollingElement ?? document.documentElement;
+      if (root.scrollHeight > innerHeight + 24) return fallback;
+      const scrollable = (el: Element) =>
+        el.scrollHeight > el.clientHeight + 24 && /auto|scroll|overlay/.test(getComputedStyle(el).overflowY);
+      for (let el = document.elementFromPoint(fallback.x, fallback.y); el; el = el.parentElement) {
+        if (el !== root && scrollable(el)) return fallback;
+      }
+      let best: { x: number; y: number; area: number } | null = null;
+      for (const el of Array.from(document.body?.querySelectorAll("*") ?? []).slice(0, 4_000)) {
+        if (!scrollable(el)) continue;
+        const rect = el.getBoundingClientRect();
+        const left = Math.max(0, rect.left);
+        const top = Math.max(0, rect.top);
+        const width = Math.min(innerWidth, rect.right) - left;
+        const height = Math.min(innerHeight, rect.bottom) - top;
+        if (width <= 0 || height <= 0) continue;
+        if (!best || width * height > best.area) {
+          best = { x: left + width / 2, y: top + height / 2, area: width * height };
+        }
+      }
+      return best ? { x: best.x, y: best.y } : fallback;
+    }, center)
+    .catch(() => center);
 }
 
 async function dragPointer(
@@ -659,21 +839,39 @@ async function dragPointer(
   const viewport = await viewportOf(page);
   const geo = geometryOf(runtime, viewport);
   if (request.query && request.text) {
-    const source = page.getByText(request.query, { exact: false }).first();
-    const target = page.getByText(request.text, { exact: false }).first();
-    const dropped = await source
-      .dragTo(target, { timeout: 2_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (dropped) {
-      return finish(
-        page,
-        { ...runtime, geometry: geo },
-        request,
-        screenFingerprint(page.url(), runtime.elements),
-        { action: "drag", via: "dom", from: request.query, to: request.text },
-        started,
-      );
+    const source = await uniqueTextLocator(page, request.query);
+    const target = await uniqueTextLocator(page, request.text);
+    for (const [label, pick] of [
+      [request.query, source],
+      [request.text, target],
+    ] as const) {
+      if (pick.kind === "ambiguous") {
+        return refuse(
+          page,
+          { ...runtime, geometry: geo },
+          targetRefusal("drag", "ambiguous", `${pick.count} elements match "${label}"`),
+          started,
+        );
+      }
+    }
+    if (source.kind === "unique" && target.kind === "unique") {
+      const before = screenFingerprint(page.url(), await readElements(page));
+      const state = await readPageState(page);
+      const dropped = await source.locator
+        .dragTo(target.locator, { timeout: 2_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (dropped) {
+        return finish(
+          page,
+          { ...runtime, geometry: geo },
+          request,
+          before,
+          { action: "drag", via: "dom", from: request.query, to: request.text },
+          started,
+          state,
+        );
+      }
     }
   }
   if (
@@ -693,20 +891,48 @@ async function dragPointer(
   }
   const from = imageToCss(request.x, request.y, geo);
   const to = imageToCss(request.toX, request.toY, geo);
-  const before = screenFingerprint(page.url(), runtime.elements);
+  const before = screenFingerprint(page.url(), await readElements(page));
+  const state = await readPageState(page);
+  const sourceName = await nameAt(page, from.x, from.y);
+  const destinationBefore = sourceName ? await nameAt(page, to.x, to.y) : "";
   await pointerTo(page, from.x, from.y, hooks);
   await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 12 });
-  await page.mouse.up();
+  try {
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+  } finally {
+    await page.mouse.up();
+  }
   hooks.movePointer?.(to);
+  const arrived = sourceName ? await nameAt(page, to.x, to.y) : "";
   return finish(
     page,
     { ...runtime, geometry: geo },
     request,
     before,
-    { action: "drag", from: roundPoint(from), to: roundPoint(to) },
+    {
+      action: "drag",
+      from: roundPoint(from),
+      to: roundPoint(to),
+      ...(sourceName && arrived.includes(sourceName) && !destinationBefore.includes(sourceName)
+        ? { readback: true }
+        : {}),
+    },
     started,
+    state,
   );
+}
+
+async function nameAt(page: Page, x: number, y: number): Promise<string> {
+  return page
+    .evaluate(
+      (point) => {
+        const node = document.elementFromPoint(point.x, point.y) as HTMLElement | null;
+        if (!node || node === document.body || node === document.documentElement) return "";
+        return (node.getAttribute("aria-label") || node.innerText || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      },
+      { x, y },
+    )
+    .catch(() => "");
 }
 
 async function hoverPointer(
@@ -718,8 +944,19 @@ async function hoverPointer(
 ): Promise<ComputerOutcome> {
   const viewport = await viewportOf(page);
   const geo = geometryOf(runtime, viewport);
-  const elements = await elementsFor(page, runtime, request);
-  const resolved = resolvePoint(request, elements, geo, runtime.elements, "button");
+  const elements = await readElements(page);
+  const resolved = resolvePoint(
+    { ...request, pinned: hooks.pinned },
+    elements,
+    geo,
+    runtime.elements,
+    "button",
+  );
+  if (resolved.kind === "refuse") {
+    return refuse(page, { ...runtime, elements, geometry: geo }, resolved.refusal, started);
+  }
+  const before = screenFingerprint(page.url(), elements);
+  const state = await readPageState(page);
   if (resolved.kind === "point") {
     await pointerTo(page, resolved.x, resolved.y, hooks);
     await page.mouse.move(resolved.x, resolved.y);
@@ -727,20 +964,37 @@ async function hoverPointer(
       page,
       { ...runtime, geometry: geo },
       request,
-      screenFingerprint(page.url(), runtime.elements),
+      before,
       { action: "hover", ...roundPoint({ x: resolved.x, y: resolved.y }) },
       started,
+      state,
     );
   }
   if (request.query) {
-    await page.getByText(request.query, { exact: false }).first().hover({ timeout: 2_000 });
+    const picked = await uniqueTextLocator(page, request.query);
+    if (picked.kind === "ambiguous") {
+      return refuse(
+        page,
+        { ...runtime, elements, geometry: geo },
+        targetRefusal("hover", "ambiguous", `${picked.count} elements match "${request.query}"`),
+        started,
+      );
+    }
+    if (picked.kind === "none") {
+      return {
+        runtime,
+        result: { ok: false, action: "hover", inputIssued: false, message: `Nothing visible matches "${request.query}"` },
+      };
+    }
+    await picked.locator.hover({ timeout: 2_000 });
     return finish(
       page,
       { ...runtime, geometry: geo },
       request,
-      screenFingerprint(page.url(), runtime.elements),
+      before,
       { action: "hover", query: request.query },
       started,
+      state,
     );
   }
   return {
@@ -758,8 +1012,17 @@ async function movePointer(
 ): Promise<ComputerOutcome> {
   const viewport = await viewportOf(page);
   const geo = geometryOf(runtime, viewport);
-  const elements = await elementsFor(page, runtime, request);
-  const resolved = resolvePoint(request, elements, geo, runtime.elements, "button");
+  const elements = await readElements(page);
+  const resolved = resolvePoint(
+    { ...request, pinned: hooks.pinned },
+    elements,
+    geo,
+    runtime.elements,
+    "button",
+  );
+  if (resolved.kind === "refuse") {
+    return refuse(page, { ...runtime, elements, geometry: geo }, resolved.refusal, started);
+  }
   if (resolved.kind !== "point") {
     return {
       runtime,
@@ -824,13 +1087,26 @@ async function finish(
   before: string,
   result: Record<string, unknown>,
   started: number,
+  stateBefore: PageState | null = null,
 ): Promise<ComputerOutcome> {
   await waitForDomChange(page, 420);
   let observed = await observe(page, runtime, true);
   const fingerprint = screenFingerprint(observed.url, observed.runtime.elements);
-  const changed =
-    before !== fingerprint ||
-    (runtime.lastVisual !== "" && observed.visual !== "" && runtime.lastVisual !== observed.visual);
+  const stateAfter = await readPageState(page);
+  const action = typeof result.action === "string" ? result.action : request.action;
+  let effect = stateEffect(stateBefore, stateAfter, action);
+  const visualOnly =
+    runtime.lastVisual !== "" && observed.visual !== "" && runtime.lastVisual !== observed.visual;
+  if (result.readback === true && effect.status !== "verified") {
+    effect = { status: "verified", detail: "read back the intended value" };
+  } else if (effect.status === "none" && action !== "scroll" && before !== fingerprint) {
+    const layout = layoutEffect(before, fingerprint);
+    if (layout) effect = { status: "verified", detail: layout };
+  }
+  if (effect.status === "none" && visualOnly) {
+    effect = { status: "unknown", detail: "only pixels changed; no page state confirmed the effect" };
+  }
+  const changed = effect.status === "verified";
   const signature = actionSignature(request);
   // A repeat that changed the screen (ArrowDown in a list) starts a fresh count.
   const stuck = noteStuck(observed.runtime.stuck, signature, fingerprint, changed);
@@ -916,6 +1192,12 @@ async function finish(
   const verified = request.expect
     ? expected
     : changed || request.action === "move" || request.action === "plan";
+  if (request.expect) {
+    effect = expected
+      ? { status: "verified", detail: `saw "${request.expect}"` }
+      : { status: changed ? "unexpected" : "none", detail: `did not see "${request.expect}"` };
+  }
+  const dialogOpened = Boolean(stateBefore && stateAfter && stateAfter.dialogs > stateBefore.dialogs);
   const plan = (request.plan ?? observed.runtime.plan).trim();
   if (plan) observed.runtime.plan = plan.slice(0, 400);
   const detail = request.query || request.url || request.key || request.ref || "";
@@ -937,6 +1219,9 @@ async function finish(
       url: observed.url,
       changed,
       verified: verified && !noopLoop,
+      inputIssued: true,
+      observedEffect: effect,
+      ...(dialogOpened ? { dialogOpened: true } : {}),
       recovery: recovery.kind,
       elements: summarizeElements(observed.runtime.elements, observed.geo),
       imageBytes: observed.imageBytes,
@@ -969,6 +1254,24 @@ async function finish(
       durationMs: Math.round(performance.now() - started),
     },
   };
+}
+
+/** Controls appearing, disappearing, or changing state count; a repaint does not. */
+function layoutEffect(before: string, after: string): string | null {
+  const rows = (print: string) =>
+    (print.split("\n")[2] ?? "")
+      .split("|")
+      .filter(Boolean)
+      .map((row) => {
+        const parts = row.split(":");
+        return { name: parts.slice(0, -6).join(":"), state: parts.slice(-2).join(":") };
+      });
+  const was = rows(before);
+  const now = rows(after);
+  const names = (list: typeof was) => list.map((row) => row.name).join("|");
+  if (names(was) !== names(now)) return "controls appeared or disappeared";
+  if (was.some((row, index) => row.state !== now[index]?.state)) return "control state changed";
+  return null;
 }
 
 async function observe(
@@ -1022,20 +1325,6 @@ async function observe(
   };
 }
 
-async function elementsFor(
-  page: Page,
-  runtime: ComputerRuntime,
-  request: { ref?: string; query?: string },
-): Promise<TargetElement[]> {
-  if (
-    request.ref &&
-    !request.query &&
-    runtime.elements.some((element) => sameRef(element.ref, request.ref ?? ""))
-  )
-    return runtime.elements;
-  return readElements(page);
-}
-
 function geometryOf(
   runtime: ComputerRuntime,
   viewport: { width: number; height: number; deviceScaleFactor: number },
@@ -1052,7 +1341,16 @@ function geometryOf(
 }
 
 function resolvePoint(
-  request: { ref?: string; query?: string; x?: number; y?: number },
+  request: {
+    ref?: string;
+    query?: string;
+    x?: number;
+    y?: number;
+    role?: string;
+    scope?: string;
+    action?: string;
+    pinned?: boolean;
+  },
   elements: TargetElement[],
   geo: ScreenGeometry,
   previous: TargetElement[] = [],
@@ -1060,8 +1358,51 @@ function resolvePoint(
 ):
   | { kind: "point"; x: number; y: number; target?: TargetElement; reason: string }
   | { kind: "key"; key: "Enter"; reason: string }
+  | { kind: "refuse"; refusal: Record<string, unknown> }
   | { kind: "miss"; reason: string } {
+  const action = request.action ?? (prefer === "field" ? "type" : "click");
+  if (request.pinned && request.x !== undefined && request.y !== undefined) {
+    return { kind: "point", ...imageToCss(request.x, request.y, geo), reason: "accessibility ref box" };
+  }
   if (request.ref) {
+    const ref = request.ref;
+    const prior = previous.find((element) => sameRef(element.ref, ref));
+    if (prior) {
+      const key = elementKey(prior);
+      const twins = elements.filter((element) => elementKey(element) === key && !element.disabled);
+      const wasTwins = previous.filter((element) => elementKey(element) === key && !element.disabled);
+      if (twins.length > 1 || (wasTwins.length > 1 && twins.length !== wasTwins.length)) {
+        const sameSpot = twins.find((element) => sameRef(element.ref, ref) && !elementMoved(prior, element));
+        if (!sameSpot || twins.length !== wasTwins.length) {
+          return {
+            kind: "refuse",
+            refusal: targetRefusal(action, "ambiguous", `${ref} "${prior.name}" has duplicates`, twins),
+          };
+        }
+        return {
+          kind: "point",
+          x: sameSpot.x + sameSpot.width / 2,
+          y: sameSpot.y + sameSpot.height / 2,
+          target: sameSpot,
+          reason: "element ref",
+        };
+      }
+      if (!twins.length && !request.query && request.x === undefined) {
+        return {
+          kind: "refuse",
+          refusal: targetRefusal(action, "stale", `${ref} "${prior.name}" is no longer on the page`),
+        };
+      }
+      if (twins[0] && action !== "click" && elementMoved(prior, twins[0])) {
+        return {
+          kind: "refuse",
+          refusal: targetRefusal(action, "moved", `${ref} "${prior.name}" moved since the last observation`),
+        };
+      }
+      if (!twins.length) {
+        return resolvePoint({ ...request, ref: undefined }, elements, geo, previous, prefer);
+      }
+    }
     const found = resolveElement(elements, previous, request.ref);
     if (found) {
       return {
@@ -1074,7 +1415,14 @@ function resolvePoint(
     }
   }
   if (request.query) {
-    const found = findByMeaning(elements, request.query, prefer);
+    const found = findUniqueElement(elements, request.query, {
+      action: prefer === "field" ? "type" : action,
+      ...(request.role ? { role: request.role } : {}),
+      ...(request.scope ? { scope: request.scope } : {}),
+    });
+    if (found.ambiguous) {
+      return { kind: "refuse", refusal: targetRefusal(action, "ambiguous", found.reason, found.ambiguous) };
+    }
     if (found.element) {
       return {
         kind: "point",
@@ -1119,17 +1467,6 @@ async function pointerTo(page: Page, x: number, y: number, hooks: ComputerHooks)
   await page.mouse.move(x, y, { steps: 8 });
   hooks.movePointer?.({ x, y });
   await paintCursor(page, x, y);
-}
-
-async function boxOf(
-  page: Page,
-  selector: string,
-): Promise<{ x: number; y: number; width: number; height: number } | null> {
-  try {
-    return await page.locator(selector).first().boundingBox({ timeout: 800 });
-  } catch {
-    return null;
-  }
 }
 
 async function viewportOf(
@@ -1321,7 +1658,62 @@ async function readElements(page: Page): Promise<TargetElement[]> {
       else if (node.getAttribute("name"))
         target = `${tag}[name="${CSS.escape(node.getAttribute("name") || "")}"]`;
       const state = node.getAttribute("aria-checked") || node.getAttribute("aria-pressed") || "";
+      const holder = node.parentElement?.closest(
+        "tr, [role='row'], li, [role='listitem'], article, dialog, [role='dialog'], [role='alertdialog'], form, fieldset, section, [role='region']",
+      ) as HTMLElement | null | undefined;
+      const context = holder
+        ? `${holder.getAttribute("aria-label") ?? ""} ${holder.innerText || ""}`.replace(/\s+/g, " ").trim().slice(0, 300)
+        : "";
+      let docX = rect.x;
+      let docY = rect.y;
+      let fixed = style.position === "fixed";
+      for (let up = node.parentElement; up && up !== document.body && !fixed; up = up.parentElement) {
+        docX += up.scrollLeft;
+        docY += up.scrollTop;
+        if (getComputedStyle(up).position === "fixed") fixed = true;
+      }
+      if (!fixed) {
+        docX += scrollX;
+        docY += scrollY;
+      }
+      let covered = "";
+      if (!offscreen) {
+        const cx = Math.min(innerWidth - 1, Math.max(0, rect.x + rect.width / 2));
+        const cy = Math.min(innerHeight - 1, Math.max(0, rect.y + rect.height / 2));
+        let clipped = false;
+        for (let up = node.parentElement; up && up !== document.body; up = up.parentElement) {
+          if (up.scrollHeight <= up.clientHeight + 1 && up.scrollWidth <= up.clientWidth + 1) continue;
+          const pane = up.getBoundingClientRect();
+          if (cx < pane.left || cx > pane.right || cy < pane.top || cy > pane.bottom) {
+            clipped = true;
+            break;
+          }
+        }
+        const root = node.getRootNode() as Document | ShadowRoot;
+        const hit = root.elementFromPoint?.(cx, cy) ?? null;
+        if (
+          hit &&
+          !clipped &&
+          !node.contains(hit) &&
+          !hit.contains(node) &&
+          !(hit instanceof HTMLLabelElement && hit.control === node) &&
+          !hit.closest("#__kitty_marks, #__agentos_marks") &&
+          style.pointerEvents !== "none" &&
+          !Array.from(node.getClientRects()).some((part) => {
+            const inner = root.elementFromPoint(part.x + part.width / 2, part.y + part.height / 2);
+            return Boolean(inner && (node.contains(inner) || inner.contains(node)));
+          })
+        ) {
+          covered =
+            (hit.getAttribute("aria-label") || hit.textContent || hit.tagName).replace(/\s+/g, " ").trim().slice(0, 60) ||
+            "another element";
+        }
+      }
       found.push({
+        docX,
+        docY,
+        ...(context ? { context } : {}),
+        ...(covered ? { covered } : {}),
         role,
         name,
         selector: target.slice(0, 300),
@@ -1689,8 +2081,8 @@ async function settleElements(
   if (!query) return elements;
   const started = Date.now();
   while (Date.now() - started < 800) {
-    const found = findByMeaning(elements, query, "button");
-    if (found.element || found.fallback === "enter") return elements;
+    const found = findUniqueElement(elements, query, { action: "click" });
+    if (found.element || found.ambiguous || found.fallback === "enter") return elements;
     await page.waitForTimeout(80);
     elements = await readElements(page);
   }

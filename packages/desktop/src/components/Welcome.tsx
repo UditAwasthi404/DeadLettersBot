@@ -42,7 +42,7 @@ export function Welcome({
       </h1>
       <p>
         {disabled
-          ? "Open the account menu at the bottom of the library and point this app at your gateway. Agents, chats, and the computer show up once that connection is live."
+          ? "Open Settings and connect this app to your gateway. Bots and the computer show up once that connection is live."
           : "Pick a prompt or type your own. Your bot can browse, click, and handle the busywork — then check in when it needs you."}
       </p>
       {disabled ? null : (

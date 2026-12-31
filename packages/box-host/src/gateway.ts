@@ -1,18 +1,33 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { connect as connectTcp } from "node:net";
+import { encodeHostResult } from "./host-evidence.ts";
 import {
   OAUTH_START_SERVICES,
   OAuthPkceClient,
   decryptConnectorSecret,
   decryptConnectorSecretWithKeyring,
   encryptConnectorSecret,
+  isGoogleConnector,
+  isTokenConnector,
   revokeConnectorToken,
+  verifyConnectorCredentials,
 } from "@agentos/connectors";
 /**
  * WebSocket gateway + send pipeline (REQ-H06–H09).
  * Auth on Upgrade; frames from packages/shared protocol.ts.
  */
 import { type ProviderFactory, createRoleFallbackSession } from "@agentos/inference";
+import { createLiveGuideSession } from "./live-guide.ts";
+import { liveMediaHub, liveTrafficBudget, type LiveMediaSample } from "./live-media.ts";
+import { registerPlacementRoutes } from "./placement-api.ts";
+import { readTurnPlacement, resolvePlacement } from "./placement.ts";
+import { parsePlacementRequest } from "@agentos/shared";
+import {
+  loadColabFastSettings,
+  normalizeColabFastInput,
+  publicColabFastSettings,
+  saveColabFastSettings,
+} from "./colab-fast-settings.ts";
 import {
   isValidCron,
   matchesCron,
@@ -32,7 +47,6 @@ import {
   automationShadows,
   bots,
   connectorAccounts,
-  conversations,
   incrementCounter,
   mcpServers,
   memories,
@@ -95,12 +109,7 @@ import {
   microsoftOAuthClient,
   oauthConfigFromEnv,
 } from "./connector-oauth.ts";
-import {
-  conversationTranscriptScope,
-  forkedTurnState,
-  transcriptFromSteps,
-  turnsBeforeRun,
-} from "./conversation-fork.ts";
+import { personalTurn, transcriptKey } from "./bot-transcript.ts";
 import { loggedError, logger, withLogContext } from "./logger.ts";
 import {
   openApiDocument,
@@ -325,9 +334,10 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     if (isWrite && !auth.scopes.includes("admin") && !auth.scopes.includes("read-write"))
       return c.json({ error: "API key does not have write access" }, 403);
     const accountId = auth.accountId;
-    const limit = Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 120);
+    const live = liveTrafficBudget(c.req.method, c.req.path);
+    const limit = live?.limit ?? Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 120);
     const bucket = Math.floor(Date.now() / 60_000);
-    const key = `api-rate:${accountId}:${bucket}`;
+    const key = `${live?.bucket ?? "api-rate"}:${accountId}:${bucket}`;
     const count = await deps.redis.incr(key);
     if (count === 1) await deps.redis.expire(key, 65);
     if (count > limit) {
@@ -507,6 +517,66 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       ? c.json({ revoked: true, sessionVersion: account.sessionVersion })
       : c.json({ error: "account not found" }, 404);
   });
+
+  app.post("/v1/live/:mode{guide|control}", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const control=c.req.param("mode")==="control";
+    const created = await createLiveGuideSession(process.env,fetch,control);
+    if (created.status === 200 && created.body.interactionId) {
+      const attached = await liveMediaHub.attach(created.body.interactionId, auth.accountId,control);
+      if (!attached.ok) {
+        return c.json(
+          { ok: false, model: created.body.model, interactionId: null, error: attached.error },
+          attached.status as 404 | 502 | 503,
+        );
+      }
+    }
+    return c.json(created.body, created.status as 200 | 403 | 404 | 429 | 502 | 503);
+  });
+
+  app.post("/v1/live/media", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const body = (await c.req.json().catch(() => null)) as
+      | { interactionId?: unknown; kind?: unknown; source?: unknown; data?: unknown; masked?: unknown; frameId?:unknown }
+      | null;
+    const sample: LiveMediaSample = {
+      kind: body?.kind === "audio" ? "audio" : "video",
+      source: body?.source === "camera" || body?.source === "mic" ? body.source : "screen",
+      data: typeof body?.data === "string" ? body.data : "",
+      masked: body?.masked === true,
+    };
+    const interactionId = typeof body?.interactionId === "string" ? body.interactionId : "";
+    const accepted = liveMediaHub.accept(interactionId, sample, auth.accountId,typeof body?.frameId==="string"?body.frameId:undefined);
+    if (!accepted.ok) return c.json({ ok: false, error: accepted.error }, accepted.status as 400 | 404 | 409 | 413);
+    return c.json({ ok: true });
+  });
+
+  app.post("/v1/live/result",async c=>{
+    const auth=await authenticateRequest(c.req.header("Authorization"),deps.db);
+    const b=await c.req.json().catch(()=>null);
+    if(typeof b?.interactionId!=="string"||typeof b.callId!=="string"||!["verified","blocked","unverified"].includes(b.outcome))
+      return c.json({error:"Invalid control result"},400);
+    const ok=liveMediaHub.result(b.interactionId,auth.accountId,b.callId,b.outcome);
+    return ok ? c.json({ok}) : c.json({error:"Control action expired"},409);
+  });
+
+  app.post("/v1/live/events", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const body = (await c.req.json().catch(() => null)) as { interactionId?: unknown } | null;
+    const interactionId = typeof body?.interactionId === "string" ? body.interactionId : "";
+    if (!liveMediaHub.connected(interactionId, auth.accountId))
+      return c.json({ ok: false, error: "Live disconnected. Start a new call." }, 409);
+    return c.json({ ok: true, events: liveMediaHub.drain(interactionId, auth.accountId) });
+  });
+
+  app.post("/v1/live/end", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const body = (await c.req.json().catch(() => null)) as { interactionId?: unknown } | null;
+    if (typeof body?.interactionId === "string") liveMediaHub.end(body.interactionId, auth.accountId);
+    return c.json({ ok: true });
+  });
+
+  registerPlacementRoutes(app, deps.db, authenticateRequest);
 
   app.get("/v1/audit-log", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
@@ -728,10 +798,58 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
         scopes: connectorAccounts.scopes,
         expiresAt: connectorAccounts.expiresAt,
         connectedAt: connectorAccounts.createdAt,
+        account: connectorAccounts.providerUserId,
       })
       .from(connectorAccounts)
       .where(eq(connectorAccounts.accountId, auth.accountId));
-    return c.json(rows);
+    return c.json(
+      rows.map(({ account, ...row }) =>
+        account && isTokenConnector(row.service) ? { ...row, account } : row,
+      ),
+    );
+  });
+
+  app.post("/v1/connectors/token/:service", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const service = c.req.param("service");
+    if (!isTokenConnector(service))
+      return c.json({ error: "unsupported connector service" }, 400);
+    const key = process.env.CONNECTOR_ENCRYPTION_KEY?.replaceAll("\r", "").trim();
+    if (!key) return c.json({ error: "CONNECTOR_ENCRYPTION_KEY is not configured" }, 503);
+    const body = await c.req.json<{ credentials?: Record<string, unknown> }>();
+    let verified: Awaited<ReturnType<typeof verifyConnectorCredentials>>;
+    try {
+      verified = await verifyConnectorCredentials(service, body.credentials ?? {});
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "Could not connect" }, 400);
+    }
+    const stored = {
+      accessTokenCiphertext: await encryptConnectorSecret(verified.secret, key),
+      refreshTokenCiphertext: null,
+      providerUserId: verified.account || null,
+      scopes: [],
+      expiresAt: null,
+    };
+    const [row] = await deps.db
+      .insert(connectorAccounts)
+      .values({ accountId: auth.accountId, service, ...stored })
+      .onConflictDoUpdate({
+        target: [connectorAccounts.accountId, connectorAccounts.service],
+        set: { ...stored, updatedAt: new Date() },
+      })
+      .returning({
+        service: connectorAccounts.service,
+        scopes: connectorAccounts.scopes,
+        expiresAt: connectorAccounts.expiresAt,
+        connectedAt: connectorAccounts.createdAt,
+      });
+    await deps.db.insert(auditLog).values({
+      accountId: auth.accountId,
+      toolName: `ConnectorConnect:${service}`,
+      paramsHash: createHash("sha256").update(service).digest("hex"),
+      outcome: "success",
+    });
+    return c.json({ ...row, ...(verified.account ? { account: verified.account } : {}) }, 201);
   });
 
   app.post("/v1/connectors/rotate-encryption-key", async (c) => {
@@ -1069,7 +1187,17 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     if (!connection) return c.json({ error: "not found" }, 404);
     const key = process.env.CONNECTOR_ENCRYPTION_KEY;
     let providerRevocation: "succeeded" | "failed" | "skipped" = "skipped";
-    if (key) {
+    // Revoking one Google grant would also cut off every other Google connector.
+    const sharesGrant =
+      isGoogleConnector(service) &&
+      (
+        await deps.db
+          .select({ service: connectorAccounts.service })
+          .from(connectorAccounts)
+          .where(eq(connectorAccounts.accountId, auth.accountId))
+      ).some((row) => row.service !== service && isGoogleConnector(row.service));
+    const keepGrant = sharesGrant || isTokenConnector(service);
+    if (key && !keepGrant) {
       try {
         const token = await decryptConnectorSecret(
           connection.accessTokenCiphertext,
@@ -1096,8 +1224,9 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
         toolName: `ConnectorDisconnect:${service}`,
         paramsHash: createHash("sha256").update(service).digest("hex"),
         outcome: "success",
-        errorMessage:
-          providerRevocation === "failed"
+        errorMessage: keepGrant
+          ? null
+          : providerRevocation === "failed"
             ? "OAuth provider revocation failed; local credentials were deleted"
             : providerRevocation === "skipped"
               ? "OAuth provider revocation was unavailable; local credentials were deleted"
@@ -2052,13 +2181,74 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
 
   app.get("/v1/bots", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const rows = await deps.db.select().from(bots).where(eq(bots.accountId, auth.accountId));
+    const rows = await deps.db
+      .select()
+      .from(bots)
+      .where(eq(bots.accountId, auth.accountId))
+      .orderBy(asc(bots.createdAt));
     return c.json(rows.filter((bot) => bot.role !== "subagent"));
   });
 
   app.get("/v1/inference/providers", async (c) => {
     await authenticateRequest(c.req.header("Authorization"), deps.db);
-    return c.json({ providers: deps.providers.map(({ id }) => ({ id })) });
+    const ids = deps.providers.map(({ id }) => id);
+    if (!ids.includes("colab-fast")) ids.push("colab-fast");
+    return c.json({ providers: ids.map((id) => ({ id })) });
+  });
+
+  app.get("/v1/inference/colab-fast", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    await loadColabFastSettings(deps.db, auth.accountId);
+    return c.json(publicColabFastSettings());
+  });
+
+  app.put("/v1/inference/colab-fast", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const parsed = normalizeColabFastInput(await c.req.json());
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    try {
+      const saved = await saveColabFastSettings(deps.db, auth.accountId, parsed.value);
+      return c.json(saved);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not save Colab Fast settings";
+      return c.json({ error: message.includes("CONNECTOR_ENCRYPTION_KEY") ? message : "Could not save Colab Fast settings" }, 503);
+    }
+  });
+
+  app.post("/v1/inference/colab-fast/test", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    await loadColabFastSettings(deps.db, auth.accountId);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      baseURL?: unknown;
+      apiKey?: unknown;
+      model?: unknown;
+    };
+    const baseURL =
+      (typeof body.baseURL === "string" && body.baseURL.trim()) || process.env.COLAB_FAST_BASE_URL?.trim() || "";
+    const apiKey =
+      (typeof body.apiKey === "string" && body.apiKey.trim()) || process.env.COLAB_FAST_API_KEY?.trim() || "";
+    const model =
+      (typeof body.model === "string" && body.model.trim()) ||
+      process.env.COLAB_FAST_MODEL?.trim() ||
+      "RadixArk/Qwen4-35B-A3B-NVFP4";
+    if (!baseURL || !apiKey) return c.json({ ok: false, error: "Save the Colab Fast URL and API key first." }, 400);
+    if (!/^https:\/\//i.test(baseURL) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(baseURL)) {
+      return c.json({ ok: false, error: "baseURL must be an https URL" }, 400);
+    }
+    const root = baseURL.replace(/\/$/, "").replace(/\/v1$/i, "");
+    const started = performance.now();
+    try {
+      const response = await fetch(`${root}/v1/models`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) {
+        return c.json({ ok: false, error: `Colab Fast returned HTTP ${response.status}` }, 502);
+      }
+      return c.json({ ok: true, model, latencyMs: Math.round(performance.now() - started) });
+    } catch {
+      return c.json({ ok: false, error: "Colab Fast did not respond. Check the tunnel URL and try again." }, 502);
+    }
   });
 
   app.get("/v1/subagents", async (c) => {
@@ -2196,244 +2386,6 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
     return bot ? c.json(bot) : c.json({ error: "not found" }, 404);
   });
 
-  app.get("/v1/conversations", async (c) => {
-    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const botId = c.req.query("botId");
-    if (!botId) return c.json({ error: "botId is required" }, 400);
-    const [bot] = await deps.db
-      .select({ id: bots.id })
-      .from(bots)
-      .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
-      .limit(1);
-    if (!bot) return c.json({ error: "not found" }, 404);
-    const rows = await deps.db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.botId, botId))
-      .orderBy(desc(conversations.updatedAt));
-    return c.json({
-      items: rows.map((row) => ({
-        id: row.id,
-        botId: row.botId,
-        title: row.title,
-        titleSource: row.titleSource,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      })),
-    });
-  });
-
-  app.post("/v1/conversations", async (c) => {
-    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const body = (await c.req.json().catch(() => ({}))) as {
-      botId?: string;
-      title?: string;
-    };
-    const botId = typeof body.botId === "string" ? body.botId : c.req.query("botId");
-    if (!botId) return c.json({ error: "botId is required" }, 400);
-    const [bot] = await deps.db
-      .select({ id: bots.id })
-      .from(bots)
-      .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
-      .limit(1);
-    if (!bot) return c.json({ error: "not found" }, 404);
-    const title =
-      typeof body.title === "string" && body.title.trim()
-        ? body.title.trim().slice(0, 80)
-        : "New chat";
-    const titleSource = typeof body.title === "string" && body.title.trim() ? "user" : "auto";
-    const [row] = await deps.db
-      .insert(conversations)
-      .values({ botId, title, titleSource })
-      .returning();
-    if (!row) return c.json({ error: "failed" }, 500);
-    return c.json(
-      {
-        id: row.id,
-        botId: row.botId,
-        title: row.title,
-        titleSource: row.titleSource,
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-      },
-      201,
-    );
-  });
-
-  app.post("/v1/conversations/:id/fork", async (c) => {
-    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const id = c.req.param("id");
-    const body = (await c.req.json().catch(() => ({}))) as { runId?: string };
-    const runId = typeof body.runId === "string" ? body.runId.trim() : "";
-    if (!runId) return c.json({ error: "runId is required" }, 400);
-    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
-    if (!owned) return c.json({ error: "not found" }, 404);
-    const turnRows = await deps.db
-      .select()
-      .from(turns)
-      .where(eq(turns.conversationId, id))
-      .orderBy(asc(turns.createdAt));
-    const prior = turnsBeforeRun(turnRows, runId);
-    if (!prior) return c.json({ error: "not found" }, 404);
-    const [source] = await deps.db
-      .select({ title: conversations.title })
-      .from(conversations)
-      .where(eq(conversations.id, id))
-      .limit(1);
-    const title = `${source?.title ?? "Chat"} branch`.trim().slice(0, 80) || "Branch";
-    const [created] = await deps.db
-      .insert(conversations)
-      .values({ botId: owned.botId, title, titleSource: "user" })
-      .returning();
-    if (!created) return c.json({ error: "failed" }, 500);
-    const idMap = new Map<string, string>();
-    try {
-      for (const turn of prior) {
-        const newTurnId = crypto.randomUUID();
-        idMap.set(turn.id, newTurnId);
-        await deps.db.insert(turns).values({
-          id: newTurnId,
-          botId: turn.botId,
-          conversationId: created.id,
-          runId: `branch-${crypto.randomUUID()}`,
-          type: turn.type,
-          input: turn.input,
-          state: forkedTurnState(turn.state),
-          usage: turn.usage ?? undefined,
-          createdAt: turn.createdAt,
-          settledAt: turn.settledAt,
-        });
-      }
-      let seed: unknown[] = [];
-      if (prior.length) {
-        const stepRows = await deps.db
-          .select()
-          .from(steps)
-          .where(
-            inArray(
-              steps.turnId,
-              prior.map((turn) => turn.id),
-            ),
-          );
-        const lastTurnId = prior[prior.length - 1]?.id;
-        seed = transcriptFromSteps(stepRows.filter((step) => step.turnId === lastTurnId));
-        const copies = stepRows.flatMap((step) => {
-          const turnId = idMap.get(step.turnId);
-          if (!turnId) return [];
-          return [
-            {
-              turnId,
-              index: step.index,
-              modelMessages: step.modelMessages,
-              toolCalls: step.toolCalls,
-              toolResults: step.toolResults,
-              createdAt: step.createdAt,
-            },
-          ];
-        });
-        if (copies.length) await deps.db.insert(steps).values(copies);
-      }
-      const key = deps.blob.conversationKey(
-        auth.accountId,
-        owned.botId,
-        conversationTranscriptScope(created.id),
-        "messages.json",
-      );
-      await deps.blob.put(BUCKETS.conversationBlobs, key, JSON.stringify(seed), "application/json");
-    } catch (err) {
-      logger.warn(loggedError(err), "conversation fork failed");
-      const newIds = [...idMap.values()];
-      if (newIds.length) {
-        await deps.db
-          .delete(steps)
-          .where(inArray(steps.turnId, newIds))
-          .catch(() => {});
-        await deps.db
-          .delete(turns)
-          .where(inArray(turns.id, newIds))
-          .catch(() => {});
-      }
-      await deps.db
-        .delete(conversations)
-        .where(eq(conversations.id, created.id))
-        .catch(() => {});
-      return c.json({ error: "failed" }, 500);
-    }
-    return c.json(
-      {
-        id: created.id,
-        botId: created.botId,
-        title: created.title,
-        titleSource: created.titleSource,
-        createdAt: created.createdAt.toISOString(),
-        updatedAt: created.updatedAt.toISOString(),
-      },
-      201,
-    );
-  });
-
-  app.patch("/v1/conversations/:id", async (c) => {
-    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const id = c.req.param("id");
-    const body = (await c.req.json().catch(() => ({}))) as { title?: string };
-    const title = typeof body.title === "string" ? body.title.trim().slice(0, 80) : "";
-    if (!title) return c.json({ error: "title is required" }, 400);
-    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
-    if (!owned) return c.json({ error: "not found" }, 404);
-    const [row] = await deps.db
-      .update(conversations)
-      .set({ title, titleSource: "user", updatedAt: new Date() })
-      .where(eq(conversations.id, id))
-      .returning();
-    if (!row) return c.json({ error: "not found" }, 404);
-    return c.json({
-      id: row.id,
-      botId: row.botId,
-      title: row.title,
-      titleSource: row.titleSource,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    });
-  });
-
-  app.delete("/v1/conversations/:id", async (c) => {
-    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const id = c.req.param("id");
-    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
-    if (!owned) return c.json({ error: "not found" }, 404);
-    const turnRows = await deps.db
-      .select({ id: turns.id })
-      .from(turns)
-      .where(eq(turns.conversationId, id));
-    const turnIds = turnRows.map((row) => row.id);
-    await deps.db.transaction(async (tx) => {
-      if (turnIds.length) {
-        await tx.delete(memoryEvidence).where(inArray(memoryEvidence.turnId, turnIds));
-        await tx.delete(steps).where(inArray(steps.turnId, turnIds));
-        await tx.delete(turns).where(inArray(turns.id, turnIds));
-      }
-      await tx.delete(conversations).where(eq(conversations.id, id));
-    });
-    return c.json({ deleted: true });
-  });
-
-  app.get("/v1/conversations/:id/history", async (c) => {
-    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
-    const id = c.req.param("id");
-    const owned = await conversationOwnedByAccount(deps.db, id, auth.accountId);
-    if (!owned) return c.json({ error: "not found" }, 404);
-    const limitRaw = Number(c.req.query("limit") ?? "50");
-    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 50;
-    const cursor = c.req.query("cursor") ?? undefined;
-    const history = await loadConversationHistory(deps.db, {
-      conversationId: id,
-      botId: owned.botId,
-      limit,
-      cursor,
-    });
-    return c.json(history);
-  });
-
   app.get("/v1/bots/:botId/history", async (c) => {
     const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
     const botId = c.req.param("botId");
@@ -2444,13 +2396,69 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       .limit(1);
     if (!bot) return c.json({ error: "not found" }, 404);
 
-    const conversation = await ensureLatestConversation(deps.db, botId);
-    const history = await loadConversationHistory(deps.db, {
-      conversationId: conversation.id,
+    const limitRaw = Number(c.req.query("limit") ?? "50");
+    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 50;
+    const history = await loadBotHistory(deps.db, {
       botId,
-      limit: 50,
+      limit,
+      cursor: c.req.query("cursor") ?? undefined,
     });
-    return c.json({ ...history, conversationId: conversation.id });
+    return c.json(history);
+  });
+
+  app.delete("/v1/bots/:botId/history", async (c) => {
+    const auth = await authenticateRequest(c.req.header("Authorization"), deps.db);
+    const botId = c.req.param("botId");
+    const [bot] = await deps.db
+      .select({ id: bots.id })
+      .from(bots)
+      .where(and(eq(bots.id, botId), eq(bots.accountId, auth.accountId), ne(bots.role, "subagent")))
+      .limit(1);
+    if (!bot) return c.json({ error: "not found" }, 404);
+
+    const scope = and(eq(turns.botId, botId), personalTurn);
+    const turnRows = await deps.db
+      .select({ id: turns.id, state: turns.state })
+      .from(turns)
+      .where(scope);
+    if (turnRows.some((row) => row.state === "pending" || row.state === "running"))
+      return c.json({ error: "Stop the running task before clearing this chat." }, 409);
+    const turnIds = turnRows.map((row) => row.id);
+    if (turnIds.length) {
+      const children = await deps.db
+        .select({ status: subagents.status })
+        .from(subagents)
+        .where(inArray(subagents.parentTurnId, turnIds));
+      if (children.some((row) => row.status === "queued" || row.status === "running"))
+        return c.json({ error: "Stop running subagents before clearing this chat." }, 409);
+    }
+    await deps.blob.put(
+      BUCKETS.conversationBlobs,
+      transcriptKey(deps.blob, auth.accountId, botId),
+      "[]",
+      "application/json",
+    );
+    if (turnIds.length) {
+      await deps.db.transaction(async (tx) => {
+        // Memories and the audit trail outlive the cleared conversation.
+        await tx.update(memories).set({ sourceTurnId: null }).where(inArray(memories.sourceTurnId, turnIds));
+        await tx.update(auditLog).set({ turnId: null }).where(inArray(auditLog.turnId, turnIds));
+        await tx
+          .update(subagents)
+          .set({ completionTurnId: null })
+          .where(inArray(subagents.completionTurnId, turnIds));
+        await tx.delete(subagents).where(inArray(subagents.parentTurnId, turnIds));
+        await tx.delete(memoryEvidence).where(inArray(memoryEvidence.turnId, turnIds));
+        await tx.delete(memoryExtractionJobs).where(inArray(memoryExtractionJobs.turnId, turnIds));
+        await tx.delete(memorySynthesisJobs).where(inArray(memorySynthesisJobs.turnId, turnIds));
+        await tx
+          .delete(memoryReviewSuggestions)
+          .where(inArray(memoryReviewSuggestions.turnId, turnIds));
+        await tx.delete(steps).where(inArray(steps.turnId, turnIds));
+        await tx.delete(turns).where(inArray(turns.id, turnIds));
+      });
+    }
+    return c.json({ deleted: true });
   });
 
   app.delete("/v1/bots/:botId", async (c) => {
@@ -2540,10 +2548,21 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
           ),
         );
       if (turnIds.length) {
+        await tx.update(auditLog).set({ turnId: null }).where(inArray(auditLog.turnId, turnIds));
+        await tx
+          .update(memories)
+          .set({ sourceTurnId: null })
+          .where(inArray(memories.sourceTurnId, turnIds));
+        await tx
+          .update(subagents)
+          .set({ completionTurnId: null })
+          .where(inArray(subagents.completionTurnId, turnIds));
+        await tx
+          .delete(memoryReviewSuggestions)
+          .where(inArray(memoryReviewSuggestions.turnId, turnIds));
         await tx.delete(steps).where(inArray(steps.turnId, turnIds));
         await tx.delete(turns).where(inArray(turns.id, turnIds));
       }
-      await tx.delete(conversations).where(eq(conversations.botId, botId));
       await tx
         .update(auditLog)
         .set({ botId: null })
@@ -2647,14 +2666,32 @@ export function createGateway(app: Hono, deps: GatewayDeps): GatewayHandle {
       if (
         providerId !== undefined &&
         providerId !== "" &&
+        providerId !== "colab-fast" &&
         !deps.providers.some((provider) => provider.id === providerId)
       )
         return c.json({ error: "unknown inference provider" }, 400);
       if (model !== undefined && (typeof model !== "string" || model.length > 200))
         return c.json({ error: "model must be 200 characters or fewer" }, 400);
+      const previous = (
+        await deps.db
+          .select({ inferenceSettings: bots.inferenceSettings })
+          .from(bots)
+          .where(eq(bots.id, c.req.param("botId")))
+          .limit(1)
+      )[0]?.inferenceSettings;
+      const requestedFallback = body.inferenceSettings?.fallbackProviderId;
+      const fallbackProviderId =
+        requestedFallback === "nvidia" || requestedFallback === "xai"
+          ? requestedFallback
+          : previous?.providerId === "nvidia" || previous?.providerId === "xai"
+            ? previous.providerId
+            : previous?.fallbackProviderId;
       update.inferenceSettings = {
         ...(providerId ? { providerId } : {}),
         ...(model?.trim() ? { model: model.trim() } : {}),
+        ...(providerId === "colab-fast" && (fallbackProviderId === "nvidia" || fallbackProviderId === "xai")
+          ? { fallbackProviderId }
+          : {}),
       };
     }
     if (body.retainData !== undefined) {
@@ -3255,82 +3292,16 @@ type HistoryItem = {
   };
 };
 
-async function conversationOwnedByAccount(
-  db: Database,
-  conversationId: string,
-  accountId: string,
-): Promise<{ id: string; botId: string } | null> {
-  const [row] = await db
-    .select({ id: conversations.id, botId: conversations.botId })
-    .from(conversations)
-    .innerJoin(bots, eq(bots.id, conversations.botId))
-    .where(
-      and(
-        eq(conversations.id, conversationId),
-        eq(bots.accountId, accountId),
-        ne(bots.role, "subagent"),
-      ),
-    )
-    .limit(1);
-  return row ?? null;
+async function isChannelRun(db: Database, runId: string): Promise<boolean> {
+  const rows = await db.select({ input: turns.input }).from(turns).where(eq(turns.runId, runId));
+  return rows.some((row) => Boolean(row.input?.channelThread));
 }
 
-async function ensureLatestConversation(
+async function loadBotHistory(
   db: Database,
-  botId: string,
-): Promise<{ id: string; title: string; titleSource: string }> {
-  const [existing] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.botId, botId))
-    .orderBy(desc(conversations.updatedAt))
-    .limit(1);
-  if (existing) {
-    return {
-      id: existing.id,
-      title: existing.title,
-      titleSource: existing.titleSource,
-    };
-  }
-  const [created] = await db
-    .insert(conversations)
-    .values({ botId, title: "New chat", titleSource: "auto" })
-    .returning();
-  if (!created) throw new Error("failed to create conversation");
-  return { id: created.id, title: created.title, titleSource: created.titleSource };
-}
-
-function autoTitleFromPrompt(prompt: string): string {
-  const trimmed = prompt.trim().replace(/\s+/g, " ");
-  if (!trimmed) return "New chat";
-  return trimmed.length <= 40 ? trimmed : `${trimmed.slice(0, 37).trimEnd()}…`;
-}
-
-async function maybeAutoTitleConversation(
-  db: Database,
-  conversationId: string,
-  prompt: string,
-): Promise<void> {
-  const [row] = await db
-    .select({ titleSource: conversations.titleSource, title: conversations.title })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .limit(1);
-  if (!row || row.titleSource !== "auto") return;
-  if (row.title && row.title !== "New chat") return;
-  const title = autoTitleFromPrompt(prompt);
-  if (!title || title === "New chat") return;
-  await db
-    .update(conversations)
-    .set({ title, updatedAt: new Date() })
-    .where(and(eq(conversations.id, conversationId), eq(conversations.titleSource, "auto")));
-}
-
-async function loadConversationHistory(
-  db: Database,
-  opts: { conversationId: string; botId: string; limit: number; cursor?: string },
-): Promise<{ items: HistoryItem[]; nextCursor?: string; conversationId: string }> {
-  const conditions = [eq(turns.conversationId, opts.conversationId)];
+  opts: { botId: string; limit: number; cursor?: string },
+): Promise<{ items: HistoryItem[]; nextCursor?: string }> {
+  const conditions = [eq(turns.botId, opts.botId), personalTurn];
   if (opts.cursor) {
     const cursorDate = new Date(opts.cursor);
     if (!Number.isNaN(cursorDate.getTime())) conditions.push(lt(turns.createdAt, cursorDate));
@@ -3352,7 +3323,7 @@ async function loadConversationHistory(
   const page = recentTurns.slice(0, opts.limit);
   const nextCursor =
     recentTurns.length > opts.limit ? page[page.length - 1]?.createdAt.toISOString() : undefined;
-  if (!page.length) return { items: [], conversationId: opts.conversationId, nextCursor };
+  if (!page.length) return { items: [], nextCursor };
 
   const turnIds = page.map((turn) => turn.id);
   const snapshots = await db
@@ -3377,7 +3348,11 @@ async function loadConversationHistory(
   }
 
   const items: HistoryItem[] = [];
+  const seenRuns = new Set<string>();
   for (const turn of page.reverse()) {
+    // Redirects share their run id, so later turns of a run get their own id.
+    const userId = seenRuns.has(turn.runId) ? `${turn.runId}:user:${turn.id}` : `${turn.runId}:user`;
+    seenRuns.add(turn.runId);
     const createdAt = turn.createdAt.toISOString();
     const durationMs =
       turn.settledAt instanceof Date
@@ -3388,7 +3363,7 @@ async function loadConversationHistory(
 
     if (turn.type === "user" && turn.input.prompt.trim()) {
       items.push({
-        id: `${turn.runId}:user`,
+        id: userId,
         runId: turn.runId,
         agentId: opts.botId,
         role: "user",
@@ -3492,7 +3467,7 @@ async function loadConversationHistory(
         });
       }
       if (!Array.isArray(assistant.toolCalls)) continue;
-      for (const call of assistant.toolCalls) {
+      for (const [callIndex, call] of assistant.toolCalls.entries()) {
         if (!call || typeof call !== "object" || !("name" in call) || call.name !== "SendToUser")
           continue;
         const args =
@@ -3506,7 +3481,7 @@ async function loadConversationHistory(
           continue;
         const endTurn = "endTurn" in args ? Boolean(args.endTurn) : true;
         items.push({
-          id: `${turn.runId}:send:${index}:${items.length}`,
+          id: `${turn.runId}:send:${index}:${callIndex}`,
           runId: turn.runId,
           agentId: opts.botId,
           role: "assistant",
@@ -3519,7 +3494,7 @@ async function loadConversationHistory(
     }
   }
 
-  return { items, conversationId: opts.conversationId, nextCursor };
+  return { items, nextCursor };
 }
 
 function summarizeHistoryTool(name: string, content: string): string {
@@ -3600,13 +3575,9 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
       if (!agentId) return;
       const [bot] = await ctx.db.select().from(bots).where(eq(bots.id, agentId)).limit(1);
       if (!bot || bot.accountId !== ctx.accountId || bot.hostMaster !== true) return;
-      const payload =
-        frame.result && typeof frame.result === "object"
-          ? frame.result
-          : { ok: false, error: "empty host result" };
       await ctx.redis.set(
         `host-computer-result:${frame.runId}:${frame.actionId}`,
-        JSON.stringify(payload).slice(0, 400_000),
+        encodeHostResult(frame),
         "EX",
         120,
       );
@@ -3659,6 +3630,7 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
         helper: frame.helper,
         helperError: frame.helperError,
         executionMode: frame.executionMode,
+        capabilities: frame.capabilities,
         now: Date.now(),
       });
       await ctx.redis.set(
@@ -3810,6 +3782,29 @@ async function handleClientFrame(frame: ClientFrame, ctx: FrameCtx): Promise<voi
   }
 }
 
+function placementFields(routing: Extract<ClientFrame, { type: "sendPrompt" }>["routingOptions"]) {
+  const request =
+    parsePlacementRequest(routing?.placement) ??
+    readTurnPlacement({
+      surface: routing?.surface,
+      destination: routing?.destination,
+    });
+  if (!request) return {};
+  const resolved = resolvePlacement(request, {
+    deployment: process.env.AGENTOS_DEPLOYMENT === "cloud" ? "cloud" : "local",
+    localVmReady: process.env.AGENTOS_LOCAL_VM_READY !== "0",
+    cloudVmReady: process.env.AGENTOS_DEPLOYMENT === "cloud" || process.env.AGENTOS_CLOUD_VM === "1",
+    hostReady: true,
+    cloudConfigured: process.env.AGENTOS_DEPLOYMENT === "cloud" || process.env.AGENTOS_CLOUD_VM === "1",
+  });
+  return {
+    placement: request,
+    resolvedPlacement: resolved.resolved,
+    surface: resolved.surface,
+    destination: resolved.surface,
+  };
+}
+
 async function handleSendPrompt(
   frame: Extract<ClientFrame, { type: "sendPrompt" }>,
   ctx: FrameCtx,
@@ -3875,29 +3870,12 @@ async function handleSendPrompt(
     }
   }
 
-  let conversationId = frame.conversationId?.trim() || "";
-  if (conversationId) {
-    const owned = await conversationOwnedByAccount(ctx.db, conversationId, ctx.accountId);
-    if (!owned || owned.botId !== frame.agentId) {
-      ctx.send({
-        type: "error",
-        agentId: frame.agentId,
-        runId: "",
-        code: "conversation_not_found",
-        message: "conversation not found for bot",
-      });
-      return;
-    }
-  } else {
-    const latest = await ensureLatestConversation(ctx.db, frame.agentId);
-    conversationId = latest.id;
-  }
-
   const activeRunId = await ctx.redis.get(`agent:${frame.agentId}:activeRun`);
   if (
     activeRunId &&
     attachments.length === 0 &&
-    (await ctx.redis.get(`run:${activeRunId}:state`)) === "running"
+    (await ctx.redis.get(`run:${activeRunId}:state`)) === "running" &&
+    !(await isChannelRun(ctx.db, activeRunId))
   ) {
     const turnId = crypto.randomUUID();
     await ctx.redis.rpush(`run:${activeRunId}:steer`, frame.prompt.slice(0, 2000));
@@ -3906,7 +3884,6 @@ async function handleSendPrompt(
       await ctx.db.insert(turns).values({
         id: turnId,
         botId: frame.agentId,
-        conversationId,
         runId: activeRunId,
         type: "user",
         input: { prompt: frame.prompt, attachments: [], nonce: frame.nonce },
@@ -3927,6 +3904,32 @@ async function handleSendPrompt(
     return;
   }
 
+  const placementRequest =
+    parsePlacementRequest(frame.routingOptions?.placement) ??
+    readTurnPlacement({
+      surface: frame.routingOptions?.surface,
+      destination: frame.routingOptions?.destination,
+    });
+  if (placementRequest) {
+    const resolved = resolvePlacement(placementRequest, {
+      deployment: process.env.AGENTOS_DEPLOYMENT === "cloud" ? "cloud" : "local",
+      localVmReady: process.env.AGENTOS_LOCAL_VM_READY !== "0",
+      cloudVmReady: process.env.AGENTOS_DEPLOYMENT === "cloud" || process.env.AGENTOS_CLOUD_VM === "1",
+      hostReady: true,
+      cloudConfigured: process.env.AGENTOS_DEPLOYMENT === "cloud" || process.env.AGENTOS_CLOUD_VM === "1",
+    });
+    if (!resolved.available && resolved.resolved !== "chat") {
+      ctx.send({
+        type: "error",
+        agentId: frame.agentId,
+        runId: "",
+        code: "placement_unavailable",
+        message: resolved.reason,
+      });
+      return;
+    }
+  }
+
   const turnId = crypto.randomUUID();
   const runId = crypto.randomUUID();
   let durable = true;
@@ -3934,24 +3937,33 @@ async function handleSendPrompt(
     await ctx.db.insert(turns).values({
       id: turnId,
       botId: frame.agentId,
-      conversationId,
       runId,
       type: "user",
       input: {
         prompt: frame.prompt,
         attachments,
         nonce: frame.nonce,
-        ...(frame.routingOptions?.surface === "host" || frame.routingOptions?.surface === "vm"
+        ...(frame.routingOptions?.surface === "host" ||
+        frame.routingOptions?.surface === "vm" ||
+        frame.routingOptions?.surface === "chat"
           ? { surface: frame.routingOptions.surface }
           : {}),
+        ...(frame.routingOptions?.preview === true && process.env.AGENTOS_HOST_PREVIEW === "1"
+          ? { preview: true }
+          : {}),
+        ...(frame.routingOptions?.destination === "host" ||
+        frame.routingOptions?.destination === "vm" ||
+        frame.routingOptions?.destination === "chat"
+          ? { destination: frame.routingOptions.destination }
+          : frame.routingOptions?.surface === "host" ||
+              frame.routingOptions?.surface === "vm" ||
+              frame.routingOptions?.surface === "chat"
+            ? { destination: frame.routingOptions.surface }
+            : {}),
+        ...placementFields(frame.routingOptions),
       },
       state: "pending",
     });
-    await maybeAutoTitleConversation(ctx.db, conversationId, frame.prompt);
-    await ctx.db
-      .update(conversations)
-      .set({ updatedAt: new Date() })
-      .where(eq(conversations.id, conversationId));
   } catch (err) {
     durable = false;
     logger.warn({ nonce: frame.nonce, ...loggedError(err) }, "turn input was not saved durably");

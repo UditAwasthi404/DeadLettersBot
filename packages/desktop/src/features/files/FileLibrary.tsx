@@ -339,7 +339,12 @@ function FileLibraryView({
             style={{ paddingTop: range.paddingTop, paddingBottom: range.paddingBottom }}
           >
             {windowed.map((item) => (
-              <article className="dlb-file-card" key={item.id} style={{ height: ROW_HEIGHT }}>
+              <article
+                className="dlb-file-card"
+                key={item.id}
+                data-kind={classifyFileKind(item.mimeType, item.name)}
+                style={{ height: ROW_HEIGHT }}
+              >
                 <button
                   type="button"
                   className="dlb-file-main"
@@ -411,6 +416,7 @@ function FileLibraryView({
                   </button>
                   <button
                     type="button"
+                    data-destructive="true"
                     aria-label={`Delete ${item.name}`}
                     title="Delete"
                     onClick={() => void deleteItem(item)}

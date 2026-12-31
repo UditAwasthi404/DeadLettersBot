@@ -1,0 +1,11 @@
+{
+  "recordedAt": "2026-12-31T08:30:00.000Z",
+  "note": "Tiny text completions. One sample per case. Not a latency benchmark.",
+  "results": [
+    { "model": "grok-4.7", "effort": null, "status": 200, "responseModel": "grok-4.7", "error": null, "ms": 2376 },
+    { "model": "grok-4.7", "effort": "none", "status": 400, "responseModel": null, "error": "This model does not support `reasoning_effort` value `none`.", "ms": 416 },
+    { "model": "grok-4.7", "effort": "low", "status": 200, "responseModel": "grok-4.7", "error": null, "ms": 10991 },
+    { "model": "grok-4.7", "effort": "high", "status": 200, "responseModel": "grok-4.7", "error": null, "ms": 3277 },
+    { "model": "grok-4.3", "effort": "none", "status": 200, "responseModel": "grok-4.3", "error": null, "ms": 798 }
+  ]
+}

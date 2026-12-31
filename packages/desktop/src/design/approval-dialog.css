@@ -1,0 +1,111 @@
+/* Approval popup. Loaded after bot-rail.css, whose palette it shares. */
+.rt-BaseDialogContent.approval-dialog {
+  display: grid;
+  gap: 18px;
+  outline: none;
+}
+
+.approval-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.approval-dialog-head > div {
+  min-width: 0;
+}
+
+.rt-BaseDialogContent.approval-dialog .rt-Heading,
+.rt-BaseDialogContent.approval-dialog .rt-DialogDescription {
+  margin: 0;
+}
+
+.rt-BaseDialogContent.approval-dialog .rt-DialogDescription {
+  margin-top: 2px;
+}
+
+.approval-dialog-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rail-warn) 16%, transparent);
+  color: var(--rail-warn);
+}
+
+.approval-dialog-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--rail-text) 6%, transparent);
+}
+
+.approval-dialog-scope,
+.approval-dialog-queued {
+  margin: 0;
+  color: var(--rail-muted);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.4;
+}
+
+.approval-dialog-action {
+  margin: 0;
+  color: var(--rail-text);
+  font-size: calc(15px * var(--font-scale, 1));
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.approval-dialog pre.approval-dialog-detail {
+  max-height: min(240px, 34vh);
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--rail-text) 6%, transparent);
+  color: var(--rail-text);
+  font-family: var(--font-mono, monospace);
+  font-size: calc(12.5px * var(--font-scale, 1));
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.approval-dialog-actions button.aos-button {
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 18px;
+}
+
+.approval-dialog-actions button.approval-dialog-stop {
+  margin-right: auto;
+  padding-inline: 12px;
+}
+
+html:root[data-look="obsidian"] .approval-dialog-icon {
+  background: var(--obs-warn-soft);
+}
+
+html:root[data-look="obsidian"] .approval-dialog-body {
+  border-radius: var(--obs-radius-lg);
+  background: var(--obs-fill);
+}
+
+html:root[data-look="obsidian"] .approval-dialog pre.approval-dialog-detail {
+  background: var(--obs-fill);
+  font-family: var(--obs-mono);
+}

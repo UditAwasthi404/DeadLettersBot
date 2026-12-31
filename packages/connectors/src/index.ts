@@ -31,6 +31,21 @@ export function googleOAuthConfig(
       "https://www.googleapis.com/auth/calendar.readonly",
     ],
     "google-drive": ["https://www.googleapis.com/auth/drive"],
+    "google-docs": [
+      "https://www.googleapis.com/auth/documents",
+      "https://www.googleapis.com/auth/drive.metadata.readonly",
+    ],
+    "google-sheets": [
+      "https://www.googleapis.com/auth/spreadsheets",
+      "https://www.googleapis.com/auth/drive.metadata.readonly",
+    ],
+    "google-slides": [
+      "https://www.googleapis.com/auth/presentations",
+      "https://www.googleapis.com/auth/drive.metadata.readonly",
+    ],
+    "google-tasks": ["https://www.googleapis.com/auth/tasks"],
+    "google-contacts": ["https://www.googleapis.com/auth/contacts"],
+    youtube: ["https://www.googleapis.com/auth/youtube.readonly"],
   };
   const serviceScopes = scopes[service];
   if (!serviceScopes) throw new Error("unsupported Google connector service");
@@ -440,11 +455,26 @@ export const OAUTH_START_SERVICES = [
   "gmail",
   "google-calendar",
   "google-drive",
+  "google-docs",
+  "google-sheets",
+  "google-slides",
+  "google-tasks",
+  "google-contacts",
+  "youtube",
   "microsoft",
   "salesforce",
 ] as const;
 
 export type OAuthStartService = (typeof OAUTH_START_SERVICES)[number];
+
+/** These share one Google OAuth client, and Google revokes that client's grant as a whole. */
+export function isGoogleConnector(service: string): boolean {
+  return (
+    service !== "microsoft" &&
+    service !== "salesforce" &&
+    (OAUTH_START_SERVICES as readonly string[]).includes(service)
+  );
+}
 
 const MICROSOFT_SERVICES = [
   "onedrive",
@@ -472,7 +502,7 @@ export function oauthConfigFor(
     microsoftExtraScopes?: string;
   },
 ): OAuthConfig {
-  if (service === "gmail" || service === "google-calendar" || service === "google-drive") {
+  if (isGoogleConnector(service)) {
     if (!env.googleClientId) throw new Error("Google OAuth is not configured");
     return googleOAuthConfig(service, env.googleClientId, env.googleClientSecret);
   }
@@ -518,6 +548,13 @@ export function oauthConfigFor(
   throw new Error("unsupported connector service");
 }
 
+export {
+  type AppConnectorInfo,
+  type ConnectorField,
+  isTokenConnector,
+  listAppConnectors,
+  verifyConnectorCredentials,
+} from "./apps.ts";
 export {
   callConnector,
   revokeConnectorToken,

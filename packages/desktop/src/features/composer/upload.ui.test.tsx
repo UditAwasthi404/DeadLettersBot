@@ -10,7 +10,6 @@ afterEach(() => {
 function renderComposer() {
   return render(
     <Composer
-      conversationId="c1"
       botId="bot-1"
       botName="Agent"
       connected

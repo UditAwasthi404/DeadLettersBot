@@ -147,6 +147,9 @@ export function toCoreMessages(
       out.push({
         role: "assistant",
         content: [
+          ...(m.reasoningContent
+            ? [{ type: "reasoning" as const, text: m.reasoningContent }]
+            : []),
           ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
           ...m.toolCalls.map((tc) => ({
             type: "tool-call" as const,
@@ -154,6 +157,17 @@ export function toCoreMessages(
             toolName: tc.name,
             input: tc.args,
           })),
+        ],
+      });
+      continue;
+    }
+
+    if (m.role === "assistant" && m.reasoningContent) {
+      out.push({
+        role: "assistant",
+        content: [
+          { type: "reasoning" as const, text: m.reasoningContent },
+          ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
         ],
       });
       continue;

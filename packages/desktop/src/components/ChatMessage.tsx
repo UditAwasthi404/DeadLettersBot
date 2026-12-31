@@ -1,6 +1,8 @@
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Button } from "@radix-ui/themes";
 import { Check, Copy, CornerUpLeft, ListChecks, RefreshCw, ShieldAlert, Wrench } from "../design/icons/index.ts";
 import * as React from "react";
+import { flushSync } from "react-dom";
 import AssistantMarkdown from "../AssistantMarkdown.tsx";
 import {
   linkCitations,
@@ -10,8 +12,8 @@ import {
   type MessageSource,
   type Reaction,
 } from "../message-actions.ts";
+import { motionEnabled, useHeightTween } from "../design/motion.ts";
 import { messageLinks, openInBrowser, webUrl } from "../links.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { LinkActions, LinkedText } from "./ExternalLink.tsx";
 
@@ -46,8 +48,8 @@ type ChatMessageProps = {
   index: number;
   botName: string;
   /** First assistant message in a run of replies. */
+  mood?: import("../pet/types.ts").PetMood;
   heading?: boolean;
-  /** True while this reply is still being written for the active run. */
   streaming?: boolean;
   onEdit?: (item: ChatMessageData) => void;
   onRetry?: () => void;
@@ -86,11 +88,16 @@ function CopyButton({ text, compact = false }: { text: string; compact?: boolean
   );
 }
 
+const messageTimeFormat = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 function formatMessageTime(iso?: string): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return messageTimeFormat.format(date);
 }
 
 const COLLAPSE_LINES = 12;
@@ -99,6 +106,7 @@ function ChatMessageView({
   item,
   index,
   botName,
+  mood,
   heading = false,
   streaming = false,
   onEdit,
@@ -123,19 +131,39 @@ function ChatMessageView({
     const sourced = new Set((sources ?? []).map((source) => webUrl(source.url)));
     return messageLinks(item.content ?? "").filter((url) => !sourced.has(url));
   }, [item.content, item.role, sources]);
-  const contentRef = React.useRef<HTMLDivElement | null>(null);
+  const { ref: contentRef, capture: captureHeight } = useHeightTween(expanded);
   const [clamped, setClamped] = React.useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remeasure when the text changes.
   React.useLayoutEffect(() => {
-    if (item.role !== "user" || expanded) {
+    if (item.role !== "user") {
       setClamped(false);
       return;
     }
     const node = contentRef.current;
-    if (!node) return;
-    const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight) || 20;
-    setClamped(node.scrollHeight > lineHeight * COLLAPSE_LINES + 4);
+    if (!node || expanded) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight) || 20;
+      return node.scrollHeight > lineHeight * COLLAPSE_LINES + 4;
+    };
+    if (!motionEnabled() || typeof ResizeObserver === "undefined") {
+      setClamped(measure());
+      return;
+    }
+    // Measure once layout is ready, still before the frame is painted.
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      const next = measure();
+      flushSync(() => setClamped(next));
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
   }, [item.content, item.role, expanded]);
+
+  function toggleExpanded(next: boolean) {
+    captureHeight();
+    setExpanded(next);
+  }
 
   if (item.role === "tool") {
     const awaitingApproval = item.approval !== undefined;
@@ -186,7 +214,7 @@ function ChatMessageView({
     >
       {assistant && heading ? (
         <div className="message-label">
-          <AgentAvatar kind="agent" name={botName} size="sm" />
+          <AgentAvatar name={botName} size="sm" mood={mood} />
           <span>{botName}</span>
         </div>
       ) : null}
@@ -238,7 +266,7 @@ function ChatMessageView({
             type="button"
             className="message-show-more"
             aria-expanded={false}
-            onClick={() => setExpanded(true)}
+            onClick={() => toggleExpanded(true)}
           >
             Show more
           </button>
@@ -248,7 +276,7 @@ function ChatMessageView({
             type="button"
             className="message-show-more"
             aria-expanded={true}
-            onClick={() => setExpanded(false)}
+            onClick={() => toggleExpanded(false)}
           >
             Show less
           </button>
@@ -272,8 +300,8 @@ function ChatMessageView({
               <button
                 type="button"
                 className="message-edit"
-                aria-label="Edit in a new chat"
-                title="Edit in a new chat"
+                aria-label="Edit and resend"
+                title="Edit and resend"
                 onClick={() => onEdit(item)}
               >
                 Edit
@@ -346,7 +374,7 @@ function openNearbySteps(anchor: HTMLElement) {
     if (node.classList.contains("activity-row")) {
       const button = node.querySelector<HTMLButtonElement>(".activity-summary");
       if (button?.getAttribute("aria-expanded") === "false") button.click();
-      node.scrollIntoView({ block: "nearest" });
+      node.scrollIntoView({ block: "nearest", behavior: motionEnabled() ? "smooth" : "auto" });
       return;
     }
     if (node.classList.contains("user")) return;

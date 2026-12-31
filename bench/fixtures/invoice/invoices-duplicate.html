@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280">
+  <title>Invoices - Ledgerly</title>
+  <style>
+    :root {
+      --page-header-height: 160px;
+      --table-header-height: 48px;
+      --row-height: 56px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font: 16px/24px "Segoe UI", Arial, sans-serif; color: #181d27; background: #fffefa; }
+    header { height: var(--page-header-height); padding: 40px 80px 0; overflow: hidden; }
+    h1 { font-size: 28px; line-height: 36px; }
+    header p { margin-top: 8px; color: #525e70; }
+    table { width: 1120px; margin: 0 80px; border-collapse: collapse; table-layout: fixed; }
+    thead tr { height: var(--table-header-height); }
+    tbody tr { height: var(--row-height); }
+    th, td { padding: 0 16px; text-align: left; white-space: nowrap; overflow: hidden; border-bottom: 1px solid #d9d7d0; }
+    th { background: #eeede8; font-weight: 600; }
+    .currency { margin-right: 6px; color: #525e70; }
+    button { height: 32px; padding: 0 16px; font: inherit; border: 1px solid #2256b6; border-radius: 8px; background: #fff; color: #2256b6; cursor: pointer; }
+    #detail { position: fixed; right: 24px; bottom: 24px; width: 320px; padding: 16px; background: #fff; border: 1px solid #525e70; border-radius: 8px; }
+    #detail[hidden] { display: none; }
+    footer { height: 240px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Invoices</h1>
+    <p>Open invoices for the current period.</p>
+  </header>
+  <main>
+    <table id="invoices">
+      <thead>
+        <tr>
+          <th scope="col">Invoice</th>
+          <th scope="col">Customer</th>
+          <th scope="col">Balance</th>
+          <th scope="col">Due date</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-row-key="inv-084-0" data-invoice-id="INV-084">
+          <td data-field="id">INV-084</td>
+          <td data-field="customer">Cobalt Harbor</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">48</span></td>
+          <td data-field="due">4 May</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-070-1" data-invoice-id="INV-070">
+          <td data-field="id">INV-070</td>
+          <td data-field="customer">Alder &amp; Finch</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">120</span></td>
+          <td data-field="due">1 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-071-2" data-invoice-id="INV-071">
+          <td data-field="id">INV-071</td>
+          <td data-field="customer">Bramble Studio</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">64</span></td>
+          <td data-field="due">3 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-072-3" data-invoice-id="INV-072">
+          <td data-field="id">INV-072</td>
+          <td data-field="customer">Dovetail Works</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">210</span></td>
+          <td data-field="due">5 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-073-4" data-invoice-id="INV-073">
+          <td data-field="id">INV-073</td>
+          <td data-field="customer">Ember Lane</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">35</span></td>
+          <td data-field="due">8 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-074-5" data-invoice-id="INV-074">
+          <td data-field="id">INV-074</td>
+          <td data-field="customer">Foxglove Press</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">90</span></td>
+          <td data-field="due">10 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-075-6" data-invoice-id="INV-075">
+          <td data-field="id">INV-075</td>
+          <td data-field="customer">Gable &amp; Moss</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">150</span></td>
+          <td data-field="due">12 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-076-7" data-invoice-id="INV-076">
+          <td data-field="id">INV-076</td>
+          <td data-field="customer">Hearthside Co</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">22</span></td>
+          <td data-field="due">15 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-077-8" data-invoice-id="INV-077">
+          <td data-field="id">INV-077</td>
+          <td data-field="customer">Ironbark Labs</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">76</span></td>
+          <td data-field="due">18 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-078-9" data-invoice-id="INV-078">
+          <td data-field="id">INV-078</td>
+          <td data-field="customer">Juniper Row</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">300</span></td>
+          <td data-field="due">20 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-079-10" data-invoice-id="INV-079">
+          <td data-field="id">INV-079</td>
+          <td data-field="customer">Kestrel Goods</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">18</span></td>
+          <td data-field="due">22 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-085-11" data-invoice-id="INV-085">
+          <td data-field="id">INV-085</td>
+          <td data-field="customer">Linden Works</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">3</span></td>
+          <td data-field="due">9 April</td>
+          <td data-field="action"></td>
+        </tr>
+        <tr data-row-key="inv-085-12" data-invoice-id="INV-085">
+          <td data-field="id">INV-085</td>
+          <td data-field="customer">Linden Works</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">7</span></td>
+          <td data-field="due">9 May</td>
+          <td data-field="action"><button type="button" data-action="view">View</button></td>
+        </tr>
+        <tr data-row-key="inv-086-13" data-invoice-id="INV-086">
+          <td data-field="id">INV-086</td>
+          <td data-field="customer">Marrow Field</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">55</span></td>
+          <td data-field="due">11 May</td>
+          <td data-field="action"><button type="button" data-action="view">View</button></td>
+        </tr>
+        <tr data-row-key="inv-087-14" data-invoice-id="INV-087">
+          <td data-field="id">INV-087</td>
+          <td data-field="customer">Northwind Paper</td>
+          <td data-field="balance"><span class="currency">$</span><span class="amount">140</span></td>
+          <td data-field="due">14 May</td>
+          <td data-field="action"></td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+  <footer></footer>
+  <section id="detail" role="region" aria-label="Invoice detail" hidden></section>
+  <script>
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-action='view']");
+      if (!button) return;
+      const row = button.closest("tr");
+      const field = (name) => row.querySelector("[data-field='" + name + "']").textContent;
+      const detail = document.getElementById("detail");
+      detail.dataset.invoiceId = field("id");
+      detail.textContent = field("id") + " · " + field("balance") + " due " + field("due");
+      detail.hidden = false;
+    });
+  </script>
+</body>
+</html>

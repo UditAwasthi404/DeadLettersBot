@@ -23,6 +23,16 @@ export const accounts = pgTable("accounts", {
   displayName: text("display_name"),
   /** Provider preference order: primary → secondary → tertiary. */
   inferenceProviders: jsonb("inference_providers").$type<string[]>().default([]).notNull(),
+  /** Session URL, model, and encrypted Colab Fast key. The key is never returned by the API. */
+  colabFast: jsonb("colab_fast")
+    .$type<{
+      baseURL?: string;
+      model?: string;
+      reasoningEffort?: string;
+      apiKeyCiphertext?: string;
+    }>()
+    .notNull()
+    .default({}),
   sessionVersion: integer("session_version").notNull().default(0),
   lastActiveAt: timestamp("last_active_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -78,6 +88,8 @@ export const bots = pgTable(
         model?: string;
         cheapProviderId?: string;
         cheapModel?: string;
+        /** NVIDIA or xAI provider used if Colab Fast is down before any token. */
+        fallbackProviderId?: string;
       }>()
       .notNull()
       .default({}),
@@ -92,21 +104,7 @@ export const bots = pgTable(
   ],
 );
 
-export const conversations = pgTable(
-  "conversations",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    botId: uuid("bot_id")
-      .notNull()
-      .references(() => bots.id),
-    title: text("title").notNull().default("New chat"),
-    titleSource: text("title_source").$type<"auto" | "user">().notNull().default("auto"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (t) => [index("conversations_bot_id_idx").on(t.botId)],
-);
-
+/** Every turn belongs to its bot. A bot has exactly one conversation: its turns in order. */
 export const turns = pgTable(
   "turns",
   {
@@ -114,7 +112,6 @@ export const turns = pgTable(
     botId: uuid("bot_id")
       .notNull()
       .references(() => bots.id),
-    conversationId: uuid("conversation_id").references(() => conversations.id),
     runId: text("run_id").notNull(),
     type: text("type").$type<"user" | "peer" | "routine" | "wake" | "subagent">().notNull(),
     input: jsonb("input")
@@ -131,9 +128,20 @@ export const turns = pgTable(
         retryAttempt?: number;
         subagentId?: string;
         stepBudget?: number;
-        surface?: "host" | "vm";
+        surface?: "host" | "vm" | "chat";
+        destination?: "host" | "vm" | "chat";
+        placement?: {
+          version: 1;
+          placement: "chat" | "local_vm" | "cloud_vm" | "on_my_pc" | "auto";
+          deviceId?: string;
+          handoffPolicy?: "manual" | "unattended";
+        };
+        resolvedPlacement?: "chat" | "local_vm" | "cloud_vm" | "on_my_pc";
+        preview?: boolean;
         resumeCheckpointBlobId?: string;
         resumeStepIndex?: number;
+        /** External Slack/Teams thread. Kept out of the bot's personal conversation. */
+        channelThread?: string;
       }>()
       .notNull(),
     state: text("state")
@@ -157,7 +165,7 @@ export const turns = pgTable(
     index("turns_bot_id_idx").on(t.botId),
     index("turns_run_id_idx").on(t.runId),
     index("turns_state_idx").on(t.state),
-    index("turns_conversation_id_idx").on(t.conversationId),
+    index("turns_bot_created_idx").on(t.botId, t.createdAt),
   ],
 );
 
@@ -677,3 +685,77 @@ export const subagents = pgTable(
     index("subagents_child_run_idx").on(t.childRunId),
   ],
 );
+
+export const placementDevices = pgTable(
+  "placement_devices",
+  {
+    id: text("id").primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    label: text("label").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    capabilities: jsonb("capabilities").$type<string[]>().notNull().default([]),
+    capacity: integer("capacity").notNull().default(1),
+    revoked: boolean("revoked").notNull().default(false),
+    lastHeartbeatAt: timestamp("last_heartbeat_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("placement_devices_account_idx").on(t.accountId)],
+);
+
+export const taskLeases = pgTable("task_leases", {
+  taskId: text("task_id").primaryKey(),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => accounts.id),
+  owner: text("owner").notNull(),
+  epoch: integer("epoch").notNull().default(1),
+  workerId: text("worker_id").notNull().default(""),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const taskCheckpoints = pgTable(
+  "task_checkpoints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: text("task_id").notNull(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id),
+    revision: integer("revision").notNull(),
+    checksum: text("checksum").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("task_checkpoints_task_idx").on(t.taskId, t.revision)],
+);
+
+export const handoffTransfers = pgTable("handoff_transfers", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull(),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => accounts.id),
+  source: text("source").notNull(),
+  destination: text("destination").notNull(),
+  phase: text("phase").notNull(),
+  safeToShutdown: boolean("safe_to_shutdown").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const cloudJobsTable = pgTable("cloud_jobs", {
+  taskId: text("task_id").primaryKey(),
+  accountId: uuid("account_id")
+    .notNull()
+    .references(() => accounts.id),
+  prompt: text("prompt").notNull(),
+  state: text("state").notNull().default("queued"),
+  progress: integer("progress").notNull().default(0),
+  result: text("result"),
+  remainingBudget: integer("remaining_budget").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

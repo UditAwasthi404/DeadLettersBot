@@ -1,0 +1,811 @@
+@import "./obsidian-tokens.css";
+
+/*
+  Obsidian flagship look. Loaded last so it owns the new-user shell
+  without rewriting Frosted, Night Mail, or classic brand styles.
+*/
+
+:root:not([data-look="frosted"]) .frosted-bot,
+:root:not([data-look="frosted"]) .frosted-rail {
+  display: none !important;
+}
+
+html[data-look="obsidian"],
+html[data-look="obsidian"] body,
+html[data-look="obsidian"] #root,
+html[data-look="obsidian"] .radix-themes {
+  background: var(--obs-bg) !important;
+  background-color: var(--obs-bg) !important;
+  color: var(--obs-text);
+  font-family: var(--obs-font);
+}
+
+:root[data-look="obsidian"] {
+  --font-scale: 1;
+  --text-primary: var(--obs-text);
+  --text-secondary: var(--obs-text-secondary);
+  --text-base: var(--obs-text);
+  --bg-app: var(--obs-bg);
+  --bg-surface: var(--obs-surface);
+  --accent: var(--obs-accent);
+  --dlb-bg: var(--obs-bg);
+  --dlb-surface: var(--obs-surface);
+  --dlb-surface-solid: var(--obs-surface);
+  --dlb-text: var(--obs-text);
+  --dlb-text-secondary: var(--obs-text-secondary);
+  --dlb-accent: var(--obs-accent);
+  --dlb-hairline: var(--obs-hairline);
+  --dlb-font: var(--obs-font);
+  --dlb-font-mono: var(--obs-mono);
+  --dlb-composer-max: 720px;
+  --composer-max: 720px;
+  --size-chat-max: 720px;
+  --size-titlebar: 44px;
+  color-scheme: dark;
+}
+
+:root[data-look="obsidian"][data-theme="light"] {
+  color-scheme: light;
+}
+
+html[data-look="obsidian"],
+html[data-look="obsidian"] body {
+  overflow: hidden;
+  height: 100%;
+}
+
+html[data-look="obsidian"] .fixture-app {
+  background: var(--obs-bg);
+  color: var(--obs-text);
+}
+
+html[data-look="obsidian"] .fixture-nav button.is-active {
+  background: var(--obs-accent);
+  color: var(--obs-accent-ink);
+  border-color: var(--obs-accent);
+}
+
+:root[data-look="obsidian"] .app-shell {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 !important;
+  border: 0;
+  border-radius: 0;
+  background: var(--obs-bg) !important;
+  color: var(--obs-text);
+  box-shadow: none;
+  font-family: var(--obs-font);
+}
+
+:root[data-look="obsidian"] .app-shell::after {
+  display: none;
+}
+
+:root[data-look="obsidian"] .window-titlebar {
+  position: relative;
+  top: auto;
+  right: auto;
+  left: auto;
+  width: auto;
+  height: 44px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 420px) minmax(0, 1fr);
+  align-items: center;
+  padding: 0 8px 0 12px;
+  background: var(--obs-bg) !important;
+  border-bottom: 1px solid var(--obs-hairline);
+  z-index: 8;
+}
+
+:root[data-look="obsidian"] .titlebar-leading,
+:root[data-look="obsidian"] .titlebar-search,
+:root[data-look="obsidian"] .titlebar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-look="obsidian"] .titlebar-search {
+  justify-self: center;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--obs-hairline);
+  border-radius: var(--obs-radius-md);
+  background: var(--obs-surface);
+  color: var(--obs-text-secondary);
+  font-size: 12px;
+}
+
+:root[data-look="obsidian"] .titlebar-search:hover,
+:root[data-look="obsidian"] .titlebar-button:hover {
+  background: var(--obs-hover);
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .titlebar-button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--obs-radius-sm);
+  background: none;
+  color: var(--obs-text-secondary);
+}
+
+:root[data-look="obsidian"] .titlebar-name {
+  color: var(--obs-text);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+
+:root[data-look="obsidian"] .titlebar-controls {
+  justify-self: end;
+}
+
+:root[data-look="obsidian"] .app-shell .sp-body,
+:root[data-look="obsidian"] .app-shell.is-right-collapsed .sp-body,
+:root[data-look="obsidian"] .app-shell.is-right-open .sp-body {
+  grid-row: 2;
+  grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w) !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  background: var(--obs-bg) !important;
+}
+
+:root[data-look="obsidian"] .app-shell.is-right-collapsed .sp-body {
+  grid-template-columns: var(--left-w) minmax(0, 1fr) !important;
+}
+
+:root[data-look="obsidian"] .app-shell .sp-left,
+:root[data-look="obsidian"] .app-shell .sp-main,
+:root[data-look="obsidian"] .app-shell .sp-right,
+:root[data-look="obsidian"] .chat-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--obs-surface) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-look="obsidian"] .messages {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--obs-bg) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+:root[data-look="obsidian"] .app-shell .sp-left {
+  display: flex !important;
+  flex-direction: column;
+  border-right: 1px solid var(--obs-hairline) !important;
+}
+
+:root[data-look="obsidian"] .app-shell .sp-right {
+  border-left: 1px solid var(--obs-hairline) !important;
+  background: var(--obs-bg) !important;
+}
+
+:root[data-look="obsidian"] .app-shell .sp-main,
+:root[data-look="obsidian"] .chat-panel {
+  background: var(--obs-bg) !important;
+  margin-top: 0;
+}
+
+:root[data-look="obsidian"] .duo-sb {
+  background: none;
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .duo-sb-top,
+:root[data-look="obsidian"] .duo-sb-brand-copy strong {
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .duo-sb-brand-copy span,
+:root[data-look="obsidian"] .duo-sb-bot-meta,
+:root[data-look="obsidian"] .duo-sb-bot-time {
+  color: var(--obs-text-muted);
+}
+
+:root[data-look="obsidian"] .duo-sb-filters {
+  display: flex;
+  gap: 4px;
+}
+
+:root[data-look="obsidian"] .duo-sb-filter {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+:root[data-look="obsidian"] .duo-sb-nav button,
+:root[data-look="obsidian"] .duo-sb-filter,
+:root[data-look="obsidian"] .duo-sb-bot-row {
+  border-radius: var(--obs-radius-md);
+  color: var(--obs-text-secondary);
+}
+
+:root[data-look="obsidian"] .duo-sb-nav button.is-active,
+:root[data-look="obsidian"] .duo-sb-filter.is-active,
+:root[data-look="obsidian"] .duo-sb-bot-row.is-active,
+:root[data-look="obsidian"] .duo-sb-bot-row.is-selected {
+  background: var(--obs-elevated);
+  color: var(--obs-text);
+  box-shadow: inset 2px 0 0 var(--obs-accent);
+}
+
+:root[data-look="obsidian"] .duo-sb-chat-search input,
+:root[data-look="obsidian"] .duo-sb input {
+  background: var(--obs-elevated);
+  border: 1px solid var(--obs-hairline);
+  color: var(--obs-text);
+  border-radius: var(--obs-radius-md);
+}
+
+:root[data-look="obsidian"] .chat-header,
+:root[data-look="obsidian"] .sp-main-header {
+  min-height: 48px;
+  padding: 0 20px;
+  background: none;
+  border-bottom: 1px solid var(--obs-hairline);
+}
+
+:root[data-look="obsidian"] .chat-pill,
+:root[data-look="obsidian"] .chat-identity,
+:root[data-look="obsidian"] .workspace-crumb {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .chat-pill strong {
+  font-size: 14px;
+  font-weight: 560;
+}
+
+:root[data-look="obsidian"] .chat-status,
+:root[data-look="obsidian"] .master-pill {
+  color: var(--obs-text-secondary);
+  background: var(--obs-elevated);
+  border: 1px solid var(--obs-hairline);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+:root[data-look="obsidian"] .master-pill.is-live {
+  color: var(--obs-cyan);
+  border-color: var(--obs-cyan-soft);
+}
+
+:root[data-look="obsidian"] .messages,
+:root[data-look="obsidian"] .messages.sp-scroll {
+  padding: 24px 24px 16px;
+}
+
+:root[data-look="obsidian"] .message,
+:root[data-look="obsidian"] .activity-row,
+:root[data-look="obsidian"] .live-activity {
+  width: min(var(--size-chat-max), 100%);
+  max-width: var(--size-chat-max);
+  margin-inline: auto;
+}
+
+:root[data-look="obsidian"] .message-bubble,
+:root[data-look="obsidian"] .md-body {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+:root[data-look="obsidian"] .message.user .message-bubble {
+  background: var(--obs-user) !important;
+  color: var(--obs-text);
+  border: 1px solid var(--obs-hairline);
+  border-radius: 14px 14px 4px 14px;
+  padding: 10px 14px;
+}
+
+:root[data-look="obsidian"] .message.assistant .message-bubble {
+  background: none !important;
+  border: 0;
+  padding: 0;
+  color: var(--obs-text);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+:root[data-look="obsidian"] .md-body h1,
+:root[data-look="obsidian"] .md-body h2,
+:root[data-look="obsidian"] .md-body h3 {
+  letter-spacing: -0.02em;
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .md-body a,
+:root[data-look="obsidian"] .citation {
+  color: var(--obs-cyan);
+}
+
+:root[data-look="obsidian"] .md-fence,
+:root[data-look="obsidian"] .md-body pre,
+:root[data-look="obsidian"] .md-body code {
+  font-family: var(--obs-mono);
+}
+
+:root[data-look="obsidian"] .md-fence,
+:root[data-look="obsidian"] .md-body pre {
+  background: var(--obs-code);
+  border: 1px solid var(--obs-hairline);
+  border-radius: var(--obs-radius-lg);
+}
+
+:root[data-look="obsidian"] .md-body table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+:root[data-look="obsidian"] .md-body th,
+:root[data-look="obsidian"] .md-body td {
+  border-bottom: 1px solid var(--obs-hairline);
+  padding: 8px 10px;
+  text-align: left;
+}
+
+:root[data-look="obsidian"] .welcome {
+  max-width: 560px;
+  margin: 8vh auto 0;
+  text-align: left;
+}
+
+:root[data-look="obsidian"] .welcome h1 {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .welcome-hero img {
+  border-radius: 16px;
+  border: 1px solid var(--obs-hairline);
+}
+
+:root[data-look="obsidian"] .dlb-chat-empty {
+  max-width: 560px;
+  margin: 12vh auto 0;
+  text-align: left;
+}
+
+:root[data-look="obsidian"] .obs-empty-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 16px;
+  border: 1px solid var(--obs-hairline);
+  border-radius: 12px;
+  background: var(--obs-surface);
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .dlb-chat-empty-kicker {
+  color: var(--obs-cyan);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:root[data-look="obsidian"] .dlb-chat-empty h1 {
+  margin: 8px 0 10px;
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .dlb-chat-empty p {
+  color: var(--obs-text-secondary);
+  max-width: 46ch;
+}
+
+:root[data-look="obsidian"] .dlb-starter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+:root[data-look="obsidian"] .dlb-starter-pill {
+  border: 1px solid var(--obs-hairline);
+  background: var(--obs-surface);
+  color: var(--obs-text);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+:root[data-look="obsidian"] .dlb-starter-pill:hover {
+  border-color: var(--obs-hairline-strong);
+  background: var(--obs-elevated);
+}
+
+:root[data-look="obsidian"] .composer-dock {
+  width: min(720px, calc(100% - 48px));
+  margin: 0 auto 20px;
+}
+
+:root[data-look="obsidian"] .dlb-composer-context {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+:root[data-look="obsidian"] .app-shell .composer {
+  min-height: 52px !important;
+  padding: 8px 8px 8px 12px !important;
+  border: 1px solid var(--obs-hairline-strong) !important;
+  border-radius: 16px !important;
+  background: var(--obs-surface) !important;
+  box-shadow: var(--obs-shadow) !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-look="obsidian"] .composer:focus-within {
+  border-color: var(--obs-focus) !important;
+  box-shadow: 0 0 0 3px var(--obs-accent-soft), var(--obs-shadow) !important;
+}
+
+:root[data-look="obsidian"] .composer textarea,
+:root[data-look="obsidian"] .composer .rt-TextAreaInput {
+  color: var(--obs-text) !important;
+  font-size: 15px;
+}
+
+:root[data-look="obsidian"] .composer textarea::placeholder {
+  color: var(--obs-text-muted);
+}
+
+:root[data-look="obsidian"] .composer-icon,
+:root[data-look="obsidian"] .composer-send,
+:root[data-look="obsidian"] .composer-mode {
+  border-radius: 10px;
+  color: var(--obs-text-secondary);
+}
+
+:root[data-look="obsidian"] .composer-send,
+:root[data-look="obsidian"] .composer .primary {
+  background: var(--obs-accent) !important;
+  color: var(--obs-accent-ink) !important;
+}
+
+:root[data-look="obsidian"] .composer .primary.is-stop {
+  background: var(--obs-elevated) !important;
+  color: var(--obs-text) !important;
+}
+
+:root[data-look="obsidian"] .live-activity,
+:root[data-look="obsidian"] .activity-summary-row,
+:root[data-look="obsidian"] .activity-row {
+  max-width: var(--size-chat-max);
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-hairline);
+  border-radius: var(--obs-radius-lg);
+  padding: 10px 12px;
+}
+
+:root[data-look="obsidian"] .live-steps,
+:root[data-look="obsidian"] .activity-body ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+:root[data-look="obsidian"] .live-step {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  color: var(--obs-text-secondary);
+  font-size: 13px;
+}
+
+:root[data-look="obsidian"] .activity-body li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  color: var(--obs-text-secondary);
+  font-size: 13px;
+}
+
+:root[data-look="obsidian"] .live-step.is-running,
+:root[data-look="obsidian"] .live-activity-dot {
+  color: var(--obs-cyan);
+}
+
+:root[data-look="obsidian"] .live-step.is-failed,
+:root[data-look="obsidian"] .activity-body li.is-failed {
+  color: var(--obs-danger);
+}
+
+:root[data-look="obsidian"] .activity-summary {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  background: none;
+  border: 0;
+  color: var(--obs-text);
+  font-size: 13px;
+}
+
+:root[data-look="obsidian"] .dlb-working-strip {
+  width: min(720px, calc(100% - 48px));
+  margin: 0 auto 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--obs-hairline);
+  border-radius: 12px;
+  background: var(--obs-surface);
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .dlb-working-dot {
+  background: var(--obs-cyan);
+}
+
+:root[data-look="obsidian"] .dlb-host-button {
+  border: 1px solid var(--obs-hairline);
+  background: var(--obs-elevated);
+  color: var(--obs-text);
+  border-radius: 8px;
+}
+
+:root[data-look="obsidian"] .dlb-host-button.is-stop {
+  border-color: var(--obs-danger);
+  background: var(--obs-danger);
+  color: var(--obs-bg);
+}
+
+:root[data-look="obsidian"] .dlb-host-approval,
+:root[data-look="obsidian"] .approval-card {
+  border: 1px solid var(--obs-hairline-strong);
+  background: var(--obs-elevated);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+:root[data-look="obsidian"] .inspector-frame,
+:root[data-look="obsidian"] .sp-now {
+  background: none;
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .inspector-frame {
+  border: 1px solid var(--obs-hairline);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--obs-surface);
+}
+
+:root[data-look="obsidian"] .sp-agent-title,
+:root[data-look="obsidian"] .sp-agent-kicker {
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .sp-agent-kicker {
+  color: var(--obs-text-secondary);
+}
+
+:root[data-look="obsidian"] .sp-agent-presence.is-live {
+  background: var(--obs-cyan);
+}
+
+:root[data-look="obsidian"] .night-mail-nav-toggle {
+  display: none;
+}
+
+:root[data-look="obsidian"] .inspector-tabs,
+:root[data-look="obsidian"] .sp-agent-top {
+  color: var(--obs-text-secondary);
+}
+
+:root[data-look="obsidian"] .composer-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-look="obsidian"] .composer-mode {
+  font-family: var(--obs-mono);
+  font-size: 11px;
+  color: var(--obs-text-muted);
+}
+
+:root[data-look="obsidian"] .dlb-settings-drawer,
+:root[data-look="obsidian"] .settings-view,
+:root[data-look="obsidian"] .memory-view,
+:root[data-look="obsidian"] .messages.memory-view {
+  color: var(--obs-text);
+  padding: 24px;
+}
+
+:root[data-look="obsidian"] .memory-view .form-field,
+:root[data-look="obsidian"] .dlb-settings-group label,
+:root[data-look="obsidian"] .dlb-settings-group select,
+:root[data-look="obsidian"] .dlb-settings-group input {
+  color: var(--obs-text);
+}
+
+:root[data-look="obsidian"] .dlb-settings-group select,
+:root[data-look="obsidian"] .dlb-settings-group input,
+:root[data-look="obsidian"] .memory-view input,
+:root[data-look="obsidian"] .memory-view select {
+  background: var(--obs-elevated);
+  border: 1px solid var(--obs-hairline);
+  border-radius: 8px;
+}
+
+:root[data-look="obsidian"] .dlb-settings-group,
+:root[data-look="obsidian"] .memory-entry {
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-hairline);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.dlb-settings-search {
+  width: 100%;
+  margin: 12px 0 16px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--obs-hairline, var(--dlb-hairline));
+  border-radius: 10px;
+  background: var(--obs-elevated, var(--dlb-surface-solid));
+  color: var(--obs-text, var(--dlb-text));
+}
+
+:root[data-look="obsidian"] .obs-look-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+:root[data-look="obsidian"] .obs-look-card,
+:root:not([data-look="obsidian"]) .obs-look-card {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--obs-hairline, rgba(127, 127, 127, 0.2));
+  border-radius: 10px;
+  background: none;
+  color: var(--text-primary, var(--obs-text));
+}
+
+:root[data-look="obsidian"] .obs-look-card.is-active {
+  border-color: var(--obs-accent);
+  background: var(--obs-accent-soft);
+}
+
+:root[data-look="obsidian"] .obs-look-card span {
+  color: var(--obs-text-muted);
+  font-size: 12px;
+}
+
+:root[data-look="obsidian"] .command-palette,
+:root[data-look="obsidian"] .rt-DialogContent,
+:root[data-look="obsidian"] .rt-AlertDialogContent,
+:root[data-look="obsidian"] .rt-DropdownMenuContent,
+:root[data-look="obsidian"] .rt-SelectContent {
+  background: var(--obs-elevated) !important;
+  color: var(--obs-text) !important;
+  border: 1px solid var(--obs-hairline-strong) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--obs-shadow-float) !important;
+}
+
+:root[data-look="obsidian"] .toast,
+:root[data-look="obsidian"] .dlb-toast,
+:root[data-look="obsidian"] .offline-banner,
+:root[data-look="obsidian"] .turn-error {
+  background: var(--obs-elevated);
+  border: 1px solid var(--obs-hairline);
+  color: var(--obs-text);
+  border-radius: 10px;
+}
+
+:root[data-look="obsidian"] .onboarding-card,
+:root[data-look="obsidian"] .auth-card,
+:root[data-look="obsidian"] .auth-shell {
+  background: var(--obs-surface);
+  color: var(--obs-text);
+  border: 1px solid var(--obs-hairline);
+  border-radius: 16px;
+}
+
+:root[data-look="obsidian"] button:focus-visible,
+:root[data-look="obsidian"] a:focus-visible,
+:root[data-look="obsidian"] input:focus-visible,
+:root[data-look="obsidian"] textarea:focus-visible,
+:root[data-look="obsidian"] select:focus-visible {
+  outline: 2px solid var(--obs-focus);
+  outline-offset: 2px;
+}
+
+:root[data-look="obsidian"] button:disabled,
+:root[data-look="obsidian"] .composer-icon:disabled {
+  opacity: 0.45;
+}
+
+:root[data-look="obsidian"] .chat-skeleton,
+:root[data-look="obsidian"] .skeleton {
+  color: var(--obs-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look="obsidian"] *,
+  :root[data-look="obsidian"] *::before,
+  :root[data-look="obsidian"] *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 1100px) {
+  :root[data-look="obsidian"] .app-shell .sp-body,
+  :root[data-look="obsidian"] .app-shell.is-right-open .sp-body {
+    grid-template-columns: var(--left-w) minmax(0, 1fr) !important;
+  }
+
+  :root[data-look="obsidian"] .app-shell.is-right-open .sp-right {
+    position: absolute;
+    top: 44px;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 92vw);
+    z-index: 7;
+    box-shadow: var(--obs-shadow-float);
+  }
+}
+
+@media (max-width: 800px) {
+  :root[data-look="obsidian"] .app-shell .sp-body,
+  :root[data-look="obsidian"] .app-shell.is-sidebar-collapsed .sp-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  :root[data-look="obsidian"] .app-shell .sp-left {
+    position: absolute;
+    top: 44px;
+    left: 0;
+    bottom: 0;
+    width: min(300px, 88vw);
+    z-index: 7;
+  }
+
+  :root[data-look="obsidian"] .app-shell.is-sidebar-collapsed .sp-left {
+    display: none !important;
+  }
+}
+
+:root[data-look="obsidian"] .window-titlebar,
+:root[data-look="obsidian"] .titlebar-button,
+:root[data-look="obsidian"] .duo-sb-bot-row,
+:root[data-look="obsidian"] .dlb-starter-pill,
+:root[data-look="obsidian"] .composer,
+:root[data-look="obsidian"] .obs-look-card {
+  transition:
+    background-color var(--obs-fast) var(--obs-ease),
+    border-color var(--obs-fast) var(--obs-ease),
+    color var(--obs-fast) var(--obs-ease),
+    box-shadow var(--obs-mid) var(--obs-ease);
+}

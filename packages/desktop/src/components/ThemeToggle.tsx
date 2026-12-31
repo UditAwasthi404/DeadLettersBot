@@ -1,17 +1,26 @@
 import { Moon, Sun } from "../design/icons/index.ts";
+import { crossfadeTheme, useSlidingPill } from "../design/motion.ts";
 import { useThemeMode, type ThemeMode } from "../theme.tsx";
 
 export function ThemeToggle({ withLabel = false }: { withLabel?: boolean }) {
-  const { source, setSource, specialEditionActive } = useThemeMode();
+  const { mode, source, setSource, specialEditionActive } = useThemeMode();
+  const track = useSlidingPill(source);
 
   const select = (next: ThemeMode | "system") => {
-    setSource(next);
+    const resolved =
+      next === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light"
+        : next;
+    if (resolved === mode) setSource(next);
+    else crossfadeTheme(() => setSource(next));
   };
 
   return (
     <div className={`theme-toggle${withLabel ? " has-label" : ""}`} role="group" aria-label="Appearance">
       {withLabel && <span className="theme-toggle-label">Appearance</span>}
-      <div className="theme-toggle-track">
+      <div className="theme-toggle-track" ref={track}>
         <button
           type="button"
           className={`theme-toggle-option${source === "light" ? " is-active" : ""}`}

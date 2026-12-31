@@ -1,0 +1,16 @@
+{
+  "id": "stale-mark",
+  "title": "Stale mark and capture reuse",
+  "source": "packages/desktop/src/host-session.ts",
+  "screen": { "width": 440, "height": 248 },
+  "before": {
+    "frontWindow": "Notes",
+    "mark": "Open note",
+    "screenText": "Notes list"
+  },
+  "after": {
+    "frontWindow": "Files",
+    "mark": "Close folder",
+    "screenText": "Files list"
+  }
+}

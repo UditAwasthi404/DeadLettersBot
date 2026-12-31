@@ -91,8 +91,8 @@ export function visibleOutgoingText(draft: string, extras: readonly PromptExtra[
   return [draft.trim(), ...labels].filter(Boolean).join("\n");
 }
 
-export function draftStorageKey(conversationId: string): string {
-  return `agentos:draft:${conversationId}`;
+export function draftStorageKey(botId: string): string {
+  return `agentos:draft:${botId}`;
 }
 
 export function hostFromUrl(url: string): string {

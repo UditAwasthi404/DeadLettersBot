@@ -1,0 +1,166 @@
+/* Connector catalog. Loaded after bot-rail.css, whose palette it shares. */
+.connector-toolbar {
+  flex: none;
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+
+.connector-toolbar .connector-search {
+  width: 100%;
+}
+
+.connector-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.connector-filters button.connector-filter {
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 13px;
+  border: 1px solid var(--rail-line);
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--rail-muted);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.connector-filters button.connector-filter:hover {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+
+.connector-filters button.connector-filter.is-selected {
+  border-color: var(--rail-accent);
+  background: var(--rail-accent-soft);
+  color: var(--rail-text);
+}
+
+.memory-view > .connector-catalog {
+  flex: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.connector-catalog .connector-card {
+  justify-content: center;
+  min-width: 0;
+  padding: 12px;
+}
+
+.connector-catalog .connector-card > div.connector-card-head {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.connector-catalog .connector-brand-icon,
+.connector-dialog .connector-brand-icon {
+  width: 40px;
+  height: 40px;
+}
+
+.connector-catalog .connector-brand-icon svg,
+.connector-dialog .connector-brand-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.connector-catalog .connector-card-head > div:not(.memory-actions) {
+  flex: 1 1 auto;
+  gap: 2px;
+}
+
+.connector-catalog .connector-card-head :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-catalog .connector-card-head strong {
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.connector-catalog .connector-card-head small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.35;
+}
+
+.connector-catalog .connector-card .memory-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+
+.connector-catalog .memory-actions button {
+  border-color: var(--rail-line-strong);
+}
+
+.connector-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.connector-dialog-head .rt-Heading {
+  margin: 0;
+}
+
+.connector-setup {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.connector-setup-link {
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.connector-setup-link svg {
+  margin-left: 5px;
+  vertical-align: -1px;
+}
+
+.connector-setup > label {
+  display: grid;
+  gap: 6px;
+  color: var(--rail-muted);
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 500;
+}
+
+.connector-setup p {
+  margin: 0;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connector-setup .connector-setup-note {
+  color: var(--rail-muted);
+}
+
+.connector-setup .connector-setup-error {
+  padding: 10px 14px;
+  border-radius: var(--rail-radius);
+  background: color-mix(in srgb, var(--rail-danger) 12%, transparent);
+  color: var(--rail-danger);
+  font-size: calc(13px * var(--font-scale, 1));
+}
+
+.connector-setup .memory-actions {
+  margin-top: 4px;
+}

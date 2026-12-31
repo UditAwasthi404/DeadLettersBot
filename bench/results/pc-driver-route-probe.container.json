@@ -1,0 +1,195 @@
+{
+  "recordedAt": "2026-12-31T09:16:00.992Z",
+  "pin": {
+    "pinnedProviderId": "xai",
+    "pinnedModel": "grok-4.7"
+  },
+  "keyPresent": true,
+  "routes": {
+    "main": {
+      "pinned": {
+        "providerIds": [
+          "xai"
+        ],
+        "models": {
+          "xai": "grok-4.7"
+        },
+        "exclusive": true
+      },
+      "auto": {
+        "providerIds": [
+          "google",
+          "xai",
+          "groq"
+        ],
+        "firstModel": "gemini-3.1-flash-lite"
+      }
+    },
+    "executor": {
+      "pinned": {
+        "providerIds": [
+          "xai"
+        ],
+        "models": {
+          "xai": "grok-4.7"
+        },
+        "exclusive": true
+      },
+      "auto": {
+        "providerIds": [
+          "google",
+          "groq",
+          "xai"
+        ],
+        "firstModel": "gemini-3.1-flash-lite"
+      }
+    },
+    "planner": {
+      "pinned": {
+        "providerIds": [
+          "xai"
+        ],
+        "models": {
+          "xai": "grok-4.7"
+        },
+        "exclusive": true
+      },
+      "auto": {
+        "providerIds": [
+          "google",
+          "xai",
+          "groq"
+        ],
+        "firstModel": "gemini-3.1-flash-lite"
+      }
+    },
+    "verifier": {
+      "pinned": {
+        "providerIds": [
+          "xai"
+        ],
+        "models": {
+          "xai": "grok-4.7"
+        },
+        "exclusive": true
+      },
+      "auto": {
+        "providerIds": [
+          "google",
+          "xai",
+          "groq"
+        ],
+        "firstModel": "gemini-3.1-flash-lite"
+      }
+    },
+    "intent": {
+      "pinned": {
+        "providerIds": [
+          "groq",
+          "google",
+          "xai"
+        ],
+        "models": {
+          "groq": "openai/gpt-oss-120b",
+          "google": "gemini-3.1-flash-lite",
+          "xai": "grok-4.3"
+        },
+        "exclusive": false
+      },
+      "auto": {
+        "providerIds": [
+          "groq",
+          "google",
+          "xai"
+        ],
+        "firstModel": "openai/gpt-oss-120b"
+      }
+    }
+  },
+  "outcome": {
+    "ok": true,
+    "ms": 2928,
+    "events": [
+      "token",
+      "token",
+      "token",
+      "token",
+      "token",
+      "token",
+      "token",
+      "token",
+      "token",
+      "usage"
+    ],
+    "tool": null,
+    "textChars": 48,
+    "answeredBy": "xai",
+    "sessionModel": null,
+    "answeredModel": "grok-4.7"
+  },
+  "toolProof": {
+    "ok": true,
+    "status": 200,
+    "responseModel": "grok-4.7",
+    "sawToolCall": true,
+    "ms": 13816
+  },
+  "missingModel": {
+    "status": 404,
+    "responseModel": null,
+    "error": "The model grok-4.7-unavailable does not exist or your team [redacted] does not have access to it. If you believe this is a mistake, please contact support",
+    "ms": 308,
+    "stayedOnXai": true
+  },
+  "wire": [
+    {
+      "host": "api.x.ai",
+      "path": "/v1/chat/completions",
+      "requestModel": "grok-4.7",
+      "reasoningEffort": null,
+      "toolCount": 1,
+      "imageParts": 1,
+      "stream": true,
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "sawToolCall": false,
+      "ms": 2865
+    },
+    {
+      "host": "api.x.ai",
+      "path": "/v1/chat/completions",
+      "requestModel": "grok-4.7",
+      "reasoningEffort": null,
+      "toolCount": 1,
+      "imageParts": 1,
+      "stream": true,
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "sawToolCall": true,
+      "ms": 13814
+    },
+    {
+      "host": "api.x.ai",
+      "path": "/v1/chat/completions",
+      "requestModel": "grok-4.7-unavailable",
+      "reasoningEffort": null,
+      "toolCount": 0,
+      "imageParts": 0,
+      "stream": false,
+      "status": 404,
+      "responseModel": null,
+      "sawToolCall": false,
+      "ms": 308
+    }
+  ],
+  "requestModels": [
+    "grok-4.7",
+    "grok-4.7-unavailable"
+  ],
+  "responseModels": [
+    "grok-4.7"
+  ],
+  "unintendedHosts": [],
+  "pass": true,
+  "responseModelMetadata": "reported"
+}

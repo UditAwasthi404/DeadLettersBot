@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": { "value": "eastus" },
+    "vmSize": { "value": "Standard_B2s" },
+    "adminUsername": { "value": "agentos" },
+    "adminSshPublicKey": { "value": "ssh-rsa REPLACE_WITH_YOUR_PUBLIC_KEY" },
+    "dnsLabel": { "value": "" }
+  }
+}

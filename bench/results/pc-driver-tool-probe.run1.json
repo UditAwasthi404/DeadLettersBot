@@ -1,0 +1,68 @@
+{
+  "recordedAt": "2026-12-31T09:44:31.033Z",
+  "note": "Synthetic prompts only. No desktop input. grok-4.3 is a comparison sample and is not a routing fallback.",
+  "keyPresent": true,
+  "samples": {
+    "grok47Lane": {
+      "ok": true,
+      "ms": 10264,
+      "firstUsableMs": 10177,
+      "textChars": 56,
+      "reasoningChars": 0,
+      "tool": null,
+      "action": null,
+      "laneAction": "type",
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok47Planner": {
+      "ok": true,
+      "ms": 14255,
+      "firstUsableMs": 14249,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": "windows",
+      "laneAction": null,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.7"
+    },
+    "grok43PlannerComparison": {
+      "ok": true,
+      "ms": 1190,
+      "firstUsableMs": 1189,
+      "textChars": 0,
+      "reasoningChars": 0,
+      "tool": "HostComputer",
+      "action": null,
+      "laneAction": null,
+      "answeredBy": "xai",
+      "answeredModel": "grok-4.3"
+    }
+  },
+  "wire": [
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 10026
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.7",
+      "status": 200,
+      "responseModel": "grok-4.7",
+      "ms": 14170
+    },
+    {
+      "host": "api.x.ai",
+      "requestModel": "grok-4.3",
+      "status": 200,
+      "responseModel": "grok-4.3",
+      "ms": 1149
+    }
+  ],
+  "unintendedHosts": [],
+  "grok47UsableAction": true
+}

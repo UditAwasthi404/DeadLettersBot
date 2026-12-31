@@ -1,3 +1,4 @@
+import type { OAuthService } from "./oauth-services";
 import type { HostLogUi, HostUiState } from "./host-ui";
 import type {
   PetBridgeEvent,
@@ -11,6 +12,20 @@ declare global {
   interface Window {
     agentOS: {
       platform: string;
+      liveEnabled?: boolean;
+      liveControl?: {
+        arm(agent:string):Promise<string>;
+        frame(id:string):Promise<{ok:true;masked:true;data:string;frameId:string}|null>;
+        act(id:string,proposal:import("./live-action").LiveProposal):Promise<import("./live-action").LiveOutcome>;
+        disarm(id:string):Promise<void>;
+        onStop(listener:(id:string)=>void):()=>void;
+      };
+      previewEnabled?: boolean;
+      liveMaskedScreen?(): Promise<
+        | { ok: true; masked: true; data: string; width: number; height: number }
+        | { ok: false; error: string }
+      >;
+      nativeCaption?: boolean;
       windowControl?(action: "minimize" | "maximize" | "close"): Promise<void>;
       setNativeTheme?(theme: "light" | "dark"): Promise<void>;
       window?: {
@@ -40,7 +55,7 @@ declare global {
       connectService(
         baseUrl: string,
         token: string,
-        service: "gmail" | "google-calendar" | "google-drive" | "microsoft" | "salesforce",
+        service: OAuthService,
       ): Promise<boolean>;
       setLocalPolicy(
         botId: string,
@@ -120,9 +135,9 @@ declare global {
         >;
       };
       companion?: {
-        publishState(state: { narration: string; running: boolean; paused: boolean }): void;
+        publishState(state: { narration: string; running: boolean; paused: boolean; mood?: import("./pet/types.ts").PetMood }): void;
         onState(
-          handler: (state: { narration: string; running: boolean; paused: boolean }) => void,
+          handler: (state: { narration: string; running: boolean; paused: boolean; mood?: import("./pet/types.ts").PetMood }) => void,
         ): () => void;
         control(action: "pause" | "resume" | "takeover" | "stop"): Promise<void>;
         onControl(handler: (action: "pause" | "resume" | "takeover" | "stop") => void): () => void;

@@ -1,0 +1,41 @@
+{
+    "recordedAt":  "2026-12-31T20:38:43.2009900+05:30",
+    "gitHead":  "0c2e4f5b5553ef9e6a1090532e94dcaa2823cb09",
+    "dirty":  true,
+    "lockfileSha256":  "3ACD8D09C6565799858F8E88D925E0113E2BCCB82EAE656CBE9FB2DC5EC47039",
+    "packageJsonSha256":  "A069E6ECFE5289241B412FB9CBF8B7C9DCF7533157AD1D74A0CD5ED4797F26CA",
+    "electron":  "42.11.16",
+    "hostname":  "DESKTOP-QD2AHDC",
+    "manufacturer":  "HP",
+    "model":  "Victus by HP Laptop 16-d0xxx",
+    "windows":  "Microsoft Windows 11 Home Single Language",
+    "windowsVersion":  "10.0.26200",
+    "cpu":  "11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz",
+    "gpu":  [
+                "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+                "Intel(R) UHD Graphics"
+            ],
+    "displays":  [
+                     {
+                         "primary":  true,
+                         "bounds":  "1536x864",
+                         "device":  "\\\\.\\DISPLAY1",
+                         "working":  "1536x816"
+                     },
+                     {
+                         "primary":  false,
+                         "bounds":  "1920x1080",
+                         "device":  "\\\\.\\DISPLAY5",
+                         "working":  "1920x1032"
+                     }
+                 ],
+    "dockerEngine":  "29.10.1",
+    "gatewayHealth":  "ok",
+    "liveFlagHost":  true,
+    "liveFlagUser":  true,
+    "geminiKeyPresent":  true,
+    "containerLiveFlag":  true,
+    "containerImageHasLiveRoutes":  false,
+    "guestAvailable":  false,
+    "note":  "Physical HP laptop. Disposable Windows guest absent. Container recreated from image without Live routes."
+}

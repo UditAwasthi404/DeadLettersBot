@@ -11,6 +11,7 @@ import {
   anthropicProvider,
   cerebrasProvider,
   compatibleAliasProvider,
+  colabFastProvider,
   compatibleProvider,
   customProvider,
   deepseekProvider,
@@ -23,6 +24,7 @@ import {
   ollamaProvider,
   openaiProvider,
   openrouterProvider,
+  providerIsAvailable,
   resolvedProviderNames,
   togetherProvider,
   xaiProvider,
@@ -50,13 +52,33 @@ const REGISTRY: Record<string, ProviderFactory> = {
   fireworks: fireworksProvider,
   "fireworks-ai": fireworksProvider,
   mock: mockProvider,
+  "colab-fast": colabFastProvider,
+  colab: colabFastProvider,
 };
 
-export function resolveProviders(): ProviderFactory[] {
-  if (process.env.INFERENCE_MOCK === "1") {
+/** Colab Fast stays off the automatic chain. A pinned bot uses it, then the saved NVIDIA or xAI fallback. */
+export function colabFastChain(
+  providers: ProviderFactory[],
+  fallbackProviderId: string | undefined,
+): ProviderFactory[] {
+  const requested =
+    fallbackProviderId === "nvidia" || fallbackProviderId === "xai" ? fallbackProviderId : "";
+  const fallbackId =
+    requested && providerIsAvailable(requested)
+      ? requested
+      : (["nvidia", "xai"] as const).find((id) => providerIsAvailable(id)) ?? "";
+  if (!fallbackId) return [colabFastProvider];
+  const fallback =
+    providers.find((provider) => provider.id === fallbackId) ??
+    (fallbackId === "nvidia" ? REGISTRY.nvidia : REGISTRY.xai);
+  return fallback ? [colabFastProvider, fallback] : [colabFastProvider];
+}
+
+export function resolveProviders(env: Record<string, string | undefined> = process.env): ProviderFactory[] {
+  if (env.INFERENCE_MOCK === "1") {
     return [mockProvider];
   }
-  const names = resolvedProviderNames();
+  const names = resolvedProviderNames(env);
   const out: ProviderFactory[] = [];
   for (const [index, name] of names.entries()) {
     const provider = REGISTRY[name];

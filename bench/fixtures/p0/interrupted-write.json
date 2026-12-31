@@ -1,0 +1,14 @@
+{
+  "id": "interrupted-write",
+  "title": "Interrupted write reported as verified",
+  "source": "packages/tools/src/host-computer.ts",
+  "screen": { "width": 1280, "height": 720 },
+  "window": "Notes",
+  "otherWindow": "Calendar",
+  "field": { "name": "Title", "value": "Draft" },
+  "text": "Quarterly plan",
+  "otherControl": { "before": "Clock 10:00", "after": "Clock 10:01" },
+  "drag": { "from": { "x": 200, "y": 200 }, "to": { "x": 600, "y": 400 } },
+  "focus": { "id": "2", "title": "Calendar" },
+  "run": { "command": "Start-Process calc" }
+}

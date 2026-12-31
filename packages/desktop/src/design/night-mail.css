@@ -1,0 +1,25 @@
+/*
+  Import this bundle from renderer.tsx after design/dlb-polish.css.
+  Do not import the individual files separately.
+
+  Before createRoot:
+    import { bootstrapNightMail } from "./features/night-mail/index.ts";
+    bootstrapNightMail();
+
+  The preference module sets data-theme-preview="night-mail" itself.
+  On .app-shell, also set data-night-mail-nav="open" while the compact
+  drawer is open. NightMailNavToggle is the button for that drawer.
+
+  SettingsDrawer shows NightMailSettings after bootstrapNightMail().
+  Mount NightMailOffer for existing profiles and OnboardingAppearance
+  inside the onboarding dialog. The companion reads the mirrored
+  agentos:night-mail key; add that key to companion-mirror.ts and
+  companion-session.ts.
+
+  Replace the Activity/Library inspector body with InspectorTabs.
+  Keep the VM AgentScreen mounted in the Screen slot.
+*/
+
+@import "./night-mail-layout.css";
+@import "./night-mail-surfaces.css";
+@import "./night-mail-components.css";

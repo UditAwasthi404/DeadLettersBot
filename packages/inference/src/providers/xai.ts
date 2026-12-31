@@ -10,6 +10,7 @@ import type {
   InferenceTool,
   ProviderFactory,
 } from "../session.ts";
+import { inferenceSessionId } from "../session.ts";
 import { streamProvider } from "./complete.ts";
 
 export class XaiSession implements InferenceSession {
@@ -17,6 +18,14 @@ export class XaiSession implements InferenceSession {
   readonly purpose: InferencePurpose;
   readonly spec: ProviderSpec;
   private readonly options?: InferenceSessionOptions;
+
+  get model(): string {
+    return this.spec.model;
+  }
+
+  get sessionId(): string {
+    return inferenceSessionId(this.providerId, this.spec.model, this.purpose);
+  }
 
   constructor(purpose: InferencePurpose, spec: ProviderSpec, options?: InferenceSessionOptions) {
     this.purpose = purpose;
@@ -27,8 +36,12 @@ export class XaiSession implements InferenceSession {
   streamComplete(
     messages: ModelMessage[],
     tools?: InferenceTool[],
+    signal?: AbortSignal,
   ): AsyncIterable<InferenceStreamEvent> {
-    return streamProvider(this.spec, messages, tools, this.options);
+    return streamProvider(this.spec, messages, tools, {
+      ...this.options,
+      ...(signal ? { abortSignal: signal } : {}),
+    });
   }
 }
 

@@ -24,24 +24,8 @@ describe("multi-provider discovery and specialist defaults", () => {
   });
 
   test("resolveProviders registers groq when its key is present", () => {
-    const previous = {
-      providers: process.env.INFERENCE_PROVIDERS,
-      xai: process.env.XAI_API_KEY,
-      groq: process.env.GROQ_API_KEY,
-      mock: process.env.INFERENCE_MOCK,
-    };
-    process.env.INFERENCE_MOCK = "0";
-    process.env.INFERENCE_PROVIDERS = "xai";
-    process.env.XAI_API_KEY = "x";
-    process.env.GROQ_API_KEY = "gsk";
-    try {
-      expect(resolveProviders().map((provider) => provider.id)).toEqual(["xai", "groq"]);
-    } finally {
-      restore("INFERENCE_PROVIDERS", previous.providers);
-      restore("XAI_API_KEY", previous.xai);
-      restore("GROQ_API_KEY", previous.groq);
-      restore("INFERENCE_MOCK", previous.mock);
-    }
+    const env = { INFERENCE_PROVIDERS: "xai", XAI_API_KEY: "x", GROQ_API_KEY: "gsk" };
+    expect(resolveProviders(env).map((provider) => provider.id)).toEqual(["xai", "groq"]);
   });
 
   test("single Groq key still routes every role to Groq", () => {
@@ -105,7 +89,3 @@ describe("benchmark pricing for supported providers", () => {
   });
 });
 
-function restore(name: string, value: string | undefined) {
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
-}

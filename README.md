@@ -67,6 +67,9 @@ docker compose --project-directory . -f infra/docker/docker-compose.yml up -d --
 | `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-4.6` | `https://openrouter.ai/api/v1` |
 | `openai-compatible` (aliases `compatible`, `custom`) | `OPENAI_COMPATIBLE_API_KEY` | `gpt-4.1` | `OPENAI_COMPATIBLE_BASE_URL`, required |
 | `ollama` | none | `llama3.2` | `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`, `/v1` is added) |
+| `colab-fast` | session key from the Colab notebook | `RadixArk/Qwen4-35B-A3B-NVFP4` | session HTTPS URL from the notebook |
+
+Colab Fast is experimental and stays off the automatic provider chain. Start the notebook, paste the printed URL, model id, and key in the model picker, then use Test Connection. NVIDIA and xAI remain the providers for hard reasoning. See `docs/COLAB_FAST.md`.
 
 `INFERENCE_MODEL` and `INFERENCE_BASE_URL` apply only to the first provider. A model saved on the bot wins over both. `INFERENCE_API_KEY` fills in when that provider's own key is empty. A loopback base URL (Ollama, LM Studio, or another local server) does not need a key. A remote `openai-compatible` URL does.
 

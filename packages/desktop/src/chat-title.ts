@@ -25,18 +25,29 @@ const SKIP_LEADING = new Set([
 const SKIP_MIDDLE = new Set(["the", "a", "an", "of"]);
 
 /** Plain text of user, assistant, and tool turns, for sidebar search. */
-export function messageSearchText(
-  messages: readonly { role: string; content: string }[] | undefined,
-): string {
+type SearchMessage = { role: string; content: string };
+
+// The sidebar rebuilds search text on every app render, so reuse each message's text.
+const searchSnippets = new WeakMap<SearchMessage, { content: string; text: string }>();
+
+function searchTextOf(message: SearchMessage): string {
+  const cached = searchSnippets.get(message);
+  if (cached && cached.content === message.content) return cached.text;
+  const text = message.content.replace(/\s+/g, " ").trim().slice(0, 400);
+  searchSnippets.set(message, { content: message.content, text });
+  return text;
+}
+
+export function messageSearchText(messages: readonly SearchMessage[] | undefined): string {
   if (!messages?.length) return "";
-  return messages
-    .filter(
-      (message) =>
-        message.role === "user" || message.role === "assistant" || message.role === "tool",
-    )
-    .map((message) => message.content.replace(/\s+/g, " ").trim().slice(0, 400))
-    .filter(Boolean)
-    .join("\n");
+  const parts: string[] = [];
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "assistant" && message.role !== "tool")
+      continue;
+    const text = searchTextOf(message);
+    if (text) parts.push(text);
+  }
+  return parts.join("\n");
 }
 
 /** A short window around the first match. */

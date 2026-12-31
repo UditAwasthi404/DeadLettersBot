@@ -12,6 +12,8 @@ export interface InferenceSessionOptions {
   baseURL?: string;
   /** Static prefix cache TTL hint for providers supporting extended ephemeral caching (e.g. Anthropic). */
   cacheTtl?: "5m" | "1h";
+  /** Cancels the in-flight provider request. */
+  abortSignal?: AbortSignal;
 }
 
 export interface InferenceTool {
@@ -22,26 +24,39 @@ export interface InferenceTool {
 
 export type InferenceStreamEvent =
   | { type: "token"; delta: string }
+  | { type: "reasoning"; delta: string }
   | { type: "toolCall"; toolCall: ToolCall }
   | { type: "usage"; usage: TokenUsage };
 
 export interface InferenceSession {
   readonly purpose: InferencePurpose;
   readonly providerId: string;
+  /** Exact model this session calls, when known. */
+  readonly model?: string;
+  /** Stable identity from inferenceSessionId; derived when omitted. */
+  readonly sessionId?: string;
   streamComplete(
     messages: ModelMessage[],
     tools?: InferenceTool[],
+    signal?: AbortSignal,
   ): AsyncIterable<InferenceStreamEvent>;
+}
+
+/** Stable identity for one provider, model, and purpose. */
+export function inferenceSessionId(providerId: string, model?: string, purpose?: string): string {
+  const base = model ? `${providerId}:${model}` : providerId;
+  return purpose ? `${base}@${purpose}` : base;
 }
 
 export async function* observeInferenceStream(
   session: InferenceSession,
   messages: ModelMessage[],
   tools?: InferenceTool[],
+  signal?: AbortSignal,
 ): AsyncIterable<InferenceStreamEvent> {
   const startedAt = performance.now();
   try {
-    yield* session.streamComplete(messages, tools);
+    yield* session.streamComplete(messages, tools, signal);
   } finally {
     observeMillis("inference_duration_ms", performance.now() - startedAt, {
       provider: session.providerId,

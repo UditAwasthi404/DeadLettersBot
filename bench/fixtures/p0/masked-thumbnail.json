@@ -1,0 +1,9 @@
+{
+  "id": "masked-thumbnail",
+  "title": "Masked-field thumbnail",
+  "source": "packages/desktop/src/host-session.ts",
+  "screen": { "width": 440, "height": 248 },
+  "secretPixel": [200, 120, 60, 255],
+  "maskPixel": [18, 18, 18, 255],
+  "field": { "name": "Passcode", "x": 100, "y": 80, "w": 160, "h": 60 }
+}

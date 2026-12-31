@@ -1,0 +1,39 @@
+{
+  "recordedAt": "2026-12-31T09:52:39.098Z",
+  "note": "Encoding size only. Not a desktop timing.",
+  "rows": [
+    {
+      "step": "click",
+      "jsonChars": 44,
+      "lineChars": 27,
+      "same": true
+    },
+    {
+      "step": "type",
+      "jsonChars": 48,
+      "lineChars": 31,
+      "same": true
+    },
+    {
+      "step": "key",
+      "jsonChars": 31,
+      "lineChars": 16,
+      "same": true
+    },
+    {
+      "step": "scroll",
+      "jsonChars": 50,
+      "lineChars": 33,
+      "same": true
+    },
+    {
+      "step": "launch",
+      "jsonChars": 38,
+      "lineChars": 21,
+      "same": true
+    }
+  ],
+  "allSame": true,
+  "jsonChars": 211,
+  "lineChars": 128
+}

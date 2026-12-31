@@ -1,0 +1,263 @@
+{
+  "group": "chromium",
+  "screens": [
+    {
+      "id": "web-statement",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "web-statement.1",
+          "row": 0,
+          "column": 0,
+          "text": "Account statement",
+          "visibleRange": {
+            "start": 0,
+            "end": 17,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-statement.2",
+          "row": 1,
+          "column": 0,
+          "text": "Opening balance",
+          "visibleRange": {
+            "start": 0,
+            "end": 15,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-statement.3",
+          "row": 1,
+          "column": 1,
+          "text": "€12,004.90",
+          "visibleRange": {
+            "start": 0,
+            "end": 10,
+            "clipped": false
+          },
+          "tags": ["decimal"]
+        },
+        {
+          "id": "web-statement.4",
+          "row": 2,
+          "column": 0,
+          "text": "Card payment",
+          "visibleRange": {
+            "start": 0,
+            "end": 12,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-statement.5",
+          "row": 2,
+          "column": 1,
+          "text": "-€86.15",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["negative-currency"]
+        },
+        {
+          "id": "web-statement.6",
+          "row": 3,
+          "column": 0,
+          "text": "Fee reversal",
+          "visibleRange": {
+            "start": 0,
+            "end": 12,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-statement.7",
+          "row": 3,
+          "column": 1,
+          "text": "(£4.00)",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["negative-currency"]
+        },
+        {
+          "id": "web-statement.8",
+          "row": 4,
+          "column": 0,
+          "text": "Reference",
+          "visibleRange": {
+            "start": 0,
+            "end": 9,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-statement.9",
+          "row": 4,
+          "column": 1,
+          "text": "GB29-NWBK-0042",
+          "visibleRange": {
+            "start": 0,
+            "end": 14,
+            "clipped": false
+          },
+          "tags": ["confusable"]
+        },
+        {
+          "id": "web-statement.10",
+          "row": 5,
+          "column": 0,
+          "text": "Sort code",
+          "visibleRange": {
+            "start": 0,
+            "end": 9,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-statement.11",
+          "row": 5,
+          "column": 1,
+          "text": "04-00-04",
+          "visibleRange": {
+            "start": 0,
+            "end": 8,
+            "clipped": false
+          },
+          "tags": ["leading-zero"]
+        }
+      ]
+    },
+    {
+      "id": "web-orders",
+      "coverage": "visible",
+      "fields": [
+        {
+          "id": "web-orders.1",
+          "row": 0,
+          "column": 0,
+          "text": "Orders placed after 18:00 on 24 December will be dispatched on 29 December; items shipped by third-party sellers may take up to five additional working days, and refunds for cancelled orders are returned to the original payment method within 3–5 business days (ref. POL-2026/12).",
+          "visibleRange": {
+            "start": 0,
+            "end": 279,
+            "clipped": false
+          },
+          "tags": ["long-line"]
+        },
+        {
+          "id": "web-orders.2",
+          "row": 1,
+          "column": 0,
+          "text": "#000731",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["leading-zero"]
+        },
+        {
+          "id": "web-orders.3",
+          "row": 1,
+          "column": 1,
+          "text": "Track",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "web-orders.4",
+          "row": 2,
+          "column": 0,
+          "text": "#000732",
+          "visibleRange": {
+            "start": 0,
+            "end": 7,
+            "clipped": false
+          },
+          "tags": ["leading-zero"]
+        },
+        {
+          "id": "web-orders.5",
+          "row": 2,
+          "column": 1,
+          "text": "Track",
+          "visibleRange": {
+            "start": 0,
+            "end": 5,
+            "clipped": false
+          },
+          "tags": ["duplicate"]
+        },
+        {
+          "id": "web-orders.6",
+          "row": 3,
+          "column": 0,
+          "text": "★",
+          "visibleRange": {
+            "start": 0,
+            "end": 1,
+            "clipped": false
+          },
+          "tags": ["one-char"]
+        },
+        {
+          "id": "web-orders.7",
+          "row": 3,
+          "column": 1,
+          "text": "Il1|O0",
+          "visibleRange": {
+            "start": 0,
+            "end": 6,
+            "clipped": false
+          },
+          "tags": ["confusable"]
+        }
+      ]
+    },
+    {
+      "id": "web-edge",
+      "coverage": "partially_read",
+      "fields": [
+        {
+          "id": "web-edge.1",
+          "row": 0,
+          "column": 0,
+          "text": "Shipping policy",
+          "visibleRange": {
+            "start": 0,
+            "end": 15,
+            "clipped": false
+          },
+          "tags": []
+        },
+        {
+          "id": "web-edge.2",
+          "row": 1,
+          "column": 0,
+          "text": "Parcels over 20 kg require",
+          "visibleRange": {
+            "start": 0,
+            "end": 26,
+            "clipped": true
+          },
+          "tags": ["clipped"]
+        }
+      ]
+    }
+  ]
+}

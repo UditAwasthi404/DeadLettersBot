@@ -1,0 +1,229 @@
+/*
+  Night Mail tokens.
+  Inert unless the root element has data-theme-preview="night-mail".
+  Paper light follows the existing data-theme="light" mode.
+  data-night-mail-mode temporarily overrides that mode during a live preview.
+*/
+
+:root[data-theme-preview="night-mail"] {
+  --night-mail-rail: 240px;
+  --night-mail-rail-compact: 64px;
+  --night-mail-measure: 720px;
+  --night-mail-inspector: 360px;
+
+  --night-mail-radius-control: 8px;
+  --night-mail-radius-composer: 16px;
+
+  --night-mail-motion: 160ms;
+  --night-mail-ease: ease-out;
+
+  --night-mail-space-unit: 4px;
+  --night-mail-space-1: 4px;
+  --night-mail-space-2: 8px;
+  --night-mail-space-3: 12px;
+  --night-mail-space-4: 16px;
+  --night-mail-space-5: 24px;
+  --night-mail-space-6: 32px;
+  --night-mail-space-7: 48px;
+
+  --night-mail-font: "Figtree Variable", Figtree, "Segoe UI", sans-serif;
+  --night-mail-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --night-mail-type-chat: calc(16px * var(--font-scale, 1));
+  --night-mail-line-chat: 1.5625;
+  --night-mail-type-control: calc(14px * var(--font-scale, 1));
+  --night-mail-line-control: 1.4286;
+  --night-mail-type-title: calc(22px * var(--font-scale, 1));
+  --night-mail-line-title: 1.2727;
+  --night-mail-type-caption: calc(12px * var(--font-scale, 1));
+  --night-mail-line-caption: 1.3333;
+
+  --night-mail-signal-width: 2px;
+
+  --dlb-sidebar: var(--night-mail-rail);
+  --dlb-composer-max: var(--night-mail-measure);
+  --dlb-inspector: var(--night-mail-inspector);
+  --dlb-radius-sm: var(--night-mail-radius-control);
+  --dlb-radius-md: var(--night-mail-radius-control);
+  --dlb-radius-lg: var(--night-mail-radius-control);
+  --dlb-radius-xl: var(--night-mail-radius-composer);
+  --dlb-font: var(--night-mail-font);
+  --dlb-font-mono: var(--night-mail-font-mono);
+
+  --size-sidebar: var(--night-mail-rail);
+  --size-right: var(--night-mail-inspector);
+  --size-chat-max: var(--night-mail-measure);
+  --r-md: var(--night-mail-radius-control);
+  --r-lg: var(--night-mail-radius-control);
+  --r-control: var(--night-mail-radius-control);
+}
+
+:root[data-theme-preview="night-mail"]:not([data-theme="light"]) {
+  --night-mail-bg: #0d1016;
+  --night-mail-surface: #141922;
+  --night-mail-raised: #1d2430;
+
+  --night-mail-text: #f5f2eb;
+  --night-mail-text-secondary: #b1bacc;
+
+  --night-mail-signal: #91b9ff;
+  --night-mail-signal-ink: #0d1016;
+  --night-mail-focus: var(--night-mail-signal);
+
+  --night-mail-verified: #79dbb1;
+  --night-mail-awaiting: #ffd080;
+  --night-mail-stop: #ff8d86;
+  --night-mail-stop-ink: #0d1016;
+  --night-mail-shadow: rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme-preview="night-mail"][data-theme="light"] {
+  --night-mail-bg: #eeede8;
+  --night-mail-surface: #fffefa;
+  --night-mail-raised: #ffffff;
+
+  --night-mail-text: #181d27;
+  --night-mail-text-secondary: #525e70;
+
+  --night-mail-signal: #2256b6;
+  --night-mail-signal-ink: #ffffff;
+  --night-mail-focus: var(--night-mail-signal);
+
+  --night-mail-verified: #116748;
+  --night-mail-awaiting: #895000;
+  --night-mail-stop: #b2292e;
+  --night-mail-stop-ink: #ffffff;
+  --night-mail-shadow: rgba(24, 29, 39, 0.16);
+}
+
+:root[data-theme-preview="night-mail"][data-night-mail-mode="dark"] {
+  --night-mail-bg: #0d1016;
+  --night-mail-surface: #141922;
+  --night-mail-raised: #1d2430;
+  --night-mail-text: #f5f2eb;
+  --night-mail-text-secondary: #b1bacc;
+  --night-mail-signal: #91b9ff;
+  --night-mail-signal-ink: #0d1016;
+  --night-mail-verified: #79dbb1;
+  --night-mail-awaiting: #ffd080;
+  --night-mail-stop: #ff8d86;
+  --night-mail-stop-ink: #0d1016;
+  --night-mail-shadow: rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme-preview="night-mail"][data-night-mail-mode="light"] {
+  --night-mail-bg: #eeede8;
+  --night-mail-surface: #fffefa;
+  --night-mail-raised: #ffffff;
+  --night-mail-text: #181d27;
+  --night-mail-text-secondary: #525e70;
+  --night-mail-signal: #2256b6;
+  --night-mail-signal-ink: #ffffff;
+  --night-mail-verified: #116748;
+  --night-mail-awaiting: #895000;
+  --night-mail-stop: #b2292e;
+  --night-mail-stop-ink: #ffffff;
+  --night-mail-shadow: rgba(24, 29, 39, 0.16);
+}
+
+/* Map the preview roles onto the shared semantic tokens. */
+:root[data-theme-preview="night-mail"]:not([data-theme="light"]),
+:root[data-theme-preview="night-mail"][data-theme="light"] {
+  --night-mail-hover: color-mix(in srgb, var(--night-mail-text) 6%, transparent);
+  --night-mail-selected: color-mix(in srgb, var(--night-mail-signal) 14%, transparent);
+  --night-mail-press: color-mix(in srgb, var(--night-mail-text) 12%, transparent);
+  --night-mail-hairline: color-mix(in srgb, var(--night-mail-text) 10%, transparent);
+  --night-mail-hairline-strong: color-mix(in srgb, var(--night-mail-text) 18%, transparent);
+  --night-mail-muted: var(--night-mail-text-secondary);
+
+  --dlb-bg: var(--night-mail-bg);
+  --dlb-bg-raised: var(--night-mail-raised);
+  --dlb-surface: var(--night-mail-surface);
+  --dlb-surface-solid: var(--night-mail-surface);
+  --dlb-surface-hover: var(--night-mail-hover);
+  --dlb-surface-selected: var(--night-mail-selected);
+  --dlb-surface-press: var(--night-mail-press);
+
+  --dlb-text: var(--night-mail-text);
+  --dlb-text-secondary: var(--night-mail-text-secondary);
+  --dlb-text-muted: var(--night-mail-muted);
+  --dlb-text-faint: var(--night-mail-muted);
+
+  --dlb-hairline: var(--night-mail-hairline);
+  --dlb-hairline-strong: var(--night-mail-hairline-strong);
+  --dlb-specular: transparent;
+  --dlb-overlay: color-mix(in srgb, var(--night-mail-bg) 72%, transparent);
+  --dlb-scrollbar: var(--night-mail-hairline-strong);
+  --dlb-scrollbar-hover: color-mix(in srgb, var(--night-mail-text) 30%, transparent);
+  --dlb-shimmer: var(--night-mail-hover);
+
+  --dlb-accent: var(--night-mail-signal);
+  --dlb-accent-ink: var(--night-mail-signal-ink);
+  --dlb-focus: var(--night-mail-focus);
+
+  --dlb-live: var(--night-mail-verified);
+  --dlb-warn: var(--night-mail-awaiting);
+  --dlb-danger: var(--night-mail-stop);
+
+  --dlb-blur: 0px;
+  --dlb-blur-strong: 0px;
+  --dlb-saturate: 1;
+  --dlb-shadow-card: 0 0 0 transparent;
+  --dlb-shadow-composer: 0 0 0 transparent;
+  --dlb-shadow-float: 0 12px 32px var(--night-mail-shadow);
+
+  --bg-base: var(--night-mail-bg);
+  --bg-panel: var(--night-mail-surface);
+  --bg-card: var(--night-mail-surface);
+  --bg-card-hover: color-mix(in srgb, var(--night-mail-text) 6%, var(--night-mail-surface));
+  --bg-row-hover: color-mix(in srgb, var(--night-mail-text) 5%, var(--night-mail-surface));
+  --bg-elevated: var(--night-mail-raised);
+  --bg-highlight: color-mix(in srgb, var(--night-mail-signal) 12%, var(--night-mail-surface));
+  --bg-press: color-mix(in srgb, var(--night-mail-text) 10%, var(--night-mail-surface));
+  --surface-tonal: var(--night-mail-raised);
+  --surface-glass: var(--night-mail-raised);
+  --surface-glass-strong: var(--night-mail-raised);
+  --surface-scrim: var(--dlb-overlay);
+  --composer-bg: var(--night-mail-raised);
+
+  --text-base: var(--night-mail-text);
+  --text-subdued: var(--night-mail-text-secondary);
+  --text-muted: var(--night-mail-muted);
+  --text-inverse: var(--night-mail-bg);
+
+  --accent: var(--night-mail-signal);
+  --accent-hover: color-mix(in srgb, var(--night-mail-signal) 88%, var(--night-mail-text));
+  --accent-press: color-mix(in srgb, var(--night-mail-signal) 80%, var(--night-mail-text));
+  --accent-contrast: var(--night-mail-signal-ink);
+  --accent-ink: var(--night-mail-signal-ink);
+  --accent-iris: var(--night-mail-signal);
+  --accent-cyan: var(--night-mail-signal);
+  --accent-subtle: color-mix(in srgb, var(--night-mail-signal) 12%, transparent);
+  --accent-soft: color-mix(in srgb, var(--night-mail-signal) 16%, transparent);
+  --accent-line: color-mix(in srgb, var(--night-mail-signal) 45%, transparent);
+  --focus-ring-color: var(--night-mail-focus);
+  --selection: color-mix(in srgb, var(--night-mail-signal) 28%, transparent);
+
+  --success: var(--night-mail-verified);
+  --success-soft: color-mix(in srgb, var(--night-mail-verified) 14%, transparent);
+  --warning: var(--night-mail-awaiting);
+  --warning-soft: color-mix(in srgb, var(--night-mail-awaiting) 14%, transparent);
+  --danger: var(--night-mail-stop);
+  --danger-soft: color-mix(in srgb, var(--night-mail-stop) 14%, transparent);
+  --danger-line: color-mix(in srgb, var(--night-mail-stop) 45%, transparent);
+  --danger-ink: var(--night-mail-stop);
+  --info: var(--night-mail-signal);
+
+  --border-subtle: var(--night-mail-hairline);
+  --border-strong: var(--night-mail-hairline-strong);
+  --user-bubble-bg: var(--night-mail-raised);
+  --user-bubble-border: var(--night-mail-hairline);
+  --progress-track: var(--night-mail-hairline);
+  --scrollbar-thumb: var(--dlb-scrollbar);
+  --scrollbar-thumb-hover: var(--dlb-scrollbar-hover);
+  --screen-letterbox: var(--night-mail-bg);
+  --backdrop: var(--dlb-overlay);
+  --shadow-1: 0 0 0 transparent;
+  --shadow-2: 0 0 0 transparent;
+  --shadow-3: var(--dlb-shadow-float);
+  --shadow-inset: 0 0 0 transparent;
+}

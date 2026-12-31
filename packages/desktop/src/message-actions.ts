@@ -91,6 +91,54 @@ export function retryTextFor(
   return "";
 }
 
+export type MessageContext<T> = {
+  tools: readonly T[];
+  retryText: string;
+};
+
+/** One-pass lookup equivalent to calling toolsBeforeAnswer and retryTextFor per message. */
+export function indexMessageContexts<
+  T extends { id: string; role: string; content: string; runId?: string; approval?: unknown },
+>(items: readonly T[]): Map<string, MessageContext<T>> {
+  const none: readonly T[] = [];
+  const byRun = new Map<string, T[]>();
+  for (const item of items) {
+    if (item.role !== "tool" || !item.runId || item.approval) continue;
+    const list = byRun.get(item.runId);
+    if (list) list.push(item);
+    else byRun.set(item.runId, [item]);
+  }
+
+  const out = new Map<string, MessageContext<T>>();
+  let lastUser = "";
+  let sinceUser: T[] = [];
+  let newestFirst: readonly T[] | null = none;
+  for (const item of items) {
+    if (!out.has(item.id)) {
+      let tools: readonly T[];
+      if (item.runId) tools = byRun.get(item.runId) ?? none;
+      else {
+        // Newest first, matching the backward walk in toolsBeforeAnswer.
+        newestFirst ??= sinceUser.slice().reverse();
+        tools = newestFirst;
+      }
+      out.set(item.id, {
+        tools,
+        retryText: item.role === "user" ? item.content.trim() : lastUser,
+      });
+    }
+    if (item.role === "user") {
+      lastUser = item.content.trim() || lastUser;
+      sinceUser = [];
+      newestFirst = none;
+    } else if (item.role === "tool" && !item.approval) {
+      sinceUser.push(item);
+      newestFirst = null;
+    }
+  }
+  return out;
+}
+
 /** Turn `[1]` into a link the renderer can highlight against source chip 1. */
 export function linkCitations(content: string, sourceCount: number): string {
   if (sourceCount < 1) return content;

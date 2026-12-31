@@ -1,0 +1,27 @@
+{
+  "recordedAt": "2026-12-31T15:19:07.565Z",
+  "ok": true,
+  "model": "gemini-live-1",
+  "socket": true,
+  "frames": 2,
+  "audio": true,
+  "transcriptChars": 78,
+  "transcriptHasMango": true,
+  "interrupted": false,
+  "complete": true,
+  "transcriptIds": 8,
+  "eventTypes": [
+    "interaction.status_update",
+    "output.transcript.start",
+    "output.transcript.delta",
+    "output.transcript.stop",
+    "output.audio.start",
+    "output.audio.append",
+    "output.audio.stop"
+  ],
+  "acceptedChunks": 49,
+  "pcmChars": 119836,
+  "refusedTools": 0,
+  "ms": 12557,
+  "mediaLogged": false
+}
