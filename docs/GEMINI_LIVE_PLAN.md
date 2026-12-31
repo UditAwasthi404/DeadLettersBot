@@ -2,6 +2,14 @@
 
 Extend the existing Guide and media implementation into two-way voice with screen and webcam, plus separately authorized control. Keep the existing chat, dictation and standard On-PC paths usable independently.
 
+## Live Control rollout
+
+Control now has its own authenticated session route and desktop permission prompt. Set AGENTOS_GEMINI_LIVE=1 and AGENTOS_GEMINI_LIVE_CONTROL=1 on the gateway. Rebuild the desktop and relaunch it with AGENTOS_GEMINI_LIVE=1. Select the master bot, enable On My PC and choose Live → Control → Start Control. Only approve while supervising. The app minimizes after approval. Use the Stop chip, physical takeover or double Escape to stop. Start a new call to resume. On the first try, leave an empty test document in front beneath the bot.
+
+Control uses the primary Windows display and microphone. Camera stays in Guide. The authenticated gateway offers one desktop_action tool, returns its proposal to the owning call and receives a verified, unverified or blocked outcome. Only the Windows main process handles proposals via the HostComputer session. This path does not create a normal chat runner turn. It excludes shell, clipboard paste, Enter, submissions through typing and batches. It enables all native confirmation categories and stops on an unverified effect or a required approval. A deny rule disables Live control conservatively. The gate uses the latest submitted frame at proposal time. The API does not prove the exact frame the model used. Foreground, display, age and pointer patch checks reduce the risk of stale input. Always supervise.
+
+Run `bun bench/live-control-windows.ts --fixture` on Windows for scripted function calls against isolated WinForms controls. Run `bun bench/live-control-windows.ts` with Gemini API quota for synthetic spoken prompts and real model calls. The fixture targets its own HWNDs via Windows messages. It never drives the personal desktop. The initial real Gemini click passed. Real typing and Home remain unverified after a missing proposal and free-tier exhaustion. Scripted click, type and Home passed. Full Electron-to-native input, takeover and external apps still require interactive guest verification. These instructions supersede earlier design targets below where they differ.
+
 ## Configuration and evidence
 
 - Local setup on 2026-12-31 enabled AGENTOS_GEMINI_LIVE=1 in the ignored root .env for Bun and Compose and in the Windows user environment for newly launched Electron processes. The existing GEMINI_API_KEY stays server-side. The preload reads the process environment. Relaunch from a shell inheriting the new value. Rebuild/recreate the backend from current source when Docker is available. Preserve local volumes and any uncommitted container edits first. For Azure inject the key via a secret reference and the flag via service configuration. Never ship the key in the client.

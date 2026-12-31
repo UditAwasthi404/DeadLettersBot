@@ -2568,7 +2568,7 @@ export function createHostSession(options: {
         encodeThumbnail: () => Buffer.alloc(0),
         encodeScreenshot: (pixels, width, height) => encodeJpeg(Buffer.from(pixels), width, height),
       });
-    let jpeg = encoded.ok ? encoded.screenshot : undefined;
+      let jpeg = encoded.ok ? encoded.screenshot : undefined;
       if(jpeg && jpeg.length>120000){
         const masked=nativeImage.createFromBuffer(jpeg);
         if(!masked.isEmpty()){
@@ -2909,7 +2909,10 @@ export function createHostSession(options: {
         return;
       }
       if (frameMessage.type === "hostComputerRequest") {
-        void handle(frameMessage as HostComputerRequest).catch((error) => {
+        // A network request must never enter the in-process Live reply path.
+        const remoteRequest = { ...(frameMessage as HostComputerRequest) };
+        delete remoteRequest.localReply;
+        void handle(remoteRequest).catch((error) => {
           const request = frameMessage as HostComputerRequest;
           const message = error instanceof Error ? error.message : String(error);
           if (isHostDisconnectError(error)) {
